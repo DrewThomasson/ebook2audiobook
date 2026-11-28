@@ -63,13 +63,16 @@ def main()->int:
     # transcripts outlive the worker: a voice already transcribed never loads the ASR model again
     transcripts_file = os.path.join(server_dir, '.e2a_transcripts.json')
     ref_fallback = json.loads(args.ref_fallback)
+    request_defaults = json.loads(args.request_options)
+    # tries of a sentence whose generation ran to max_tokens before the model's end code
+    eoc_attempts = 3
     asr_wanted = args.clone and args.ref_text != 'none' and bool(args.asr_model)
     vc_wanted = not args.clone and bool(args.vc_model)
     # ggml's CPU pool (also the CPU side of GPU backends): physical cores on x86 (SMT siblings slow ggml down), all elsewhere
     threads = max(1, (os.cpu_count() or 2) // (2 if platform.machine().lower() in ('x86_64', 'amd64') else 1))
     # --vc-only: the model is the VC one (same id as the lazy VC entry below), resident before the server listens
     models = [{'id': 'e2a-vc' if args.vc_only else 'e2a', 'family': args.family, 'path': os.path.abspath(args.model), 'task': args.vc_task if args.vc_only else 'tts', 'mode': 'offline'}]
-    for key, value in (('load_options', json.loads(args.load_options)), ('session_options', json.loads(args.session_options)), ('default_request_options', json.loads(args.request_options))):
+    for key, value in (('load_options', json.loads(args.load_options)), ('session_options', json.loads(args.session_options)), ('default_request_options', request_defaults)):
         if value:
             models[0][key] = value
     if asr_wanted:
@@ -415,7 +418,19 @@ def main()->int:
                         convert_to = clip
                 if options:
                     body['options'] = options
-                audio = post('/v1/audio/speech', body, 1800)
+                # an AR model that misses its end code samples on to max_tokens (Higgs: "reached max_tokens before EOC")
+                # and the conversion would stop on that sentence: no seed sent = a new random one per try
+                sampled = 'seed' not in options and 'seed' not in request_defaults
+                for attempt in range(1, (eoc_attempts if sampled else 1) + 1):
+                    try:
+                        audio = post('/v1/audio/speech', body, 1800)
+                        break
+                    except RuntimeError as e:
+                        if 'reached max_tokens' not in str(e) or not sampled:
+                            raise
+                        if attempt >= eoc_attempts:
+                            raise RuntimeError(f'{e} ({attempt} tries)') from e
+                        sys.stderr.write(f'audiocpp worker: {args.family} reached max_tokens before its end, try {attempt + 1}/{eoc_attempts} with a new seed\n')
                 if not audio.startswith(b'RIFF'):
                     raise RuntimeError(f'not a WAV reply: {audio[:200]!r}')
                 if convert_to:
