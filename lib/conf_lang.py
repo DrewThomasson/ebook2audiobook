@@ -33,6 +33,28 @@ language_decimal_comma = [
     'sqi', 'srd', 'srp', 'swe', 'tat', 'tgk', 'tuk', 'tur', 'ukr', 'uzb', 'vie'
 ]
 
+# legacy (pre-Unicode) code pages a .txt in the language was most likely saved in, most likely first. read_text_file()
+# lets charset_normalizer choose among them before it guesses among all, a tie goes to the first. By language_mapping
+# script, a language in language_legacy_codepages by its own code. Kept narrow: charset_normalizer ranks close single
+# byte code pages badly (cp1252 French guessed cp1257, cp1252 German cp850), cp1252 covers every Western latin letter
+script_legacy_codepages = {
+    'latin': ['cp1252'],
+    'cyrillic': ['cp1251', 'koi8_r', 'koi8_u', 'cp866', 'iso8859_5'],
+    'arabic': ['cp1256', 'iso8859_6'],
+    'greek': ['cp1253', 'iso8859_7'],
+    'hebrew': ['cp1255', 'iso8859_8'],
+    'chinese': ['gb18030', 'big5hkscs', 'cp950'],
+    'japanese': ['cp932', 'euc_jp'],
+    'hangul': ['cp949', 'euc_kr']
+}
+language_legacy_codepages = {
+    **dict.fromkeys(['bos', 'ces', 'hrv', 'hsb', 'hun', 'pol', 'ron', 'slk', 'slv', 'sqi'], ['cp1250', 'iso8859_2']),
+    **dict.fromkeys(['est', 'lav', 'lit', 'ltg'], ['cp1257', 'iso8859_13']),
+    **dict.fromkeys(['aze', 'azj-script_latin', 'gag-script_latin', 'tur'], ['cp1254']),
+    'tha': ['cp874'],
+    'vie': ['cp1258']
+}
+
 # spoken word for "%" and for a numeric range like 10-20 (i.e. "ten to twenty"),
 # percent_before when the language says the percent word first (百分之五, yüzde beş, asilimia tano)
 language_number_words = {
