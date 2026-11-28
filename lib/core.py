@@ -1099,19 +1099,8 @@ def normalize_epub_zip(session_id:str, file_input:str)->str|None:
         exception_alert(session_id, error)
     return None
 
-def read_text_file(path:str)->str:
-    # a .txt is not always UTF-8: Windows Notepad's "Unicode" writes UTF-16 with a BOM (FF FE), older files use a
-    # local code page. Decode by BOM (UTF-32 LE before UTF-16 LE, both start with FF FE), then UTF-8, then
+def decode_guess(raw:bytes)->str:
     # charset_normalizer's guess (a requests dependency), then cp1252 and latin-1, which never fails
-    with open(path, 'rb') as f:
-        raw = f.read()
-    for bom, codec in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'), (codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
-        if raw.startswith(bom):
-            return raw.decode(codec)
-    try:
-        return raw.decode('utf-8')
-    except UnicodeDecodeError:
-        pass
     try:
         from charset_normalizer import from_bytes
         best = from_bytes(raw).best()
@@ -1123,6 +1112,70 @@ def read_text_file(path:str)->str:
         return raw.decode('cp1252')
     except UnicodeDecodeError:
         return raw.decode('latin-1')
+
+def decode_utf8_lossy(raw:bytes)->tuple[str, int, bool]:
+    # UTF-8 with its bad bytes dropped, how many were dropped, and whether UTF-8 dominates: the bytes that formed
+    # multi-byte characters outnumber the dropped ones. A GBK or cp1252 text forms multi-byte UTF-8 only by chance,
+    # a UTF-8 text with a few corrupt bytes forms little else
+    text = raw.decode('utf-8', errors='ignore')
+    kept = len(text.encode('utf-8'))
+    dropped = len(raw) - kept
+    multibyte = kept - len(text.encode('ascii', errors='ignore'))
+    return text, dropped, multibyte > dropped
+
+def read_text_file(path:str)->str:
+    # a .txt is not always UTF-8: Windows Notepad's "Unicode" writes UTF-16 with a BOM (FF FE), older files use a
+    # local code page. Decode by BOM (UTF-32 LE before UTF-16 LE, both start with FF FE), then UTF-8, then a guess
+    with open(path, 'rb') as f:
+        raw = f.read()
+    for bom, codec in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'), (codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
+        if raw.startswith(bom):
+            try:
+                return raw.decode(codec)
+            except UnicodeDecodeError:
+                pass
+            if codec != 'utf-8-sig':
+                # a truncated last code unit or a lone surrogate: the BOM still names the codec
+                return raw.decode(codec, errors='ignore')
+            # a BOM vouches for the head of the file only: crash report 81e0f6a94f4f435c, a Chinese .txt whose
+            # 'utf-8-sig' decode raised on a stray 0xbc at byte 42280. The body goes the BOM-less way below
+            raw = raw[len(bom):]
+            break
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        pass
+    if not decode_utf8_lossy(raw)[2]:
+        return decode_guess(raw)
+    # UTF-8 with damage: a truncated multi-byte character, a stray byte from a bad copy or download, chapters pasted
+    # in from a GBK or cp1252 file. A guess over the whole file finds no codec for such a mix and ends on latin-1,
+    # which garbles every character. Repaired line by line instead (0x0A is never inside a UTF-8, GBK, Big5 or
+    # Shift_JIS character): a line still UTF-8 at heart drops its bad bytes, the others are decoded together by guess
+    lines = []
+    foreign = {}
+    dropped = 0
+    for i, line in enumerate(raw.split(b'\n')):
+        try:
+            lines.append(line.decode('utf-8'))
+            continue
+        except UnicodeDecodeError:
+            pass
+        line_text, line_dropped, line_utf8 = decode_utf8_lossy(line)
+        if line_utf8:
+            lines.append(line_text)
+            dropped += line_dropped
+        else:
+            lines.append('')
+            foreign[i] = line
+    if foreign:
+        decoded = decode_guess(b'\n'.join(foreign.values())).split('\n')
+        if len(decoded) != len(foreign):
+            decoded = [decode_guess(line) for line in foreign.values()]
+        for i, line_text in zip(foreign, decoded):
+            lines[i] = line_text
+    msg = legends['msg_txt_encoding_repaired'].format(file=Path(path).name, dropped=dropped, lines=len(foreign))
+    print(msg)
+    return '\n'.join(lines)
 
 def convert2epub(session_id:str)->bool:
     session = context.get_session(session_id)
