@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'A kò fi irinṣẹ́ ebook-convert sí i tàbí a kò rí i.',
     'error_input_file_empty': 'Fáìlì ìtẹ̀wọlé ṣófo: {file}',
     'error_unsupported_file_format': 'Ọ̀nà fáìlì tí a kò ṣe àtìlẹ́yìn fún: {ext}',
+    'msg_txt_encoding_repaired': '{file} kò mọ́ UTF-8: {dropped} báítì tí ó bàjẹ́ ti jáde, {lines} ìlà tí ó wà ní kódù mìíràn tí a ṣí kódù rẹ̀ lọ́tọ̀.',
     'msg_pdf_flatten': 'Fáìlì ìtẹ̀wọlé jẹ́ PDF. À ń yí i padà sí XHTML…',
     'msg_page_image_ocr': 'Ojú-ìwé {page} dàbí àwòrán. À ń lo OCR…',
     'msg_presentation_extract': 'Fáìlì ìtẹ̀wọlé jẹ́ ìgbékalẹ̀ ({ext}). À ń yọ àkóónú jáde…',

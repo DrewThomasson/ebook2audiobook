@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'Piranti ebook-convert ora dipasang utawa ora ditemokake.',
     'error_input_file_empty': 'Berkas input kosong: {file}',
     'error_unsupported_file_format': 'Format berkas ora didhukung: {ext}',
+    'msg_txt_encoding_repaired': '{file} dudu UTF-8 sing resik: {dropped} byte sing rusak dibuwang, {lines} baris ing enkoding liyane didekode kanthi kapisah.',
     'msg_pdf_flatten': 'Berkas input iku PDF. Diowahi dadi XHTML…',
     'msg_page_image_ocr': 'Kaca {page} katon adhedhasar gambar. Nganggo OCR…',
     'msg_presentation_extract': 'Berkas input iku presentasi ({ext}). Ngekstrak isi…',

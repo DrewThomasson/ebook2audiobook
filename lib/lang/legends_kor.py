@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'ebook-convert 유틸리티가 설치되어 있지 않거나 찾을 수 없습니다.',
     'error_input_file_empty': '입력 파일이 비어 있습니다: {file}',
     'error_unsupported_file_format': '지원되지 않는 파일 형식: {ext}',
+    'msg_txt_encoding_repaired': '{file}은(는) 올바른 UTF-8이 아닙니다. 손상된 바이트 {dropped}개가 삭제되었으며, 다른 인코딩의 줄 {lines}개가 별도로 디코딩되었습니다.',
     'msg_pdf_flatten': '입력 파일이 PDF입니다. XHTML로 변환하는 중…',
     'msg_page_image_ocr': '{page}페이지는 이미지 기반으로 보입니다. OCR을 사용합니다…',
     'msg_presentation_extract': '입력 파일이 프레젠테이션({ext})입니다. 내용을 추출하는 중…',

@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'Az ebook-convert segédprogram nincs telepítve vagy nem található.',
     'error_input_file_empty': 'A bemeneti fájl üres: {file}',
     'error_unsupported_file_format': 'Nem támogatott fájlformátum: {ext}',
+    'msg_txt_encoding_repaired': 'A(z) {file} nem tiszta UTF-8: {dropped} sérült bájt(ok) elvetve, {lines} sor(ok) más kódolásban külön dekódolva.',
     'msg_pdf_flatten': 'A bemeneti fájl PDF. Átalakítás XHTML-be…',
     'msg_page_image_ocr': 'A(z) {page}. oldal képalapúnak tűnik. OCR használata…',
     'msg_presentation_extract': 'A bemeneti fájl prezentáció ({ext}). Tartalom kinyerése…',

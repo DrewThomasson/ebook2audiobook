@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'Utilitas ebook-convert tidak terpasang atau tidak ditemukan.',
     'error_input_file_empty': 'Berkas masukan kosong: {file}',
     'error_unsupported_file_format': 'Format berkas tidak didukung: {ext}',
+    'msg_txt_encoding_repaired': '{file} bukan UTF-8 yang bersih: {dropped} byte rusak dibuang, {lines} baris dalam pengodean lain didekodekan secara terpisah.',
     'msg_pdf_flatten': 'Berkas masukan adalah PDF. Meratakannya ke XHTML…',
     'msg_page_image_ocr': 'Halaman {page} tampaknya berbasis gambar. Menggunakan OCR…',
     'msg_presentation_extract': 'Berkas masukan adalah presentasi ({ext}). Mengekstrak konten…',

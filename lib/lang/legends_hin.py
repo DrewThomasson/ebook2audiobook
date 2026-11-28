@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'ebook-convert यूटिलिटी इंस्टॉल नहीं है या नहीं मिली।',
     'error_input_file_empty': 'इनपुट फ़ाइल खाली है: {file}',
     'error_unsupported_file_format': 'असमर्थित फ़ाइल फ़ॉर्मेट: {ext}',
+    'msg_txt_encoding_repaired': '{file} शुद्ध UTF-8 नहीं है: {dropped} खराब बाइट गिराए गए, {lines} पंक्ति(याँ) किसी अन्य एन्कोडिंग में अलग से डिकोड की गईं।',
     'msg_pdf_flatten': 'इनपुट फ़ाइल PDF है। इसे XHTML में बदला जा रहा है…',
     'msg_page_image_ocr': 'पेज {page} छवि-आधारित लगता है। OCR का उपयोग किया जा रहा है…',
     'msg_presentation_extract': 'इनपुट फ़ाइल एक प्रस्तुति ({ext}) है। सामग्री निकाली जा रही है…',

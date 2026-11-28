@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'ابزار ebook-convert نصب نیست یا پیدا نشد.',
     'error_input_file_empty': 'فایل ورودی خالی است: {file}',
     'error_unsupported_file_format': 'قالب فایل پشتیبانی نمی‌شود: {ext}',
+    'msg_txt_encoding_repaired': '{file} UTF-8 صحیح نیست: {dropped} بایت(های) خراب حذف شد، {lines} سطر(های) با رمزگذاری دیگر به طور جداگانه رمزگشایی شد.',
     'msg_pdf_flatten': 'فایل ورودی PDF است. در حال تبدیل به XHTML…',
     'msg_page_image_ocr': 'به نظر می‌رسد صفحه {page} تصویری است. در حال استفاده از OCR…',
     'msg_presentation_extract': 'فایل ورودی یک ارائه ({ext}) است. در حال استخراج محتوا…',

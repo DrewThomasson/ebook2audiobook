@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'أداة ebook-convert غير مثبتة أو غير موجودة.',
     'error_input_file_empty': 'ملف الإدخال فارغ: {file}',
     'error_unsupported_file_format': 'تنسيق ملف غير مدعوم: {ext}',
+    'msg_txt_encoding_repaired': '{file} ليس UTF-8 نظيفًا: تم إسقاط {dropped} بايت (بايتات) تالفة، وتم فك ترميز {lines} سطر (سطور) في ترميز آخر بشكل منفصل.',
     'msg_pdf_flatten': 'ملف الإدخال بصيغة PDF. جارٍ تحويله إلى XHTML…',
     'msg_page_image_ocr': 'يبدو أن الصفحة {page} عبارة عن صورة. جارٍ استخدام OCR…',
     'msg_presentation_extract': 'ملف الإدخال عرض تقديمي ({ext}). جارٍ استخراج المحتوى…',
