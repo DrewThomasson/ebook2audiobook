@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## السمات
-- 🔧 **محركات تحويل النص إلى كلام (TTS) المدعومة**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
+- 🔧 **محركات تحويل النص إلى كلام (TTS) المدعومة**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **تحويل صيغ ملفات متعددة**: `.epub`, `.mobi`, `.azw3`, `.fb2`, `.lrf`, `.rb`, `.snb`, `.tcr`, `.pdf`, `.txt`, `.rtf`, `.doc`, `.docx`, `.html`, `.odt`, `.azw`, `.tiff`, `.tif`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.zip`
 - 💻 **TextArea** لتحويل نص قصير في الصوت مباشرة
 - 🔍 **مسح التعرف الضوئي على الحروف** للملفات التي تحتوي على صفحات نصية كصور
@@ -535,7 +535,7 @@ Podman Compose (i.e. cuda 12.8:
 <a id="preload-models"></a>
 ### التحميل المسبق للنماذج للتثبيت دون اتصال: `tools/preload_models.py`
 ينزّل كل النماذج التي يستخدمها e2a (محركات TTS ونسخها المضبوطة، تحويل الصوت، stanza، pyannote، demucs،
-الفواصل الموسيقية، حزم argos-translate، بيانات tesseract، jieba، والأصوات) في مجلد واحد منظم
+عازل الصوت، والفواصل الموسيقية، وحزم Argos-Translate، وبيانات Tesseract، وJieba، والأصوات) في مجلد واحد مرتب
 تمامًا مثل `./models`، أي مفتاح USB. على الجهاز غير المتصل، انسخ هذا المجلد إلى `./models` في e2a
 والمجلد `voices` المكتوب بجانبه إلى `./voices` في e2a.
 تُسجَّل كل مهمة مكتملة في `<models_dir>/.e2a_downloads.json`: إعادة التشغيل تتخطى ما اكتمل وتعيد بدء
@@ -566,7 +566,7 @@ options:
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
                         e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
-                        mucs,interlude,argos,tessdata,jieba,voices
+                        mucs,voice_isolator,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -748,6 +748,8 @@ examples:
 ## أصوات مستنسخة
 يمكنك تحميل أي صوت بأي من تنسيقات الصوت المدعومة، والمدة المثالية حوالي 1 إلى 5 دقائق.
 لا يهم ما إذا كان التسجيل يحتوي على خلفية صاخبة أو موسيقى تعزف عليه — ستقوم E2A بتنظيف الصوت نيابة عنك.
+تتم إزالة الخلفية بواسطة demucs (htdemucs) افتراضيًا، أو بواسطة [Inworld Voice Isolator](https://huggingface.co/inworld/voice-isolator)
+على audio.cpp مع `default_voice_separation_engine = 'voice_isolator'` في `lib/conf.py` (يتولى demucs الأمر إذا تعذّر تشغيله).
 
 قائمة الأصوات المستنسخة المدمجة باللغة الإنجليزية بشكل أساسي. إذا كنت بحاجة إلى أصوات بلغات أخرى لتكون رسمية
 تمت إضافته إلى القائمة، يرجى الاتصال بنا وسنضيفه بعد المراجعة.
@@ -842,6 +844,9 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] Qwen3 - TTS (https://huggingface.co/spaces/Qwen/Qwen3-TTS)[cite: 1)
 - [x] VibeVoice (https://github.com/vibevoice-community/VibeVoice)[cite: 1)
 - [x] VoxCPM2 (https://github.com/voxcpm/voxcpm)[cite: 1]
+- [x] VoxMel TTS (https://github.com/VoxDance-Lab/VoxMel)
+- [x] M5-TTS (https://github.com/ASLP-lab/M5-TTS)
+- [x] تايني فوكا (https://huggingface.co/n4ze3m/tiny-voca)
 - [x] Voxtral TTS (https://github.com/voxtral/voxtral-tts)[cite: 1)
 - [x] صندوق الدردشة (https://github.com/resemble-ai/chatterbox)[cite: 1)
 - [x] CosyVoice / CosyVoice3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1]

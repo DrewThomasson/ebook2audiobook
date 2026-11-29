@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## Àwọn Ẹ̀yà
-- 🔧 **Àwọn Ẹ̀rọ TTS tí a ṣe àtìlẹyìn**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
+- 🔧 **Àwọn Ẹ̀rọ TTS tí a ṣe àtìlẹyìn**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **Yí àwọn ọ̀nà fáìlì púpọ̀ padà**: `.epub`, `.mobi`, `.azw3`, `.fb2`, `.lrf`, `.rb`, `.snb`, `.tcr`, `.pdf`, `.txt`, `.rtf`, `.doc`, `.docx`, `.html`, `.odt`, `.azw`, `.tiff`, `.tif`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.zip`
 - 💻 **Agbègbè Ọ̀rọ̀** láti yí ọ̀rọ̀ kúkúrú padà tààrà sí ohùn
 - 🔍 **Àyẹ̀wò OCR** fún àwọn fáìlì tó ní àwọn ojú-ìwé ọ̀rọ̀ gẹ́gẹ́ bí àwòrán
@@ -535,7 +535,7 @@ Podman Compose (i.e. cuda 12.8:
 <a id="preload-models"></a>
 ### Ṣe ìgbàsílẹ̀ àwọn àwòṣe ṣáájú fún ìfisórí ẹ̀rọ láìsí ìntánẹ́ẹ̀tì: `tools/preload_models.py`
 Ó ń ṣe ìgbàsílẹ̀ gbogbo àwòṣe tí e2a ń lò (àwọn ẹ̀rọ TTS àti àwọn ẹ̀yà fine-tune wọn, ìyípadà ohùn, stanza, pyannote, demucs,
-orin àárín (interludes), àwọn package argos-translate, dátà tesseract, jieba, àti àwọn ohùn) sínú fódà kan ṣoṣo tí a ṣètò
+oluyọ ohùn, àwọn ìdáwọlé orin, àwọn àkójọpọ̀ argos-translate, àwọn dátà tesseract, jieba, àti àwọn ohùn) sínú fódà kan tí a ṣètò
 gẹ́lẹ́ bí `./models`, fún àpẹẹrẹ USB kan. Lórí ẹ̀rọ tí kò ní ìntánẹ́ẹ̀tì, da fódà yẹn kọ sínú `./models` ti e2a
 àti fódà `voices` tí a kọ sí ẹ̀gbẹ́ rẹ̀ sínú `./voices` ti e2a.
 Gbogbo iṣẹ́ tí ó parí ni a kọ sílẹ̀ nínú `<models_dir>/.e2a_downloads.json`: tí a bá tún ṣiṣẹ́ rẹ̀, ó máa fo ohun tí ó ti parí, ó sì máa tún bẹ̀rẹ̀
@@ -566,7 +566,7 @@ options:
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
                         e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
-                        mucs,interlude,argos,tessdata,jieba,voices
+                        mucs,voice_isolator,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -748,6 +748,8 @@ examples:
 ## Àwọn Oríṣun àwòrán, Cloned Voices
 O lè gbé ohùn ohùn èyíkéyìí sókè nínú èyíkéyìí nínú àwọn fọ́mù ohùn tí a ṣe àtìlẹyìn, iye tí ó dára ni nǹkan bí 1 sí 5 mn.
 Kò ṣe pàtàkì bí àkọsílẹ̀ náà bá ní ìpìlẹ̀ ariwo tàbí orin tí ó ń ṣeré lórí rẹ̀ — E2A yóò fọ ohùn náà fún ọ.
+A yọ ohun ìsàlẹ̀ kúrò nipasẹ demucs (htdemucs) gẹgẹbi a ti ṣeto tẹlẹ, tabi nipasẹ [Inworld Voice Isolator](https://huggingface.co/inworld/voice-isolator)
+lórí audio.cpp pẹ̀lú `default_voice_separation_engine = 'voice_isolator'` nínú `lib/conf.py` (demucs yóò gba iṣẹ́ náà bí kò bá lè ṣiṣẹ́).
 
 Èdè Gẹ̀ẹ́sì ni àtòjọ àwọn ohùn tí wọ́n kọ́ sínú rẹ̀. Tí o bá nílò ohùn ní èdè mìíràn kí ó lè jẹ́ ti ìjọba.
 àfikún sí àtòjọ náà, jọ̀wọ́ kàn sí wa a ó sì fi kún un lẹ́yìn àtúnyẹ̀wò.
@@ -842,6 +844,9 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] Qwen3-TTS (https://huggingface.co/spaces/Qwen/Qwen3-TTS)[cite: 1)
 - [x] VibeVoice (https://github.com/vibevoice-community/VibeVoice)[cite: 1)
 - [x] VoxCPM2 (https://github.com/voxcpm/voxcpm)[cite: 1)
+- [x] VoxMel TTS (https://github.com/VoxDance-Lab/VoxMel)
+- [x] M5-TTS (https://github.com/ASLP-lab/M5-TTS)
+- [x] Tiny Voca (https://huggingface.co/n4ze3m/tiny-voca)
 - [x] Voxtral TTS (https://github.com/voxtral/voxtral-tts)[cite: 1)
 - [x] Chatterbox (https://github.com/resemble-ai/chatterbox)[cite: 1)
 - [x] CosyVoice / CosyVoice3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1)
