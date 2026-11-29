@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## 機能
-- 🔧 **対応しているTTSエンジン**：`XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
+- 🔧 **対応しているTTSエンジン**：`XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **複数のファイル形式を変換**: , , , , , , , , , , , , , , , , , , , , , , `.epub` `.mobi` `.azw3` `.fb2` `.lrf` `.rb` `.snb` `.tcr` `.pdf` `.txt` `.rtf` `.doc` `.docx` `.html` `.odt` `.azw` `.tiff` `.tif` `.png` `.jpg` `.jpeg` `.bmp` `.zip`
 - 💻 短いテキストを直接音声に変換する**テキストエリア**
 - 🔍 画像としてのテキストページを含むファイル向けの**OCRスキャン**
@@ -535,7 +535,7 @@ e2a自身のPython（`python_env`、e2aの初回起動時に作成）で実行�
 <a id="preload-models"></a>
 ### オフラインインストール用にモデルを事前ダウンロード: `tools/preload_models.py`
 e2aが使用するすべてのモデル（TTSエンジンとそのファインチューン、音声変換、stanza、pyannote、demucs、
-音楽インタールード、argos-translateパッケージ、tesseractデータ、jieba、そして音声）を、
+音声アイソレータ、音楽のインターリュード、argos-translateパッケージ、Tesseractデータ、Jieba、および音声）を1つのフォルダにまとめて配置します。
 `./models` とまったく同じ構成の1つのフォルダ（例: USBメモリ）にダウンロードします。オフラインのマシンでは、そのフォルダをe2aの `./models` に、
 その横に書き出された `voices` フォルダをe2aの `./voices` にコピーします。
 完了した各ジョブは `<models_dir>/.e2a_downloads.json` に記録されます。再実行すると完了済みのものはスキップされ、
@@ -566,7 +566,7 @@ options:
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
                         e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
-                        mucs,interlude,argos,tessdata,jieba,voices
+                        mucs,voice_isolator,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -748,6 +748,8 @@ examples:
 ## クローン音声
 サポートされているオーディオフォーマットのいずれかで任意のボイスオーディオをアップロードできます。理想的な長さは約1〜5分です。
 録音にノイズの多い背景や音楽が再生されているかどうかは関係ありません。E 2 Aが音声をクリーンアップします。
+バックグラウンドは、デフォルトではdemucs（htdemucs）によって、または[Inworld Voice Isolator](https://huggingface.co/inworld/voice-isolator)によって削除されます。
+audio.cppで`default_voice_separation_engine = 'voice_isolator'`を`lib/conf.py`に（実行できない場合はdemucsが引き継ぎます）。
 
 内蔵されているクローン音声リストは、主に英語です。他の言語での音声が正式に必要な場合
 リストに追加されました。お問い合わせください。審査後に追加させていただきます。
@@ -842,6 +844,9 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] Qwen 3 - TTS (https://huggingface.co/spaces/Qwen/Qwen3-TTS)[cite: 1]
 - [x] VibeVoice（https://github.com/vibevoice-community/VibeVoice)[cite: 1]）
 - [x] VoxCPM 2 (https://github.com/voxcpm/voxcpm)[cite: 1]
+- [x] VoxMel TTS（https://github.com/VoxDance-Lab/VoxMel)
+- [x] M5-TTS（https://github.com/ASLP-lab/M5-TTS)
+- [x] Tiny Voca（https://huggingface.co/n4ze3m/tiny-voca)
 - [x] Voxtral TTS（https://github.com/voxtral/voxtral-tts)[cite: 1]）
 - [x] おしゃべり（https://github.com/resemble-ai/chatterbox)[cite: 1]）
 - [x] CosyVoice/CosyVoice 3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1]
