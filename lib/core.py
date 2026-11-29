@@ -781,7 +781,8 @@ def create_db_blocks(db_path:str)->None:
                 text TEXT NOT NULL,
                 voice TEXT,
                 tts_engine TEXT,
-                fine_tuned TEXT
+                fine_tuned TEXT,
+                title TEXT
             );
             CREATE TABLE IF NOT EXISTS sentences (
                 block_id TEXT NOT NULL,
@@ -794,6 +795,9 @@ def create_db_blocks(db_path:str)->None:
             INSERT OR IGNORE INTO stamp (id, page, block_resume, sentence_resume, voice, tts_engine, fine_tuned)
             VALUES (1, 0, 0, 0, NULL, NULL, NULL);
         ''')
+        # a db made before TOC titles: CREATE TABLE IF NOT EXISTS left its blocks table without the column
+        if 'title' not in {row[1] for row in conn.execute('PRAGMA table_info(blocks)')}:
+            conn.execute('ALTER TABLE blocks ADD COLUMN title TEXT')
 
 def load_db_blocks(db_path:str)->dict:
     try:
@@ -811,13 +815,16 @@ def load_db_blocks(db_path:str)->dict:
             for block_id, text in conn.execute('SELECT block_id, text FROM sentences ORDER BY block_id, idx'):
                 sentences_by_block.setdefault(block_id, []).append(text)
             blocks = []
-            for row in conn.execute('SELECT id, expand, keep, text, voice, tts_engine, fine_tuned FROM blocks ORDER BY idx'):
-                bid, expand, keep, text, b_voice, b_tts_engine, b_fine_tuned = row
+            # read only: a db made before TOC titles has no title column, its blocks get None (first sentence fallback)
+            title_col = 'title' if 'title' in {row[1] for row in conn.execute('PRAGMA table_info(blocks)')} else 'NULL'
+            for row in conn.execute(f'SELECT id, expand, keep, text, {title_col}, voice, tts_engine, fine_tuned FROM blocks ORDER BY idx'):
+                bid, expand, keep, text, b_title, b_voice, b_tts_engine, b_fine_tuned = row
                 blocks.append({
                     'id': bid,
                     'expand': bool(expand),
                     'keep': bool(keep),
                     'text': text,
+                    'title': b_title,
                     'voice': b_voice,
                     'tts_engine': b_tts_engine,
                     'fine_tuned': b_fine_tuned,
@@ -964,10 +971,10 @@ def save_db_blocks(session_id:str)->None:
             for idx, block in enumerate(new_blocks):
                 block_id = block['id']
                 conn.execute(
-                    'INSERT INTO blocks (id, idx, expand, keep, text, voice, tts_engine, fine_tuned) '
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?) '
+                    'INSERT INTO blocks (id, idx, expand, keep, text, title, voice, tts_engine, fine_tuned) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) '
                     'ON CONFLICT(id) DO UPDATE SET '
-                    'idx=excluded.idx, expand=excluded.expand, keep=excluded.keep, text=excluded.text, '
+                    'idx=excluded.idx, expand=excluded.expand, keep=excluded.keep, text=excluded.text, title=excluded.title, '
                     'voice=excluded.voice, tts_engine=excluded.tts_engine, fine_tuned=excluded.fine_tuned',
                     (
                         block_id,
@@ -975,6 +982,7 @@ def save_db_blocks(session_id:str)->None:
                         1 if block.get('expand') else 0,
                         1 if block.get('keep') else 0,
                         block.get('text', ''),
+                        block.get('title'),
                         block.get('voice'),
                         block.get('tts_engine'),
                         block.get('fine_tuned'),
@@ -1551,6 +1559,40 @@ def get_ebook_title(epubBook:EpubBook, all_docs:list[Any])->str|None:
                 return alt
     return None
 
+def get_toc_titles(epubBook:EpubBook, spine_names:set[str])->dict[str, str]:
+    # spine file name (opf relative) -> the TOC title pointing into it, nested sections included. EPUB3 nav hrefs come
+    # back opf relative from ebooklib, NCX hrefs stay relative to the .ncx file, so both bases are tried.
+    # A file reached by several entries keeps the first one, unless a later one points at the file itself (no #fragment).
+    # Placeholders calibre writes when the source has no TOC (Start, Unknown, part0003.html) are not titles
+    nav_dirs = [posixpath.dirname(item.get_name()) for item in epubBook.get_items_of_type(ebooklib.ITEM_NAVIGATION)]
+    toc_junk = re.compile(r'^(?:start|unknown|untitled)$|\.x?html?$', re.IGNORECASE)
+    titles:dict = {}
+    is_anchor:dict = {}
+
+    def _resolve(href:str)->tuple[str|None, bool]:
+        path, _, fragment = unquote(href).partition('#')
+        if not path:
+            return None, False
+        for base in ['', *nav_dirs]:
+            name = posixpath.normpath(posixpath.join(base, path))
+            if name in spine_names:
+                return name, bool(fragment)
+        return None, False
+
+    def _walk(nodes:list)->None:
+        for node in nodes:
+            entry, children = node if isinstance(node, tuple) else (node, [])
+            title = ' '.join(str(getattr(entry, 'title', '') or '').split())
+            name, anchor = _resolve(str(getattr(entry, 'href', '') or ''))
+            if title and name and not toc_junk.search(title):
+                if name not in titles or (is_anchor[name] and not anchor):
+                    titles[name] = title
+                    is_anchor[name] = anchor
+            _walk(children)
+
+    _walk(epubBook.toc or [])
+    return titles
+
 def get_epub_series(epubBook:EpubBook)->tuple[str|None, str|None]:
     # series lives in opf <meta>, not in DC: calibre/EPUB2 writes <meta name="calibre:series" content="..."/> and
     # calibre:series_index, EPUB3 a <meta property="belongs-to-collection" id="x"> refined by collection-type
@@ -1750,16 +1792,6 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
         if session and session.get('id', False):
             if session['cancellation_requested']:
                 return []
-            # Step 1: Extract TOC (Table of Contents)
-            try:
-                toc = epubBook.toc
-                toc_list = [
-                        nt for item in toc if hasattr(item, 'title')
-                        if (nt := normalize_text(str(item.title), session['language'], session['language_iso1'], session['tts_engine'])) is not None
-                ]
-            except Exception as toc_error:
-                error = legends['error_toc_extract'].format(e=toc_error)
-                show_alert(session_id, {"type": "warning", "msg": error})
             # Get spine item IDs
             spine_ids = [item[0] for item in epubBook.spine]
             # Filter only spine documents (i.e., reading order)
@@ -1771,6 +1803,13 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                 error = legends['error_no_document_body']
                 print(error)
                 return []
+            # TOC (Table of Contents): the chapter title of each block, kept as written (metadata, not speech)
+            toc_titles = {}
+            try:
+                toc_titles = get_toc_titles(epubBook, {posixpath.normpath(doc.get_name()) for doc in all_docs})
+            except Exception as toc_error:
+                error = legends['error_toc_extract'].format(e=toc_error)
+                show_alert(session_id, {"type": "warning", "msg": error})
             title = get_ebook_title(epubBook, all_docs)
             note_targets = get_note_targets(all_docs)
             # words the whole book writes in lowercase or capitalized: an all caps word (SECRET) is not spelled like an acronym (CIA),
@@ -1840,7 +1879,7 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
                             return []
-                        blocks.append(text)
+                        blocks.append((text, toc_titles.get(posixpath.normpath(doc.get_name()))))
             finally:
                 if stanza_nlp:
                     import gc, torch
@@ -3538,10 +3577,15 @@ def align_blocks(old_blocks:list, new_blocks:list, old_current:list, old_saved:l
                 matched_ids.add(old_id)
                 equal_ids.add(old_id)
                 cur_b = current_by_id.get(old_id)
-                merged_current.append(copy.deepcopy(cur_b) if cur_b else copy.deepcopy(new_b))
+                # the title comes from the source TOC, not from the user: the new parse wins (and fills blocks parsed before titles)
+                block = copy.deepcopy(cur_b) if cur_b else copy.deepcopy(new_b)
+                block['title'] = new_b.get('title')
+                merged_current.append(block)
                 sav_b = saved_by_id.get(old_id)
                 if sav_b:
-                    merged_saved.append(copy.deepcopy(sav_b))
+                    sav_block = copy.deepcopy(sav_b)
+                    sav_block['title'] = new_b.get('title')
+                    merged_saved.append(sav_block)
                 n_kept += 1
         elif tag in ('replace', 'insert'):
             pairs = min(i2 - i1, j2 - j1) if tag == 'replace' else 0
@@ -3559,11 +3603,14 @@ def align_blocks(old_blocks:list, new_blocks:list, old_current:list, old_saved:l
                         block = copy.deepcopy(cur_b) if cur_b else copy.deepcopy(new_b)
                         block['id'] = old_id
                         block['text'] = new_b.get('text', '')
+                        block['title'] = new_b.get('title')
                         block['sentences'] = []
                         merged_current.append(block)
                         sav_b = saved_by_id.get(old_id)
                         if sav_b:
-                            merged_saved.append(copy.deepcopy(sav_b))
+                            sav_block = copy.deepcopy(sav_b)
+                            sav_block['title'] = new_b.get('title')
+                            merged_saved.append(sav_block)
                         n_changed += 1
                         continue
                 merged_current.append(copy.deepcopy(new_b))
@@ -4356,7 +4403,8 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 print(error)
                 return None
             chapter_files.append(fname)
-            chapter_titles.append(block['sentences'][0])
+            # the TOC title when the ebook has one for this block, else its first sentence (blocks parsed before TOC titles have none)
+            chapter_titles.append(block.get('title') or block['sentences'][0])
             chapter_positions.append(x)
         if len(chapter_files) == 0:
             print('No block files exist!')
@@ -4961,6 +5009,8 @@ def get_best_device(tts_engine:str)->str:
     return gpus[0] if gpus else default_device
 
 def translate_blocks(session_id:str, raw_blocks:list)->tuple:
+    # raw_blocks: (text, toc title) pairs from get_blocks(), both translated. A title that fails to translate is dropped
+    # (None): the chapter then falls back on its first sentence, already in the target language, not a source language title
     progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
     try:
         session = context.get_session(session_id)
@@ -4999,18 +5049,22 @@ def translate_blocks(session_id:str, raw_blocks:list)->tuple:
             ''',
             re.VERBOSE
         )
+        titles_translated:dict = {}
         with tqdm(total=total, desc='translate', unit='block') as t:
-            for idx, text in enumerate(raw_blocks):
+            for idx, (text, title) in enumerate(raw_blocks):
                 if session['cancellation_requested']:
                     return raw_blocks, 'Conversion cancelled'
                 if not text or not text.strip():
-                    out.append(text)
+                    out.append((text, title))
                 else:
                     translated, ok = translator.translate(text, sml_patterns)
                     if not ok:
                         error = legends['error_translation_failed'].format(idx=idx, text=translated)
                         return raw_blocks, error
-                    out.append(translated)
+                    if title and title not in titles_translated:
+                        translated_title, ok = translator.translate(title, None)
+                        titles_translated[title] = (' '.join(translated_title.split()) or None) if ok else None
+                    out.append((translated, titles_translated.get(title) if title else None))
                 t.update(1)
                 if progress_bar is not None:
                     progress_bar((t.n) / total, desc=f'Translating block {t.n}/{total} {source_iso1} -> {target_iso1}')
@@ -5490,12 +5544,13 @@ def convert_ebook(args:dict)->tuple:
                                                             "expand": False,
                                                             "keep": True,
                                                             "text": t,
+                                                            "title": toc_title,
                                                             "voice": session['voice'],
                                                             "tts_engine": session['tts_engine'],
                                                             "fine_tuned": session['fine_tuned'],
                                                             "sentences": [],
                                                         }
-                                                        for t in raw_blocks if t
+                                                        for t, toc_title in raw_blocks if t
                                                     ],
                                                 }
                                             if session.get('blocks_orig', {}):
