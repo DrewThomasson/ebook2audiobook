@@ -192,7 +192,10 @@ class AudioCpp(TTSUtils):
                     if self.params['current_voice'] is None and error is not None:
                         return False, error
                 self.audio_segments = []
-                for part in sentence_parts:
+                # (text, splits so far): a text the model cannot end comes back as its two halves
+                pending = [(part, 0) for part in sentence_parts]
+                while pending:
+                    part, splits = pending.pop(0)
                     part = part.strip()
                     if not part:
                         continue
@@ -239,6 +242,13 @@ class AudioCpp(TTSUtils):
                             self.__init__(self.session)
                             return self.convert(sentence_file, sentence, **kwargs)
                         if not reply.get('ok'):
+                            halves = self._split_halves(part) if reply.get('runaway') and splits < 2 else None
+                            if halves:
+                                # every try of the worker went astray on this text (Higgs: no end before max_tokens):
+                                # shorter halves end more easily, as audio.cpp's own UI splits a long text
+                                print(f"{self.session['tts_engine']}: no end reached on this text after every try, split in two: {part}")
+                                pending[0:0] = [(half, splits + 1) for half in halves]
+                                continue
                             # no retry: core.py unloads the engine, which stops the worker
                             error = f"convert() error: {reply.get('error')} segment: {part}"
                             print(error)
@@ -308,6 +318,21 @@ class AudioCpp(TTSUtils):
                     os.unlink(part_file)
                 except OSError:
                     pass
+
+    @staticmethod
+    def _split_halves(text:str)->list|None:
+        # text cut in two near its middle: after a sentence stop, else a clause one, else a space. None under four words
+        if len(text.split()) < 4:
+            return None
+        middle = len(text) / 2
+        for pattern, band in ((r'[.!?…;:]+\s+', True), (r'[,—–]+\s+', True), (r'\s+', False)):
+            cuts = [m.end() for m in re.finditer(pattern, text) if m.start() > 0 and m.end() < len(text)]
+            if band:
+                cuts = [cut for cut in cuts if len(text) / 4 <= cut <= len(text) * 3 / 4]
+            if cuts:
+                cut = min(cuts, key=lambda c: abs(c - middle))
+                return [text[:cut].strip(), text[cut:].strip()]
+        return None
 
     def create_vtt(self, all_sentences:list)->bool:
         if self._build_vtt_file(all_sentences):

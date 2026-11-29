@@ -1639,6 +1639,26 @@ def remove_footnotes(soup:BeautifulSoup, note_targets:dict|None=None)->int:
             ref.decompose()
     return removed
 
+def remove_nav_lists(soup:BeautifulSoup)->int:
+    # inline tables of contents, read otherwise as one unpunctuated line ("Chapter one Chapter two... 156 157 158") that
+    # AR engines (Higgs) cannot end: <nav>, and lists whose text is all in 3+ links inside the book (calibre's FB2 input
+    # writes the whole TOC, notes included, as <ul><li><a href="#TOC_...">). Returns the number removed
+    removed = 0
+    for node in soup.find_all('nav'):
+        if not node.decomposed:
+            node.decompose()
+            removed += 1
+    for node in soup.find_all(['ul', 'ol']):
+        if node.decomposed:
+            continue
+        links = {id(a) for a in node.find_all('a', href=True) if not re.match(r'[a-zA-Z][a-zA-Z0-9+.-]*:', a['href'].strip())}
+        if len(links) < 3:
+            continue
+        if all(id(s.find_parent('a')) in links for s in node.find_all(string=True) if s.strip()):
+            node.decompose()
+            removed += 1
+    return removed
+
 def get_blocks(session_id:str, epubBook:EpubBook)->list:
     try:
         msg = legends['msg_vocab_warning']
@@ -1851,7 +1871,8 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
         if session and session.get('id', False):
             lang, lang_iso1, tts_engine = session['language'], session['language_iso1'], session['tts_engine']
             heading_tags = [f'h{i}' for i in range(1, 5)]
-            break_tags = ['br', 'p', 'span']
+            # li: list items are lines of their own, not one run-on sentence
+            break_tags = ['br', 'p', 'span', 'li']
             pause_tags = ['div']
             proc_tags = heading_tags + break_tags + pause_tags
             doc_body = doc.get_body_content()
@@ -1889,10 +1910,11 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             # remove footnotes/endnotes: markers, declared note bodies and notes reached through a noteref href
             had_text = bool(body.get_text(strip=True))
             notes_removed = remove_footnotes(soup, note_targets)
+            lists_removed = remove_nav_lists(soup)
             if had_text:
                 has_prose = any(s.strip() for s in body.find_all(string=True) if not s.find_parent(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']))
-                # notes-only doc: nothing left, or only its headings ("Notes", "Chapter 1"...)
-                if not body.get_text(strip=True) or (notes_removed > 1 and not has_prose):
+                # notes-only or contents-only doc: nothing left, or only its headings ("Notes", "Contents", "Chapter 1"...)
+                if not body.get_text(strip=True) or ((notes_removed > 1 or lists_removed) and not has_prose):
                     msg = legends['msg_no_body_part_skip']
                     print(msg)
                     return ''

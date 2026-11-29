@@ -16,7 +16,8 @@
 #             --vc-task s2s (the voice isolator of VoiceExtractor): no voice, the only op is {"op": "s2s", "source", "file"},
 #             sent in --s2s-chunk windows: {"progress": done / total} lines (0..1) come before its reply
 #   stdout <- {"ok": true, "file": "..."}
-#             {"ok": false, "error": "...", "oom": bool, "server_exited": bool}
+#             {"ok": false, "error": "...", "oom": bool, "server_exited": bool, "runaway": bool}
+#             runaway: the model never reached its end on that text, every try (e2a splits the text then)
 #   EOF on stdin -> the server is stopped, exit 0
 import os, sys, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
 import urllib.request, urllib.error
@@ -64,8 +65,10 @@ def main()->int:
     transcripts_file = os.path.join(server_dir, '.e2a_transcripts.json')
     ref_fallback = json.loads(args.ref_fallback)
     request_defaults = json.loads(args.request_options)
-    # tries of a sentence whose generation ran to max_tokens before the model's end code
+    # tries of a sentence whose sampling went astray: generation ran to max_tokens before the model's end code, or every
+    # candidate token came out invalid (Higgs: "sampler failed to select a codebook token")
     eoc_attempts = 3
+    runaway_errors = ('reached max_tokens', 'failed to select a codebook token')
     asr_wanted = args.clone and args.ref_text != 'none' and bool(args.asr_model)
     vc_wanted = not args.clone and bool(args.vc_model)
     # ggml's CPU pool (also the CPU side of GPU backends): physical cores on x86 (SMT siblings slow ggml down), all elsewhere
@@ -426,11 +429,11 @@ def main()->int:
                         audio = post('/v1/audio/speech', body, 1800)
                         break
                     except RuntimeError as e:
-                        if 'reached max_tokens' not in str(e) or not sampled:
+                        if not any(s in str(e) for s in runaway_errors) or not sampled:
                             raise
                         if attempt >= eoc_attempts:
                             raise RuntimeError(f'{e} ({attempt} tries)') from e
-                        sys.stderr.write(f'audiocpp worker: {args.family} reached max_tokens before its end, try {attempt + 1}/{eoc_attempts} with a new seed\n')
+                        sys.stderr.write(f'audiocpp worker: {args.family} sampling went astray ({str(e).split(" HTTP 500 ", 1)[-1][:80]}), try {attempt + 1}/{eoc_attempts} with a new seed\n')
                 if not audio.startswith(b'RIFF'):
                     raise RuntimeError(f'not a WAV reply: {audio[:200]!r}')
                 if convert_to:
@@ -457,7 +460,7 @@ def main()->int:
                 except subprocess.TimeoutExpired:
                     pass
                 lowered = error.lower()
-                reply = {'ok': False, 'error': error, 'oom': any(s in lowered for s in ('out of memory', 'failed to allocate', 'insufficient_memory')), 'server_exited': server.poll() is not None}
+                reply = {'ok': False, 'error': error, 'oom': any(s in lowered for s in ('out of memory', 'failed to allocate', 'insufficient_memory')), 'server_exited': server.poll() is not None, 'runaway': any(s in error for s in runaway_errors)}
             proto.write(json.dumps(reply) + '\n')
         return 0
     finally:
