@@ -932,12 +932,7 @@ Nous acceptons tout type de matériel pour tester notre développement comme :
 - Nvidia soutenant cuda >= 11,8
 - Cartes intel XPU
 - Cartes ROCm AMD prenant en charge ROCm >=5,7
-
-@ DrewThomasson si vous voulez vraiment aider ! 😃
-<!--
-## Avez-vous besoin de louer un GPU pour améliorer le service de notre part ?
-- Un sondage est ouvert ici https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Ordinateur portable HP Studio/Fury G10/G11
 
 ## Crédits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) - Une boîte à outils d'apprentissage en profondeur pour la synthèse vocale, testée au combat dans la recherche et la production.

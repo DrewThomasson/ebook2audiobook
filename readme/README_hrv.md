@@ -929,15 +929,10 @@ tijek rada zahtjeva za grananje i povlačenje, legende grafičkog sučelja i pri
 
 ## Tražimo donaciju hardvera za beta testiranje
 Prihvaćamo bilo koju vrstu hardvera za testiranje našeg razvoja, kao što su:
-- Nvidia supporting cuda >= 11.8
-- XPU intel cards
-- ROCm AMD cards supporting ROCm >=5.7
-
-@DrewThomasson ako želite pomoći na bilo koji način! 😃
-<!--
-## Trebate li unajmiti GPU za pojačanje naše usluge?
-- Anketa je otvorena ovdje https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Nvidia s podrškom za CUDA >= 11.8
+- XPU kartice Intel
+- ROCm AMD kartice koje podržavaju ROCm >=5.7
+- Prijenosno računalo HP Studio/Fury G10/G11
 
 ## Credits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Alat za duboko učenje za pretvaranje teksta u govor, testiran u istraživanju i proizvodnji.

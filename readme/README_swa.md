@@ -932,12 +932,7 @@ Tunakubali aina yoyote ya maunzi ili kujaribu maendeleo yetu kama vile:
 - Nvidia kusaidia cuda >= 11.8
 - Kadi za intel za XPU
 - Kadi za AMD za Rocm zinazounga mkono Rocm >=5.7
-
-@DrewThomasson ikiwa unataka kusaidia kwa namna yoyote ile! 😃
-<!--
-## Je, unahitaji kukodisha GPU ili kuongeza huduma kutoka kwetu?
-- Kura ya maoni imefunguliwa hapa https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Kompyuta mpakato ya HP Studio/Fury G10/G11
 
 ## Credits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Zana ya kujifunza kwa kina kwa ajili ya Maandishi-kwa-maongezi, iliyojaribiwa katika utafiti na uzalishaji.

@@ -932,12 +932,7 @@ Kami menerima segala jenis perangkat keras untuk menguji pengembangan kami seper
 - Nvidia penunjang cuda >= 11,8
 - Kartu intel XPU
 - Kartu AMD ROCm mendukung ROCm >=5,7
-
-@DrewThomasson jika Anda ingin membantu dengan cara apa pun! 😃
-<!--
-## Apakah Anda perlu menyewa GPU untuk meningkatkan layanan dari kami?
-- Sebuah jajak pendapat dibuka di sini https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Laptop HP Studio/Fury G10/G11
 
 ## Kredit
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Toolkit pembelajaran mendalam untuk Teks-ke-Ucapan, yang telah teruji dalam penelitian dan produksi.

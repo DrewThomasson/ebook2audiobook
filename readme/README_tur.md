@@ -932,12 +932,7 @@ Geliştirmemizi test etmek için her türlü donanımı kabul ediyoruz, örneği
 - NVIDIA destek Cuda >= 11.8
 - XPU bilgi kartları
 - ROCm >=5.7 destekleyen ROCm AMD kartları
-
-@DrewThomasson herhangi bir şekilde yardım etmek isterseniz! 😃
-<!--
-## Hizmetimizi güçlendirmek için bir GPU kiralamanız mı gerekiyor?
-- Burada bir anket açık https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- HP Studio/Fury G10/G11 Dizüstü Bilgisayar
 
 ## Kredi
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Araştırma ve üretimde kendini kanıtlamış, metinden konuşmaya yönelik bir derin öğrenme araç seti.

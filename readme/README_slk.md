@@ -932,12 +932,7 @@ Prijímame akýkoľvek druh hardvéru na testovanie nášho vývoja, ako naprík
 - Nvidia podporujúca cuda >= 11,8
 - XPU Intel karty
 - Karty ROCm AMD podporujúce ROCm >=5,7
-
-@DrewThomasson, ak chcete akokoľvek pomôcť! 😃
-<!--
-## Potrebujete si prenajať GPU na posilnenie našej služby?
-- Anketa je otvorená tu https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Notebook HP Studio/Fury G10/G11
 
 ## Poďakovanie
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Sada nástrojov na hlboké učenie pre Text-to-Speech, testovaná v boji vo výskume a výrobe.

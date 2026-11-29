@@ -932,12 +932,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - Nvidia支持CUDA > = 11.8
 - XPU英特尔卡
 - 支持ROCm的ROCm AMD卡> = 5.7
-
-如果您想帮忙，请@ DrewThomasson ！ 😃
-<!--
-## 您是否需要租用GPU来提升我们的服务？
-- 此处打开了一项民意调查https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- 惠普Studio/Fury G10/G11笔记本电脑
 
 ## 信用
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) --用于文本转语音的深度学习工具包，在研究和生产中经过实战测试。

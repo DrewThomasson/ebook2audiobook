@@ -932,12 +932,7 @@ Chúng tôi chấp nhận bất kỳ loại phần cứng nào để thử nghi�
 - Nvidia hỗ trợ cuda >= 11.8
 - Thẻ Intel XPU
 - Thẻ ROCm AMD hỗ trợ ROCm >=5.7
-
-@DrewThomasson nếu bạn muốn giúp đỡ bằng bất kỳ cách nào! 😃
-<!--
-## Bạn có cần thuê GPU để tăng cường dịch vụ từ chúng tôi không?
-- Một cuộc thăm dò đang mở tại đây https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Máy tính xách tay HP Studio/Fury G10/G11
 
 ## Tín dụng
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Bộ công cụ học sâu dành cho công nghệ chuyển văn bản thành giọng nói, đã được kiểm nghiệm thực tế trong nghiên cứu và sản xuất.

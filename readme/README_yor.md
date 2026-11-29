@@ -932,12 +932,7 @@ A gba irú ohun-èlò èyíkéyìí láti dán ìdàgbàsókè wa wò bíi:
 - Nvidia ṣe àtìlẹyìn cuda >= 11.8
 - Àwọn káàdì XPU intel
 - Àwọn káàdì ROCm AMD tí ó ń ṣètìlẹ́yìn fún ROCm >=5.7
-
-@DrewThomasson tí o bá fẹ́ ṣe ìrànlọ́wọ́ ní ọ̀nà èyíkéyìí! 😃
-<!--
-## Ṣé o nílò láti yá GPU láti mú iṣẹ́ wa lágbára?
-- Ìdìbò kan ti ṣí síbí https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Kọ̀ǹpútà alágbèéká HP Studio/Fury G10/G11
 
 ## Awọn kirediti
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Ohun èlò ìkẹ́kọ̀ọ́ tó jinlẹ̀ fún Text-to-Speech, tí a dán wò nínú ìwádìí àti ìṣẹ̀dá.

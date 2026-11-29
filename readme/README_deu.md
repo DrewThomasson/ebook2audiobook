@@ -932,12 +932,7 @@ Wir nehmen jede Art von Hardware an, um unsere Entwicklung zu testen, wie zum Be
 - Nvidia unterstützt Cuda >= 11,8
 - XPU-Intel-Karten
 - ROCm AMD-Karten, die ROCm >=5,7 unterstützen
-
-@DrewThomasson, falls Sie auf irgendeine Weise mithelfen möchten! 😃
-<!--
-## Müssen Sie eine GPU mieten, um unseren Service zu beschleunigen?
-- Eine Umfrage ist hier offen https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Laptop HP Studio/Fury G10/G11
 
 ## Credits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Ein Deep-Learning-Toolkit für Text-to-Speech, kampferprobt in Forschung und Produktion.

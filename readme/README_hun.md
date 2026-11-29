@@ -932,12 +932,7 @@ Bármilyen típusú hardvert elfogadunk a fejlesztésünk teszteléséhez, péld
 - Nvidia cuda tartó >= 11,8
 - XPU intel kártyák
 - ROCm AMD kártyák ROCm >=5,7 támogatással
-
-@DrewThomasson ha bármilyen módon segíteni szeretnél! 😃
-<!--
-## Szükséged van GPU bérlésére a szolgáltatásunk felgyorsításához?
-- Egy szavazás nyitva van itt https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- HP Studio/Fury G10/G11 laptop
 
 ## kreditek
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- A Text-to-Speech mélyreható tanulási eszköztára, amelyet a kutatásban és a termelésben teszteltek.

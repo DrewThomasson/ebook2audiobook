@@ -932,12 +932,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - Nvidia সাপোর্টিং কুদা >= 11.8
 - XPU ইন্টেল কার্ড
 - ROCm AMD কার্ড সমর্থন করে ROCm >=5.7
-
-@DrewThomasson আপনি যদি যেকোনো উপায়ে সাহায্য করতে চান! 😃
-<!--
-## আমাদের পরিষেবা বাড়াতে আপনার কি একটি GPU ভাড়া নেওয়ার প্রয়োজন?
-- এখানে একটি জরিপ খোলা আছে https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- ল্যাপটপ HP স্টুডিও/Fury G10/G11
 
 ## ক্রেডিট
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- টেক্সট-টু-স্পিচের জন্য একটি ডিপ লার্নিং টুলকিট, গবেষণা ও প্রোডাকশনে পরীক্ষিত।
