@@ -13,6 +13,8 @@ DLL load failures on PyTorch ROCm/Windows builds).
 It configures PyTorch safe globals for Coqui-TTS compatibility.
 It makes torch.xpu report no device when E2A_XPU_UNUSABLE=1 (Intel GPU torch xpu
 cannot run on: its device count is a Windows access violation).
+It makes torch.cuda report no device when E2A_CUDA_UNUSABLE=1 or E2A_ROCM_UNUSABLE=1
+(NVIDIA / AMD GPUs torch cannot run on: their GPU test failed, hung or killed the process).
 """
 
 import sys, os, importlib
@@ -95,6 +97,32 @@ def patch_torch_xpu(mod: ModuleType)->None:
     xpu.is_available = _no_xpu_is_available
     warn('torch.xpu reports no device (E2A_XPU_UNUSABLE=1)')
 
+def patch_torch_cuda(mod: ModuleType)->None:
+    """No CUDA / ROCm device once DeviceInstaller set E2A_CUDA_UNUSABLE=1 (a CUDA torch) or E2A_ROCM_UNUSABLE=1 (a ROCm
+    torch, also torch.cuda).
+
+    It does when detect_gpu.py, in its own process, found torch cannot run on the GPUs: the runtime lists them, but
+    their GPU test fails, hangs or kills the process natively (a GPU no ROCm supports, run under an
+    HSA_OVERRIDE_GFX_VERSION of another ISA family). Third-party code picks 'cuda' on its own whenever
+    torch.cuda.is_available() says yes, CPU sessions included: it answers from here instead. Each flag hides only the
+    torch it was set for."""
+    cuda = getattr(mod, 'cuda', None)
+    hip = getattr(getattr(mod, 'version', None), 'hip', None)
+    if cuda is None or os.environ.get('E2A_ROCM_UNUSABLE' if hip else 'E2A_CUDA_UNUSABLE') != '1':
+        return
+    if getattr(cuda.device_count, '__name__', '') == '_no_cuda_device_count':
+        return
+
+    def _no_cuda_device_count()->int:
+        return 0
+
+    def _no_cuda_is_available()->bool:
+        return False
+
+    cuda.device_count = _no_cuda_device_count
+    cuda.is_available = _no_cuda_is_available
+    warn(f"torch.cuda reports no device ({'E2A_ROCM_UNUSABLE' if hip else 'E2A_CUDA_UNUSABLE'}=1)")
+
 def patch_torch(mod: ModuleType)->None:
     """Allowlist Coqui-TTS classes for PyTorch 2.6+ weights_only=True loading."""
     try:
@@ -130,6 +158,7 @@ if patch_enabled:
             elif name == 'torch':
                 # first, before patch_torch() runs any third-party import
                 patch_torch_xpu(module)
+                patch_torch_cuda(module)
                 patch_torch(module)
 
     class LazyPatchHook:

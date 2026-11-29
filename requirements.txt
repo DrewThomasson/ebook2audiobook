@@ -6,6 +6,7 @@ argostranslate
 stanza
 cryptography
 requests
+socksio
 py-cpuinfo
 tqdm
 regex

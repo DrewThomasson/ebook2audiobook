@@ -528,6 +528,17 @@ valence, arousal (-1 to 1).""")
             error = legends['error_shared_dlls']
             print(error)
             sys.exit(1)
+        # torch is first imported by lib.core below: without the VC++ runtime it dies there with WinError 126 on
+        # c10.dll, filed as a bug (crash report d5c773c53f18e682: MSVCP140.dll missing). The install step only warned
+        # and the start went on into that crash. Installed from Microsoft here, behind a UAC prompt: still missing
+        # after it (offline, prompt declined), the start stops with where to get it
+        vcredist_missing = manager.vcredist_missing()
+        if vcredist_missing:
+            vcredist_missing = manager.install_vcredist(vcredist_missing)
+        if vcredist_missing:
+            error = legends['error_vcredist_missing'].format(dlls=', '.join(vcredist_missing), url=manager.vcredist_url)
+            print(error)
+            sys.exit(1)
         if manager.check_voices() == 1:
             error = legends['error_download_voices']
             print(error)
@@ -546,7 +557,14 @@ valence, arousal (-1 to 1).""")
                 msg = legends['msg_import_missing_repair'].format(module=e.name)
                 print(msg)
                 if manager.install_python_packages() == 1:
-                    raise
+                    # this pass runs with lib.core's packages loaded (torch, numpy, gradio...): on Windows their files are
+                    # locked and cannot be reinstalled, and the env had lost more than e.name (crash report
+                    # fde84426e3e1c1ec: minisbd missing, no metadata left for torch, gradio nor argostranslate). A failed
+                    # install pass stops e2a with its own message, as the one before every start does, not with a bug
+                    # report: the next start's pass runs before anything is loaded
+                    error = legends['error_import_missing_restart'].format(module=e.name)
+                    print(error)
+                    sys.exit(1)
                 importlib.invalidate_caches()
                 import lib.core as c
         except ImportError as e:
@@ -791,7 +809,7 @@ valence, arousal (-1 to 1).""")
             if passed_args_set.issubset(allowed_arguments):
                 app = None
                 try:
-                    from lib.gradio import theme, header_css, build_interface
+                    from lib.gradio import theme, header_css, themes_head, logo_head, build_interface
                     app = build_interface(args)
                     # checked at start too, but before the installs, the model loading and this page: another instance
                     # or another program (7860 is every gradio app's default) may hold the port by now
@@ -807,6 +825,7 @@ valence, arousal (-1 to 1).""")
                             "max_file_size": max_upload_size,
                             "theme": theme,
                             "css_paths": header_css,
+                            "head": themes_head + logo_head,
                             "footer_links": ["settings"]
                         }
                         app.queue(default_concurrency_limit=interface_concurrency_limit)

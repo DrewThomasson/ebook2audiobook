@@ -10,7 +10,7 @@ Ses klonlamayı ve 1696 dili destekler!
 Yazarlar, bu yazılımın herhangi bir şekilde kötüye kullanılmasından veya bundan kaynaklanan yasal sonuçlardan sorumlu değildir. <br>
 Bu aracı sorumlu bir şekilde ve geçerli tüm yasalara uygun olarak kullanın.
 
-[![Discord](https://dcbadge.limes.pink/api/server/https://discord.gg/63Tv3F65k6)](https://discord.gg/63Tv3F65k6)
+[![Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2F63Tv3F65k6%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&logo=discord&logoColor=white&color=5865F2&label=Discord&suffix=%20members)](https://discord.gg/63Tv3F65k6)
 
 ### ebook2audiobook geliştiricilerini desteklediğiniz için teşekkürler!
 <p>
@@ -102,6 +102,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 - [Tools](#tools)
   - [Preload models for offline installs](#preload-models)
   - [Translate ebooks out of e2a](#translate-ebooks)
+  - [Check an audiobook for hallucinations](#check-audiobook-hallucinations)
   
 - [Cloned Voices](#cloned-voices)
 - [Fine Tuned TTS models](#fine-tuned-tts-models) 
@@ -118,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## Özellikler
-- 🔧 **Desteklenen TTS motorları**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS)`
+- 🔧 **Desteklenen TTS motorları**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **Birden fazla dosya biçimini dönüştürme**: , , , , , , , , , , , , , , , , , , , , , , `.epub` `.mobi` `.azw3` `.fb2` `.lrf` `.rb` `.snb` `.tcr` `.pdf` `.txt` `.rtf` `.doc` `.docx` `.html` `.odt` `.azw` `.tiff` `.tif` `.png` `.jpg` `.jpeg` `.bmp` `.zip`
 - 💻 **Metin Alanı** kısa bir metni doğrudan sese dönüştürmek için
 - 🔍 **OCR taraması** metin sayfaları görüntü olan dosyalar için
@@ -524,7 +525,7 @@ Podman Compose (i.e. cuda 12.8:
                DEVICE_TAG=cu128 podman-compose -f podman-compose.yml --profile cuda run --rm ebook2audiobook-cuda --headless --ebook "/app/ebooks/myfile.pdf" --voice /app/voices/eng/adult/female/some_voice.wav etc..
 ```
 - NOT: MPS Docker içinde kullanıma açık değildir, bu yüzden CPU kullanılmalıdır
-- NOT: Adı geçen `e2a_venvs` birimi, TTS motorlarını kendi sanal ortamlarında (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM vb.) yüklü hâlde tutar.
+- NOT: Adı geçen `e2a_venvs` birimi, TTS motorlarını kendi sanal ortamlarında (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, KittenTTS vb.) yüklü olarak tutar.
   konteyner çalıştırmaları arasında korur, böylece her seferinde yeniden kurulmazlar. Sıfırlamak için: `docker volume rm e2a_venvs`
 
 <a id="tools"></a>
@@ -564,8 +565,8 @@ options:
   -h, --help            show this help message and exit
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
-                        e,orpheus,sparktts,chattts,csm,openvoice,melotts,phonon,stanza,pyannote,demucs,inter
-                        lude,argos,tessdata,jieba,voices
+                        e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
+                        mucs,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -583,7 +584,7 @@ options:
 ### e2a dışında e-kitap çevirme: `tools/translate_ebook.sh` / `tools/translate_ebook.cmd`
 EPUB/AZW3 dosyalarını, bütün bir klasörü (alt klasörleri için `-r`) veya bir yol listesini (`@list.txt`)
 çevrimdışı olarak çevrilmiş e-kitaplara dönüştürür; bunun için şu dosyayla gelen Argos Translate calibre eklentisini kullanır:
-`tools/argostranslate-calibre-plugin.zip`. Sesli kitap dönüştürmeden bağımsızdır: yalnızca e-kitap yazar.
+`tools/translate_ebook/argostranslate-calibre-plugin.zip`. Sesli kitap dönüştürmeden bağımsızdır: yalnızca e-kitap yazar.
 calibre gerektirir (e2a için zaten gerekli) ve e2a'nın `python_env` ortamı ile argos-translate paketleri üzerinde çalışır:
 e2a'nın zaten kullandığı bir dil çifti yeniden indirilmez, eksik olan ilk kullanımda indirilir.
 Eklenti ilk kullanımda e2a'nın kendi calibre profiline (`./run`) kurulur, sizin calibre kurulumunuza dokunulmaz.
@@ -595,7 +596,7 @@ calibre'nin `ebook-convert` aracının okuduğu diğer biçimler (PDF, DOCX, MOB
 EPUB'a dönüştürülür ve EPUB olarak çevrilir: dil bilgisi taşımadıklarında (PDF ve TXT'de sık görülür) `--from` gerekir.
 `-o` veya `--output_dir` olmadan her çeviri kitabının yanına `<name>.<lang>.<ext>` olarak kaydedilir
 ve çevirisi zaten bulunan kitap atlanır (yeniden çevirmek için `--overwrite`).
-`tools/` klasöründeki başlatıcılar `tools/translate_ebook.py` dosyasını `python_env` ile çalıştırır, etkinleştirilecek bir şey yoktur,
+`tools/` klasöründeki başlatıcılar `tools/translate_ebook/translate_ebook.py` dosyasını `python_env` ile çalıştırır, etkinleştirilecek bir şey yoktur,
 herhangi bir klasörden çalışır (göreli yollar başlatıldığı yere göre alınır):
    - **Linux/MacOS**
      ```bash
@@ -605,10 +606,10 @@ herhangi bir klasörden çalışır (göreli yollar başlatıldığı yere göre
      ```bash
      tools\translate_ebook.cmd C:\books -r --to fra,spa --output_dir C:\books_translated
      ```
-   - Veya doğrudan `python_env` içindeki Python ile: `./python_env/bin/python tools/translate_ebook.py ...`
-     (Windows: `python_env\Scripts\python.exe tools\translate_ebook.py ...`). Başka bir Python ile başlatılırsa
+   - Veya doğrudan `python_env` içindeki Python ile: `./python_env/bin/python tools/translate_ebook/translate_ebook.py ...`
+     (Windows: `python_env\Scripts\python.exe tools\translate_ebook\translate_ebook.py ...`). Başka bir Python ile başlatılırsa
      betik kendini `python_env` içindeki Python ile yeniden başlatır.
-   - **Docker**: e2a konteyneri içinde çalıştırın, örneğin `docker exec -it <container> python3 tools/translate_ebook.py ...`
+   - **Docker**: e2a konteyneri içinde çalıştırın, örneğin `docker exec -it <container> python3 tools/translate_ebook/translate_ebook.py ...`
      yolları konteynerin gördüğü şekilde vererek.
    - **Hız**: argostranslate kendi varsayılanlarıyla çalışır (CTranslate2 iş parçacıklarını ve en hızlı hesaplama türünü seçer,
      CPU'da int8), e2a'nın float32'deki tek iş parçacığıyla değil. Bunları geçersiz kılmak için `ARGOS_INTRA_THREADS` veya `ARGOS_COMPUTE_TYPE` ayarlayın.
@@ -620,7 +621,7 @@ usage: translate_ebook.py [-h] [-t LANG[,LANG...]] [-f LANG] [-r] [-o OUTPUT] [-
                           [books ...]
 
 Translate ebooks offline, out of e2a, with the Argos Translate calibre plugin
-(tools/argostranslate-calibre-plugin.zip). EPUB/AZW3 are translated as they are, the other formats
+(tools/translate_ebook/argostranslate-calibre-plugin.zip). EPUB/AZW3 are translated as they are, the other formats
 calibre's ebook-convert reads (PDF, DOCX, MOBI, ...) are converted to EPUB once, before the first
 language, and their translations saved as EPUB. It runs on e2a's python_env and argos-translate packages
 (models/argos-translate): a language pair e2a already uses is not downloaded again, a missing one is
@@ -670,6 +671,77 @@ examples:
   translate_ebook.py @books.txt --to ita --mode bilingual
   translate_ebook.py --list
   translate_ebook.py --list --from eng
+```
+
+<a id="check-audiobook-hallucinations"></a>
+### Bir sesli kitapta halüsinasyon olup olmadığını kontrol edin: `tools/check_audiobook_hallucinations.py`
+Tamamlanmış bir e2a sesli kitabının metnini okumayan cümlelerini listeler: gevezelik, iki kez söylenen bir kelime veya ifade
+veya atlanmış, metinden önce veya sonra mırıldanma, metnine göre çok uzun veya çok kısa bir cümle (XTTS ve diğerleri)
+otoregresif motorlar bunu ara sıra yapar). Yalnızca rapor: Sesli kitap değiştirilmez, neyi yeniden yapacağınıza siz karar verirsiniz.
+Her sesli kitabın yanına yazılan `.vtt` e2a'yı okur (her cümle için bir işaret), her cümleyi
+`facebook/mms-1b-all` (1162 dil, yaklaşık 4 GB, ilk kullanımda `./models/tts` içine indirilir) ve
+her iki metnin de harfleri Latin harflerine çevrilmiştir, bu nedenle herhangi bir yazı sistemi kullanılabilir. Sınırlar kitabın kendisinden kaynaklanmaktadır (tüm harflerinin medyanları
+cümleler), isimler veya zor bir metin bunları tüm kitap için artırırken bir halüsinasyon göze çarpar.
+10 harften kısa cümleler ve hâlâ rakam içerenler, tıpkı MMS'in bilmediği bir dil gibi yalnızca uzunluk kontrolünden geçer.
+5 harf veya daha uzun bir eksik kelime, kısa bir süre içinde bir kez yakalanır (XTTS cümlelerinin tümünde 19 kelime eksiktir).
+etrafındaki sesin analizi, sözcüğün orada olmadığını doğrular: Tanıyıcı, uzun bir cümlenin başında veya sonunda bir sözcüğü atlar
+kendi duyduğu kelimeleri. 3 veya 4 harften oluşan bir kelimenin eksik olması genellikle sorun teşkil etmez: Tanıma sistemi, ses kalitesi iyi olsa bile kısa kelimeleri atlayabilir.
+İşaretlenen her cümle, bulunur bulunmaz yazdırılır; hepsi yine sonunda, bloklarına ve
+cümle numaraları, e2a'nın numaralandırdığı şekildedir (0'dan itibaren). Her cümle kendi sorunu, metni, bunun yerine ne duyulduğu ve
+ölçümleri `<audiobook>.hallucinations.json` içinde kaydedilir. Çalışırken, bir cümle önceki cümlelere göre değerlendirilir.
+Bu, tüm kitapla ilgili tablodur: Başlarda yazdırılan bir cümle sonunda silinebilir; tablonun altındaki satırda bu belirtilmiştir. Sayılar `.vtt`'dan gelir (e2a her ipucuna bir ad verir `block <n> sentence <n>`); daha önce yapılmış bir sesli kitapta,
+bloklar, dönüştürmenin dışında bırakılan bir bloktan sonra, bölümlerinden sayılır.
+   - **Linux/MacOS**
+     ```bash
+     ./python_env/bin/python tools/check_audiobook_hallucinations.py audiobooks/cli/book.m4b
+     ```
+   - **Windows**
+     ```bash
+     python_env\Scripts\python.exe tools\check_audiobook_hallucinations.py audiobooks\cli\book.m4b
+     ```
+   - Bir klasör, içindeki `.vtt` simgesine sahip her sesli kitabı (bölünmüş bir sesli kitabın tüm bölümlerini) kontrol eder.
+   - `--language` çevrilmiş bir kitap için gereklidir: Dil etiketi e-kitabın dilini korur.
+   - **Cihaz**: `--device`, e2a'nın `cpu`, `cuda`, `rocm`, `xpu`, `mps` veya `jetson` adlarını alır (yarı hassasiyet
+     GPU'lar ancak MPS). Varsayılan olarak, e2a'nın yüklendiği cihazdır ve bu cihaz kullanılamadığında cpu kullanılır.
+   - **Hız**: 7,6 dakikalık ses kaydının 4 CPU çekirdeğinde işlenmesi 2,3 ila 5,4 dakika sürdü. Bir GPU, tüm bir kitabı işlemek için idealdir.
+
+```bash
+usage: check_audiobook_hallucinations.py [-h] [-l LANGUAGE] [--vtt VTT] [-o OUTPUT]
+                                         [--device {auto,cpu,cuda,rocm,xpu,mps,jetson}]
+                                         audiobooks [audiobooks ...]
+
+Report the sentences of an e2a audiobook that do not say their text: babble, a word or a phrase
+said twice or skipped, mumble before or after the text, a sentence too long or too short for its text.
+Report only: the audiobook is not changed.
+It reads the .vtt e2a writes beside each audiobook (one cue per sentence), transcribes each sentence with
+facebook/mms-1b-all (1162 languages, downloaded into models/tts on first use) and compares the letters of
+both texts, romanized (uroman, pykakasi for Japanese). The limits come from the book itself, from the
+medians of all its sentences: names or a hard text raise them for the whole book, a hallucination stands out.
+Each flagged sentence is printed as soon as it is found, all of them in a table at the end, by their block and
+sentence numbers as in e2a (from 0). Every sentence with its problem, its text, what was heard and its measures
+is saved in <audiobook>.hallucinations.json.
+
+positional arguments:
+  audiobooks            Audiobook files (m4b, mp3, flac...) with their .vtt beside them, or folders holding
+                        them
+
+options:
+  -h, --help            show this help message and exit
+  -l LANGUAGE, --language LANGUAGE
+                        Language spoken, e2a ISO-639-3 code (default: the audiobook's language tag; set it
+                        for a translated book, its tag keeps the ebook's language)
+  --vtt VTT             Subtitles of the audiobook, single audiobook only (default: <audiobook>.vtt)
+  -o OUTPUT, --output OUTPUT
+                        JSON report, single audiobook only (default: <audiobook>.hallucinations.json beside
+                        it)
+  --device {auto,cpu,cuda,rocm,xpu,mps,jetson}
+                        Device the speech recognizer runs on, named as in e2a (default: the one e2a was
+                        installed for, cpu when it cannot be used)
+
+examples:
+  check_audiobook_hallucinations.py audiobooks/cli/book.m4b
+  check_audiobook_hallucinations.py audiobooks/cli/book.m4b --language fra --device cuda
+  check_audiobook_hallucinations.py audiobooks/cli
 ```
 
 <a id="cloned-voices"></a>
@@ -804,6 +876,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] ChatTTS (https://github.com/2noise/ChatTTS)
 - [x] Spark-TTS (https://github.com/sparkaudio/spark-tts)
 - [x] MeloTTS (https://github.com/myshell-ai/MeloTTS)
+- [x] KittenTTS (https://github.com/KittenML/KittenTTS)
 - [x] CSM (https://github.com/SesameAILabs/csm)
 
 #### Readme Çevirisi

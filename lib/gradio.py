@@ -1,4 +1,6 @@
 from lib.core import *
+from lib.conf_themes import themes, themes_dark_set, default_theme, theme_storage_key
+from PIL import ImageDraw
 
 theme = gr.themes.Origin(
     primary_hue='green',
@@ -8,7 +10,138 @@ theme = gr.themes.Origin(
     font_mono=['JetBrains Mono', 'monospace', 'Consolas', 'Menlo', 'Liberation Mono']
 )
 header_css = os.path.join(root_dir, 'header.css')
+themes_css = os.path.join(root_dir, 'themes.css')
+app_logo_svg = os.path.join(os.path.dirname(root_dir), 'tools', 'icons', 'appLogo.svg')
 progress_bar = gr.Progress(track_tqdm=False)
+
+def build_themes_head()->str:
+    # launch(head=...) html: the gradio variables of each theme scoped to html[data-e2a-theme="<name>"], lib/themes.css,
+    # and the theme switcher. In <head> so the saved theme is set before the first paint of the interface. Not css_paths:
+    # gradio's prefix_css() would drop the @layer of themes.css, and the variables must beat its :root / .dark ones
+    try:
+        css_blocks = []
+        theme_modes = {}
+        for name, conf in themes.items():
+            theme_modes[name] = conf['mode']
+            if conf['mode'] is None:
+                continue
+            gr_theme = gr.themes.Base(
+                primary_hue=gr.themes.Color(*conf['primary'], name=f'{name}_primary'),
+                secondary_hue=gr.themes.Color(*conf['secondary'], name=f'{name}_secondary'),
+                neutral_hue=gr.themes.Color(*conf['neutral'], name=f'{name}_neutral'),
+                radius_size=conf['radius_size'],
+                font=conf['font'],
+                font_mono=conf['font_mono']
+            )
+            is_dark = conf['mode'] == 'dark'
+            values = {**themes_dark_set, **conf['set']} if is_dark else dict(conf['set'])
+            # dark themes read the gradio dark block: their values go to the *_dark variant when gradio has one
+            gr_theme.set(**{(f'{key}_dark' if is_dark and hasattr(gr_theme, f'{key}_dark') else key): value for key, value in values.items()})
+            pattern = r':root\.dark, :root \.dark \{(.*?)\n\}' if is_dark else r':root \{(.*?)\n\}'
+            found = re.search(pattern, gr_theme._get_theme_css(), re.S)
+            if not found:
+                print(f'build_themes_head(): no gradio variables found for theme {name}, skipped')
+                continue
+            declarations = [line.strip() for line in found.group(1).splitlines() if line.strip() and not line.strip().startswith(('--name:', '--custom-css:'))]
+            declarations += [f"--e2a-{key.replace('_', '-')}: {value};" for key, value in conf['vars'].items()]
+            # body gets .dark from gradio: .dark redefines the variables there, so it is scoped too
+            selector = f'html[data-e2a-theme="{name}"]'
+            css_blocks.append(f"{selector}, {selector} .dark {{color-scheme: {conf['mode']}; {' '.join(declarations)}}}")
+        themes_css_code = Path(themes_css).read_text(encoding='utf-8')
+        themes_js = f'''(()=>{{
+            const themes = {json.dumps(theme_modes)};
+            const default_theme = '{default_theme}';
+            const storage_key = '{theme_storage_key}';
+            const root = document.documentElement;
+            let forced = false;
+            const gradio_dark = ()=>{{
+                const mode = new URL(window.location.href).searchParams.get('__theme');
+                return mode ? mode === 'dark' : !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+            }};
+            // a dark or light theme keeps its mode on body.dark against gradio (system scheme change, ?__theme=),
+            // back to 'classic' gradio's own mode is restored once
+            const sync_mode = ()=>{{
+                const mode = themes[root.dataset.e2aTheme];
+                if(!mode && !forced){{
+                    return;
+                }}
+                forced = !!mode;
+                const dark = mode ? mode === 'dark' : gradio_dark();
+                if(document.body && document.body.classList.contains('dark') !== dark){{
+                    document.body.classList.toggle('dark', dark);
+                }}
+            }};
+            window.e2a_get_theme = ()=>{{
+                let name = null;
+                try{{
+                    name = localStorage.getItem(storage_key);
+                }}catch(e){{}}
+                return Object.hasOwn(themes, name) ? name : default_theme;
+            }};
+            window.e2a_set_theme = (name)=>{{
+                name = Object.hasOwn(themes, name) ? name : default_theme;
+                root.dataset.e2aTheme = name;
+                if(themes[name]){{
+                    root.dataset.e2aMode = themes[name];
+                }}else{{
+                    delete root.dataset.e2aMode;
+                }}
+                try{{
+                    localStorage.setItem(storage_key, name);
+                }}catch(e){{}}
+                sync_mode();
+                return name;
+            }};
+            window.e2a_set_theme(window.e2a_get_theme());
+            if(document.body && !window.e2a_theme_observer){{
+                window.e2a_theme_observer = new MutationObserver(sync_mode);
+                window.e2a_theme_observer.observe(document.body, {{attributes: true, attributeFilter: ['class']}});
+            }}
+        }})();'''
+        return '<style id="e2a_themes">\n' + '\n'.join(css_blocks) + f'\n{themes_css_code}\n</style>\n<script>{themes_js}</script>'
+    except Exception as e:
+        error = f'build_themes_head(): {e}'
+        print(error)
+    return ''
+
+def build_logo_head()->str:
+    # launch(head=...) html: the e2a logo of tools/icons/appLogo.svg on the convert button ([data-icon="logo"]), read at
+    # each start so a new logo shows. appLogo.svg is a jpeg on an A4 canvas that crops it: the jpeg is taken whole, its
+    # white around the rounded logo made transparent, cropped to the logo and scaled to 128px (sharp at 34px on a 3x
+    # screen). A vector svg is taken as is. In a layer: its !important wins over the line icon of header.css, which
+    # stays when the file cannot be read
+    try:
+        svg = Path(app_logo_svg).read_text(encoding='utf-8')
+        found = re.search(r'href="data:image/(?:jpeg|jpg|png);base64,([^"]+)"', svg)
+        if found:
+            img = Image.open(io.BytesIO(base64.b64decode(re.sub(r'\s+', '', found.group(1))))).convert('RGBA')
+            for corner in [(0, 0), (img.width - 1, 0), (0, img.height - 1), (img.width - 1, img.height - 1)]:
+                ImageDraw.floodfill(img, corner, (0, 0, 0, 0), thresh=40)
+            box = img.getchannel('A').getbbox()
+            if box:
+                img = img.crop(box)
+            img.thumbnail((128, 128), Image.LANCZOS)
+            buffer = io.BytesIO()
+            img.save(buffer, format='PNG', optimize=True)
+            logo_uri = f"data:image/png;base64,{base64.b64encode(buffer.getvalue()).decode('ascii')}"
+        else:
+            logo_uri = f"data:image/svg+xml;base64,{base64.b64encode(svg.encode('utf-8')).decode('ascii')}"
+        return f'''<style id="e2a_logo">
+@layer e2a_logo {{
+    [data-icon="logo"]::before {{
+        background: url("{logo_uri}") center / contain no-repeat !important;
+        -webkit-mask: none !important;
+        mask: none !important;
+    }}
+}}
+</style>'''
+    except Exception as e:
+        error = f'build_logo_head(): {e}'
+        print(error)
+    return ''
+
+themes_head = build_themes_head()
+logo_head = build_logo_head()
 
 def build_interface(args:dict)->gr.Blocks:
     from lib.classes.tts_engines.common.preset_loader import load_engine_presets
@@ -57,7 +190,7 @@ def build_interface(args:dict)->gr.Blocks:
                             with gr.Column(elem_id='gr_col_1', elem_classes=['gr-col'], scale=3):
                                 with gr.Group(elem_id='gr_group_ebook_src', elem_classes=['gr-group']):
                                     gr_import_markdown = gr.Markdown(elem_id='gr_import_markdown', elem_classes=['gr-markdown'], value=legends['gr_import_markdown'])
-                                    gr_ebook_src = gr.File(show_label=False, label='-', elem_id='gr_ebook_src', visible=True, file_types=ebook_formats, file_count=ebook_modes['SINGLE'], allow_reordering=True, height=100)
+                                    gr_ebook_src = gr.File(show_label=False, label='-', elem_id='gr_ebook_src', visible=True, file_types=ebook_formats, file_count=ebook_modes['SINGLE'], allow_reordering=True, height=56)
                                     gr_voice_highlight_css = gr.HTML(value='', elem_classes=['gr-voice-highlight-css'])
                                     gr_ebook_textarea = gr.Textbox(show_label=True, label=legends['gr_ebook_textarea'], elem_id='gr_ebook_textarea', visible=False, lines=8, max_length=max_ebook_textarea_length)
                                     with gr.Row(elem_id='gr_row_ebook_mode') as gr_row_ebook_mode:
@@ -73,7 +206,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 gr_group_voice_file = gr.Group(elem_id='gr_group_voice_file', elem_classes=['gr-group'], visible=visible_gr_group_voice_file)
                                 with gr_group_voice_file:
                                     gr_voice_markdown = gr.Markdown(elem_id='gr_voice_markdown', elem_classes=['gr-markdown'], value=legends['gr_voice_markdown'])
-                                    gr_voice_file = gr.File(show_label=False, label=legends['gr_voice_file'], elem_id='gr_voice_file', file_types=voice_formats, value=None, height=100)
+                                    gr_voice_file = gr.File(show_label=False, label=legends['gr_voice_file'], elem_id='gr_voice_file', file_types=voice_formats, value=None, height=56)
                                     with gr.Row(elem_id='gr_row_voice_player') as gr_row_voice_player:
                                         gr_voice_player_hidden = gr.Audio(elem_id='gr_voice_player_hidden', type='filepath', interactive=False, waveform_options=gr.WaveformOptions(show_recording_waveform=False), container=False, visible=True, show_label=False, scale=0, min_width=60)
                                         gr_voice_play = gr.Button('▶', elem_id='gr_voice_play', elem_classes=['small-btn-green'], variant='secondary', interactive=True, visible=False, scale=0, min_width=60)
@@ -91,7 +224,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     gr_models_markdown = gr.Markdown(elem_id='gr_models_markdown', elem_classes=['gr-markdown'], value=legends['gr_models_markdown'])
                                     gr_group_custom_model = gr.Group(visible=False)
                                     with gr_group_custom_model:
-                                        gr_custom_model_file = gr.File(show_label=True, label=legends['gr_custom_model_file'], elem_id='gr_custom_model_file', value=None, file_types=['.zip'], height=100)
+                                        gr_custom_model_file = gr.File(show_label=True, label=legends['gr_custom_model_file'], elem_id='gr_custom_model_file', value=None, file_types=['.zip'], height=56)
                                     gr_row_custom_model_list = gr.Row(elem_id='gr_row_custom_model_list')
                                     with gr_row_custom_model_list:
                                         gr_custom_model_list = gr.Dropdown(label='', elem_id='gr_custom_model_list', choices=custom_model_options, type='value', interactive=True, scale=2)
@@ -641,8 +774,11 @@ def build_interface(args:dict)->gr.Blocks:
             blocks_voices = [c[2] for c in block_components]
             blocks_texts = [c[3] for c in block_components]
 
+            # left, center, right of the same scale: the version stays centered whatever each side holds, on a narrow
+            # screen #gr_version_markdown min-width (header.css) wraps the right side to a line of its own
             with gr.Row(elem_id='gr_row_ui_language', equal_height=True):
-                gr_ui_language = gr.Dropdown(label=legends['gr_ui_language'], show_label=False, elem_id='gr_ui_language', choices=sorted([(language_mapping[lang]['native_name'] if lang in language_mapping else lang, lang) for lang in legends_langs]), value=system_language, type='value', interactive=True, scale=0, min_width=130)
+                with gr.Row(elem_id='gr_row_ui_left', equal_height=True, scale=1):
+                    gr_ui_language = gr.Dropdown(label=legends['gr_ui_language'], show_label=False, elem_id='gr_ui_language', choices=sorted([(language_mapping[lang]['native_name'] if lang in language_mapping else lang, lang) for lang in legends_langs]), value=system_language, type='value', interactive=True, scale=0, min_width=130)
                 gr_version_markdown = gr.Markdown(elem_id='gr_version_markdown', value=f'''
                     <div style="right:0;margin:auto;padding:10px;text-align:center">
                         <a href="https://github.com/DrewThomasson/ebook2audiobook" style="text-decoration:none; font-size:14px; white-space:nowrap" target="_blank">
@@ -650,7 +786,9 @@ def build_interface(args:dict)->gr.Blocks:
                     </div>
                     ''', scale=1
                 )
-                gr_tooltips = gr.Checkbox(label=legends['gr_tooltips'], elem_id='gr_tooltips', value=False, interactive=True, scale=0, min_width=130)
+                with gr.Row(elem_id='gr_row_ui_right', equal_height=True, scale=1):
+                    gr_theme = gr.Dropdown(label=legends['gr_theme'], show_label=True, elem_id='gr_theme', choices=[(conf['label'], name) for name, conf in themes.items()], value=default_theme, type='value', interactive=True, scale=0, min_width=190)
+                    gr_tooltips = gr.Checkbox(label=legends['gr_tooltips'], elem_id='gr_tooltips', value=False, interactive=True, scale=0, min_width=130)
 
             gr_modal = gr.HTML(visible=False)
             gr_glassmask = gr.HTML(gr_glassmask_msg, elem_id='gr_glassmask', elem_classes=['gr-glass-mask'])
@@ -667,6 +805,7 @@ def build_interface(args:dict)->gr.Blocks:
             gr_session_update = gr.State({'hash': None})
             gr_save_session = gr.JSON(elem_id='gr_save_session', visible='hidden')
             gr_tooltips_data = gr.JSON(elem_id='gr_tooltips_data', visible='hidden')
+            gr_upload_text_data = gr.JSON(elem_id='gr_upload_text_data', visible='hidden')
             
             gr_event = gr.Number(value=0, visible=False, precision=0)
             gr_blocks_event = gr.Number(value=0, visible=False, precision=0)
@@ -753,6 +892,11 @@ def build_interface(args:dict)->gr.Blocks:
                             elif session['ebook_mode'] == ebook_modes['TEXT']:
                                 enabled_convert_btn = True
                             outputs[outputs_enable_components.index(gr_convert_btn)] = gr.update(interactive=enabled_convert_btn)
+                            # the conversion first spoke an eng voice in the XTTS language (core.py translate_session_voice()):
+                            # the voice list offers it now, selected, the player plays it in that language
+                            voice_list_update = _update_gr_voice_list(session_id)
+                            voice_list_update['interactive'] = True
+                            outputs[outputs_enable_components.index(gr_voice_list)] = voice_list_update
                             audiobook = session.get('audiobook')
                             enabled_upload_btn = bool(
                                 audiobook
@@ -876,22 +1020,25 @@ def build_interface(args:dict)->gr.Blocks:
 
             def _yellow_stars(n:int):
                 return "".join(
-                    "<span style='color:#f0bc00; font-size:12px'>★</span>" for _ in range(n)
+                    "<span class='gr-rating-star' style='color:#f0bc00; font-size:12px'>★</span>" for _ in range(n)
                 )
 
             def _color_box(value:int)->str:
                 if value <= 4:
                     color = "#4CAF50"  # Green = low
+                    level = 'low'
                 elif value <= 8:
                     color = "#FF9800"  # Orange = medium
+                    level = 'medium'
                 else:
                     color = "#F44336"  # Red = high
-                return f"<span style='background:{color};color:white; padding: 0 3px 0 3px; border-radius:3px; font-size:11px; white-space: nowrap'>{str(value)} GB</span>"
+                    level = 'high'
+                return f"<span class='gr-rating-{level}' style='background:{color};color:white; padding: 0 3px 0 3px; border-radius:3px; font-size:11px; white-space: nowrap'>{str(value)} GB</span>"
 
             def _show_rating(tts_engine:str)->str:
                 rating = default_engine_settings[tts_engine]['rating']
                 return f'''
-                    <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+                    <div class="gr-rating" style="display:flex; justify-content:space-between; align-items:flex-end;">
                         <span class="gr-markdown-span">{legends['gr_tts_rating']}</span>
                         <table style="
                             display:inline-block;
@@ -1189,8 +1336,10 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(label=legends['gr_abs_audiobook']),
                             gr.update(label=legends['gr_abs_status']),
                             gr.update(value=session.get('ui_language') or system_language),
+                            gr.update(label=legends['gr_theme']),
                             gr.update(label=legends['gr_tooltips'], value=bool(session.get('tooltips'))),
                             gr.update(value={elem_id: legends[f'tooltip_{elem_id}'] for elem_id in tooltips_buttons}),
+                            gr.update(value={'ids': upload_text_files, 'drop_file': legends['gr_upload_drop_file'], 'or': legends['gr_upload_or'], 'click_to_upload': legends['gr_upload_click_to_upload']}),
                         )
                 except Exception as e:
                     error = f'_restore_ui_language(): {e}'
@@ -1611,6 +1760,7 @@ def build_interface(args:dict)->gr.Blocks:
                             session['voice_map'] = voice_map
                         else:
                             session['voice'] = new_voice
+                        alert_vc_cpu(session_id, session, new_voice)
                         visible_voice_buttons = new_voice is not None
                         return gr.update(value=new_voice), gr.update(visible=visible_voice_buttons), gr.update(visible=visible_voice_buttons)
                 except Exception as e:
@@ -1885,7 +2035,7 @@ def build_interface(args:dict)->gr.Blocks:
                                                 if not any(c.isalnum() for c in str(s)):
                                                     continue
                                                 if cue_count == target_idx:
-                                                    block_id, sentence_idx, sentence = block['id'], j, str(s)
+                                                    block_id, sentence_idx, sentence = get_sanitized(str(block['id'])), j, str(s)
                                                     break
                                                 cue_count += 1
                                         session['audiobook_edit_pending'] = os.path.exists(os.path.join(session['process_dir'], f"__edit_pending_{session['final_name']}"))
@@ -2562,15 +2712,14 @@ def build_interface(args:dict)->gr.Blocks:
                                     wav_path = str(f.with_suffix('.wav'))
                                     piper_options.append((display_name, wav_path))
                         options = builtin_options + eng_options + bark_options + piper_options
-                        session['voice_dir'] = os.path.join(voices_dir, '__sessions', f'voice-{session_id}', language)
-                        os.makedirs(session['voice_dir'], exist_ok=True)
-                        if session['voice_dir'] is not None:
-                            session_voice_dir = Path(session['voice_dir'])
-                            options += [
-                                (os.path.splitext(f.name)[0], str(f))
-                                for f in session_voice_dir.rglob(file_pattern)
-                                if f.is_file()
-                            ]
+                        voice_dir = os.path.join(voices_dir, '__sessions', f'voice-{session_id}', language)
+                        session['voice_dir'] = voice_dir
+                        os.makedirs(voice_dir, exist_ok=True)
+                        options += [
+                            (os.path.splitext(f.name)[0], str(f))
+                            for f in Path(voice_dir).rglob(file_pattern)
+                            if f.is_file()
+                        ]
                         if session.get('custom_model_dir'):
                             options.extend(
                                 (f.stem, str(f))
@@ -2588,10 +2737,14 @@ def build_interface(args:dict)->gr.Blocks:
                                 if default_voice and os.path.isfile(default_voice):
                                     options = [(os.path.splitext(os.path.basename(default_voice))[0], default_voice)]
                                     default_fallback = default_voice
-                        if session['voice'] is not None and isinstance(session.get('voice'), str):
-                            if session['voice_dir'] not in session['voice']:
-                                if not any(v[1] == session['voice'] for v in options):
-                                    voice_path = Path(session['voice'])
+                        # one read: session is a Manager proxy, every session['voice'] is a round trip and a concurrent
+                        # event (_change_gr_voice_list, _change_gr_tts_engine_list, voice deletion) can set it to None
+                        # between the check and its use (the any() below reads it once per option)
+                        voice = session.get('voice')
+                        if isinstance(voice, str):
+                            if voice_dir not in voice:
+                                if not any(v[1] == voice for v in options):
+                                    voice_path = Path(voice)
                                     parts = list(voice_path.parts)
                                     if "voices" in parts:
                                         idx = parts.index("voices")
@@ -2782,11 +2935,12 @@ def build_interface(args:dict)->gr.Blocks:
                     exception_alert(session_id, error)
                 return gr.update()
 
-            def _change_gr_device(session_id:str, selected:str)->None:
+            def _change_gr_device(session_id:str, selected:str, voice:str|None)->None:
                 session = context.get_session(session_id)
                 if session and session.get('id', False):
                     if session.get('device') != selected:
                         session['device'] = selected
+                        alert_vc_cpu(session_id, session, voice)
                 return
 
             def _change_gr_language(session_id:str, selected:str)->tuple:
@@ -3925,7 +4079,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_markdown_tab_chattts_params, gr_chattts_temperature, gr_chattts_top_k, gr_chattts_top_p, gr_chattts_repetition_penalty, gr_chattts_speed,
                 gr_markdown_tab_csm_params, gr_csm_temperature, gr_csm_top_k,
                 gr_abs_url, gr_abs_api_token, gr_abs_audiobook, gr_abs_status, gr_ui_language,
-                gr_tooltips, gr_tooltips_data
+                gr_theme, gr_tooltips, gr_tooltips_data, gr_upload_text_data
             ]
             tooltips_buttons = [
                 'gr_voice_play', 'gr_voice_del_btn', 'gr_custom_model_del_btn', 'gr_session_switch_btn',
@@ -4000,6 +4154,67 @@ def build_interface(args:dict)->gr.Blocks:
                 },true);
                 window.addEventListener('scroll',hide);
                 window.addEventListener('resize',hide);
+            }'''
+            # gradio translates its upload prompt with the browser locale, so it is rewritten in the DOM with the legends of the session ui_language
+            upload_text_files = ['gr_ebook_src', 'gr_voice_file', 'gr_custom_model_file']
+            upload_text_js = r'''(data)=>{
+                window.gr_upload_text_state=data||null;
+                const set=(node,text)=>{
+                    if(!node||typeof text!=='string'){return;}
+                    const target=node.nodeType===Node.TEXT_NODE?node:(node.childNodes.length===1&&node.firstChild.nodeType===Node.TEXT_NODE?node.firstChild:null);
+                    if(target){
+                        if(target.nodeValue!==text){target.nodeValue=text;}
+                    }else if(node.textContent!==text){
+                        node.textContent=text;
+                    }
+                };
+                window.gr_upload_text_apply=()=>{
+                    const state=window.gr_upload_text_state;
+                    if(!state||!Array.isArray(state.ids)){return;}
+                    for(const id of state.ids){
+                        const root=document.getElementById(id);
+                        if(!root){continue;}
+                        root.querySelectorAll('[data-testid="upload-text"]').forEach((wrap)=>{
+                            const prompt=wrap.querySelector('.prompt');
+                            if(prompt){
+                                if(prompt.querySelector('h2,p')){return;}
+                                const or=prompt.querySelector('.or');
+                                const spans=[...prompt.children].filter((el)=>el.tagName==='SPAN'&&el!==or);
+                                set(spans[0],state.drop_file);
+                                if(or){
+                                    set(or,state.or);
+                                    set(spans[1],state.click_to_upload);
+                                }
+                            }else{
+                                const or=wrap.querySelector('.or');
+                                let drop=null,click=null,after=false;
+                                for(const node of wrap.childNodes){
+                                    if(node===or){after=true;continue;}
+                                    if(node.nodeType===Node.TEXT_NODE&&node.nodeValue.trim()){
+                                        if(after){click=click||node;}else{drop=node;}
+                                    }
+                                }
+                                set(drop,`${state.drop_file} `);
+                                if(or){
+                                    set(or,`- ${state.or} -`);
+                                    set(click,` ${state.click_to_upload}`);
+                                }
+                            }
+                        });
+                    }
+                };
+                window.gr_upload_text_apply();
+                if(window.gr_upload_text_ready){return;}
+                window.gr_upload_text_ready=true;
+                let queued=false;
+                new MutationObserver(()=>{
+                    if(queued){return;}
+                    queued=true;
+                    requestAnimationFrame(()=>{
+                        queued=false;
+                        window.gr_upload_text_apply?.();
+                    });
+                }).observe(document.body,{childList:true,subtree:true});
             }'''
             outputs_refresh_interface = [
                 gr_modal, gr_group_main, gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_tab_abs_params, gr_convert_btn,
@@ -4126,7 +4341,7 @@ def build_interface(args:dict)->gr.Blocks:
             )
             gr_device.change(
                 fn=_change_gr_device,
-                inputs=[gr_session, gr_device],
+                inputs=[gr_session, gr_device, gr_voice_list],
                 outputs=None
             )
             gr_language.change(
@@ -4968,21 +5183,26 @@ def build_interface(args:dict)->gr.Blocks:
             gr_save_session.change(
                 fn=None,
                 inputs=[gr_save_session],
-                js='''
-                    (data)=>{
-                        try{
-                            if(data){
+                js=f'''
+                    (data)=>{{
+                        try{{
+                            if(data){{
+                                // the theme of the theme dropdown outlives the clear
+                                const theme = localStorage.getItem("{theme_storage_key}");
                                 localStorage.clear();
+                                if(theme){{
+                                    localStorage.setItem("{theme_storage_key}", theme);
+                                }}
                                 data.playback_time = Number(window.session_storage.playback_time);
                                 data.playback_volume = parseFloat(window.session_storage.playback_volume);
                                 localStorage.setItem("data", JSON.stringify(data));
-                            }
-                        }catch(e){
+                            }}
+                        }}catch(e){{
                             console.warn("gr_save_session.change error: "+e);
-                        }
-                    }
+                        }}
+                    }}
                 '''
-            )       
+            )
             gr_tooltips.input(
                 fn=_change_gr_tooltips,
                 inputs=[gr_session, gr_tooltips],
@@ -4999,6 +5219,19 @@ def build_interface(args:dict)->gr.Blocks:
                 inputs=[gr_tooltips, gr_tooltips_data],
                 outputs=None,
                 js=tooltips_js
+            )
+            gr_upload_text_data.change(
+                fn=None,
+                inputs=[gr_upload_text_data],
+                outputs=None,
+                js=upload_text_js
+            )
+            # browser side only: the theme is saved in localStorage by the switcher of themes_head
+            gr_theme.input(
+                fn=None,
+                inputs=[gr_theme],
+                outputs=None,
+                js='(theme)=>{window.e2a_set_theme?.(theme);}'
             )
             gr_ui_language.input(
                 fn=_change_gr_ui_language,
@@ -5085,6 +5318,11 @@ def build_interface(args:dict)->gr.Blocks:
                 fn=None,
                 js=header_js,
                 outputs=[gr_restore_session],
+            )
+            app.load(
+                fn=None,
+                js=f"()=>(window.e2a_get_theme ? window.e2a_get_theme() : '{default_theme}')",
+                outputs=[gr_theme]
             )
             app.unload(on_unload)
             all_ips = get_all_ip_addresses()

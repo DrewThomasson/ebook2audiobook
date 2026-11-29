@@ -10,7 +10,7 @@ Podporuje klonovanie hlasu a 1696 jazykov!
 Autori nenesú zodpovednosť za akékoľvek zneužitie tohto softvéru ani za prípadné právne následky. <br>
 Používajte tento nástroj zodpovedne a v súlade so všetkými platnými zákonmi.
 
-[![Discord](https://dcbadge.limes.pink/api/server/https://discord.gg/63Tv3F65k6)](https://discord.gg/63Tv3F65k6)
+[![Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2F63Tv3F65k6%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&logo=discord&logoColor=white&color=5865F2&label=Discord&suffix=%20members)](https://discord.gg/63Tv3F65k6)
 
 ### Vďaka podpore vývojárov ebook2audiobook!
 <p>
@@ -102,6 +102,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 - [Tools](#tools)
   - [Preload models for offline installs](#preload-models)
   - [Translate ebooks out of e2a](#translate-ebooks)
+  - [Check an audiobook for hallucinations](#check-audiobook-hallucinations)
   
 - [Cloned Voices](#cloned-voices)
 - [Fine Tuned TTS models](#fine-tuned-tts-models) 
@@ -118,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## Funkcie
-- 🔧 **Podporované nástroje TTS**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS)`
+- 🔧 **Podporované nástroje TTS**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **Prevod viacerých formátov súborov**: `.epub`, `.mobi`, `.azw3`, `.fb2`, `.lrf`, `.rb`, `.snb`, `.tcr`, `.pdf`, `.txt`, `.rtf`, `.doc`, `.docx`, `.html`, `.odt`, `.azw`, `.tiff`, `.tif`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.zip`
 - 💻 **Textové pole** na priamy prevod krátkeho textu na zvuk
 - 🔍 **OCR skenovanie** pre súbory s textovými stránkami vo forme obrázkov
@@ -524,7 +525,7 @@ Podman Compose (i.e. cuda 12.8:
                DEVICE_TAG=cu128 podman-compose -f podman-compose.yml --profile cuda run --rm ebook2audiobook-cuda --headless --ebook "/app/ebooks/myfile.pdf" --voice /app/voices/eng/adult/female/some_voice.wav etc..
 ```
 - POZNÁMKA: MPS nie je v Dockeri sprístupnené, preto je nutné použiť CPU
-- POZNÁMKA: pomenovaný zväzok `e2a_venvs` uchováva moduly TTS nainštalované vo vlastnom virtuálnom prostredí (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM atď.)
+- POZNÁMKA: pomenovaný zväzok `e2a_venvs` uchováva moduly TTS nainštalované vo vlastnom virtuálnom prostredí (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, KittenTTS atď.)
   medzi spusteniami kontajnera, takže sa zakaždým znova neinštalujú. Na ich resetovanie: `docker volume rm e2a_venvs`
 
 <a id="tools"></a>
@@ -564,8 +565,8 @@ options:
   -h, --help            show this help message and exit
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
-                        e,orpheus,sparktts,chattts,csm,openvoice,melotts,phonon,stanza,pyannote,demucs,inter
-                        lude,argos,tessdata,jieba,voices
+                        e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
+                        mucs,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -583,7 +584,7 @@ options:
 ### Preklad e-kníh mimo e2a: `tools/translate_ebook.sh` / `tools/translate_ebook.cmd`
 Preloží súbory EPUB/AZW3, celý priečinok (`-r` pre jeho podpriečinky) alebo zoznam ciest (`@list.txt`)
 do preložených e-kníh, offline, pomocou pluginu calibre Argos Translate dodávaného v
-`tools/argostranslate-calibre-plugin.zip`. Nezávislé od prevodu na audioknihu: zapisuje iba e-knihy.
+`tools/translate_ebook/argostranslate-calibre-plugin.zip`. Nezávislé od prevodu na audioknihu: zapisuje iba e-knihy.
 Vyžaduje calibre (ktoré e2a už potrebuje) a beží na `python_env` a balíkoch argos-translate z e2a:
 jazykový pár, ktorý e2a už používa, sa znova nesťahuje, chýbajúci sa stiahne pri prvom použití.
 Plugin sa pri prvom použití nainštaluje do vlastného profilu calibre e2a (`./run`), vaše calibre zostane nedotknuté.
@@ -595,7 +596,7 @@ Ostatné formáty, ktoré číta `ebook-convert` z calibre (PDF, DOCX, MOBI, TXT
 prvým jazykom, a preložia sa ako EPUB: `--from` je potrebný, keď neuvádzajú žiadny jazyk, čo sa pri PDF a TXT často stáva.
 Bez `-o` alebo `--output_dir` sa každý preklad uloží vedľa svojej knihy ako `<name>.<lang>.<ext>`,
 a kniha, ktorej preklad už existuje, sa preskočí (`--overwrite` na nový preklad).
-Spúšťače v priečinku `tools/` spúšťajú `tools/translate_ebook.py` s `python_env`, netreba nič aktivovať,
+Spúšťače v priečinku `tools/` spúšťajú `tools/translate_ebook/translate_ebook.py` s `python_env`, netreba nič aktivovať,
 z ľubovoľného priečinka (relatívne cesty sa berú od miesta spustenia):
    - **Linux/MacOS**
      ```bash
@@ -605,10 +606,10 @@ z ľubovoľného priečinka (relatívne cesty sa berú od miesta spustenia):
      ```bash
      tools\translate_ebook.cmd C:\books -r --to fra,spa --output_dir C:\books_translated
      ```
-   - Alebo priamo s Pythonom z `python_env`: `./python_env/bin/python tools/translate_ebook.py ...`
-     (Windows: `python_env\Scripts\python.exe tools\translate_ebook.py ...`). Ak sa spustí iným Pythonom,
+   - Alebo priamo s Pythonom z `python_env`: `./python_env/bin/python tools/translate_ebook/translate_ebook.py ...`
+     (Windows: `python_env\Scripts\python.exe tools\translate_ebook\translate_ebook.py ...`). Ak sa spustí iným Pythonom,
      skript sa sám znova spustí s tým z `python_env`.
-   - **Docker**: spustite ho vnútri kontajnera e2a, napr. `docker exec -it <container> python3 tools/translate_ebook.py ...`
+   - **Docker**: spustite ho vnútri kontajnera e2a, napr. `docker exec -it <container> python3 tools/translate_ebook/translate_ebook.py ...`
      s cestami, ako ich vidí kontajner.
    - **Rýchlosť**: argostranslate beží na vlastných predvolených nastaveniach (CTranslate2 volí vlákna a najrýchlejší typ výpočtu,
      int8 na CPU), nie na jednom vlákne e2a vo float32. Na prepísanie nastavte `ARGOS_INTRA_THREADS` alebo `ARGOS_COMPUTE_TYPE`.
@@ -620,7 +621,7 @@ usage: translate_ebook.py [-h] [-t LANG[,LANG...]] [-f LANG] [-r] [-o OUTPUT] [-
                           [books ...]
 
 Translate ebooks offline, out of e2a, with the Argos Translate calibre plugin
-(tools/argostranslate-calibre-plugin.zip). EPUB/AZW3 are translated as they are, the other formats
+(tools/translate_ebook/argostranslate-calibre-plugin.zip). EPUB/AZW3 are translated as they are, the other formats
 calibre's ebook-convert reads (PDF, DOCX, MOBI, ...) are converted to EPUB once, before the first
 language, and their translations saved as EPUB. It runs on e2a's python_env and argos-translate packages
 (models/argos-translate): a language pair e2a already uses is not downloaded again, a missing one is
@@ -670,6 +671,77 @@ examples:
   translate_ebook.py @books.txt --to ita --mode bilingual
   translate_ebook.py --list
   translate_ebook.py --list --from eng
+```
+
+<a id="check-audiobook-hallucinations"></a>
+### Skontrolujte audioknihu z hľadiska halucinácií: `tools/check_audiobook_hallucinations.py`
+Uvádza vety dokončenej audioknihy e2a, ktoré neobsahujú svoj text: nezrozumiteľné zvuky, slovo alebo fráza vyslovené dvakrát
+alebo vynechaný, mumlanie pred textom alebo po ňom, veta, ktorá je na daný text príliš dlhá alebo príliš krátka (XTTS a ostatné
+autoregresívne nástroje to robia občas). Iba hlásenie: Audiokniha sa nemení, vy rozhodnete, čo chcete prepracovať.
+Prečíta `.vtt` e2a, ktoré sú napísané vedľa každej audioknihy (jedna značka na vetu), prepíše každú vetu s
+`facebook/mms-1b-all` (1 162 jazykov, približne 4 GB, pri prvom použití sa stiahne do `./models/tts`) a porovnáva
+písmen oboch textov, romanizovaných, takže funguje akékoľvek písmo. Obmedzenia vyplývajú zo samotnej knihy (mediány všetkých jej
+vety), mená alebo náročný text ich zvyšujú pre celú knihu, zatiaľ čo halucinácia vyniká.
+Vety kratšie ako 10 písmen a tie, ktoré stále obsahujú číslice, prechádzajú len kontrolou dĺžky, rovnako ako jazyk, ktorý MMS nepozná.
+Chýbajúce slovo s 5 alebo viacerými písmenami je zachytené (všetkých 19 viet vytvorených pomocou technológie XTTS, ktoré boli prečítané s vynechaným slovom), raz počas krátkeho časového úseku
+zvuku okolo neho potvrdzuje, že tam nie je: rozpoznávač vynechá slovo na začiatku alebo na konci dlhej vety
+ktoré počuje samo od seba. Chýbajúce slovo s 3 alebo 4 písmenami väčšinou nie je: rozpoznávač vynecháva krátke slová aj v prípade kvalitného zvuku.
+Každá označená veta sa vytlačí hneď, ako sa nájde, a všetky sa opäť uvedú v tabuľke na konci podľa ich bloku a
+čísla viet podľa ich očíslovania v systéme e2a (od 0). Každá veta so svojím problémom, svojím textom, tým, čo bolo namiesto toho počuté, a
+jeho miery sú uložené v `<audiobook>.hallucinations.json`. Počas jeho prebiehania sa veta posudzuje na základe predchádzajúcich viet
+to, tabuľka v celej knihe: veta vytlačená skôr môže byť na konci vymazaná, ako to uvádza riadok pod tabuľkou. Čísla pochádzajú z `.vtt` (e2a pomenúva každý signál `block <n> sentence <n>`); v audioknihe vytvorenej predtým,
+Bloky sa počítajú z jeho kapitol, pričom sa po jednom bloku vynechá konverzia.
+   - **Linux/MacOS**
+     ```bash
+     ./python_env/bin/python tools/check_audiobook_hallucinations.py audiobooks/cli/book.m4b
+     ```
+   - **Windows**
+     ```bash
+     python_env\Scripts\python.exe tools\check_audiobook_hallucinations.py audiobooks\cli\book.m4b
+     ```
+   - Priečinok označuje každý audioknihu v ňom, ktorá má svoj `.vtt` (všetky časti rozdelenej audioknihy).
+   - `--language` je potrebné pre preloženú knihu: jej jazykový štítok zachováva jazyk elektronickej knihy.
+   - **Zariadenie**: `--device` preberá názvy e2a, `cpu`, `cuda`, `rocm`, `xpu`, `mps` alebo `jetson` (polovičná presnosť na
+     grafické procesory, ale MPS). V predvolenom nastavení je to ten, pre ktorý bol e2a nainštalovaný, a CPU, keď ho nie je možné použiť.
+   - **Rýchlosť**: Spracovanie 7,6 minúty zvuku trvalo 2,3 až 5,4 minúty na 4 jadrovom procesore CPU. Pri celej knihe je vhodnejšie použiť grafický procesor GPU.
+
+```bash
+usage: check_audiobook_hallucinations.py [-h] [-l LANGUAGE] [--vtt VTT] [-o OUTPUT]
+                                         [--device {auto,cpu,cuda,rocm,xpu,mps,jetson}]
+                                         audiobooks [audiobooks ...]
+
+Report the sentences of an e2a audiobook that do not say their text: babble, a word or a phrase
+said twice or skipped, mumble before or after the text, a sentence too long or too short for its text.
+Report only: the audiobook is not changed.
+It reads the .vtt e2a writes beside each audiobook (one cue per sentence), transcribes each sentence with
+facebook/mms-1b-all (1162 languages, downloaded into models/tts on first use) and compares the letters of
+both texts, romanized (uroman, pykakasi for Japanese). The limits come from the book itself, from the
+medians of all its sentences: names or a hard text raise them for the whole book, a hallucination stands out.
+Each flagged sentence is printed as soon as it is found, all of them in a table at the end, by their block and
+sentence numbers as in e2a (from 0). Every sentence with its problem, its text, what was heard and its measures
+is saved in <audiobook>.hallucinations.json.
+
+positional arguments:
+  audiobooks            Audiobook files (m4b, mp3, flac...) with their .vtt beside them, or folders holding
+                        them
+
+options:
+  -h, --help            show this help message and exit
+  -l LANGUAGE, --language LANGUAGE
+                        Language spoken, e2a ISO-639-3 code (default: the audiobook's language tag; set it
+                        for a translated book, its tag keeps the ebook's language)
+  --vtt VTT             Subtitles of the audiobook, single audiobook only (default: <audiobook>.vtt)
+  -o OUTPUT, --output OUTPUT
+                        JSON report, single audiobook only (default: <audiobook>.hallucinations.json beside
+                        it)
+  --device {auto,cpu,cuda,rocm,xpu,mps,jetson}
+                        Device the speech recognizer runs on, named as in e2a (default: the one e2a was
+                        installed for, cpu when it cannot be used)
+
+examples:
+  check_audiobook_hallucinations.py audiobooks/cli/book.m4b
+  check_audiobook_hallucinations.py audiobooks/cli/book.m4b --language fra --device cuda
+  check_audiobook_hallucinations.py audiobooks/cli
 ```
 
 <a id="cloned-voices"></a>
@@ -804,6 +876,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] ChatTTS (https://github.com/2noise/ChatTTS)
 - [x] Spark-TTS (https://github.com/sparkaudio/spark-tts)
 - [x] MeloTTS (https://github.com/myshell-ai/MeloTTS)
+- [x] KittenTTS (https://github.com/KittenML/KittenTTS)
 - [x] CSM (https://github.com/SesameAILabs/csm)
 
 #### Preklad súboru Readme

@@ -102,11 +102,25 @@ class DeviceInstaller():
     # its own wheels/indexes (a PyPI torchvision would drag a CPU torch in), finalize_exclusive_packages() swaps the
     # onnxruntime builds, demucs-simple replaces demucs, remove_obsolete_packages() takes unidic out on purpose
     dependency_skip_re = re.compile(r'^(?:torch|torchaudio|torchcodec|torchvision|onnxruntime(?:-[a-z0-9]+)?|nvidia-.*|triton|pytorch-triton.*|rocm.*|intel-.*|demucs|unidic)$')
+    # the device step's packages, pinned as installed on every resolve of the requirements (torch_family_pins())
+    torch_family = ['torch', 'torchaudio', 'torchcodec']
+    # the CUDA runtime wheels a torch build depends on: CUDA 12's carry a -cu12 suffix, CUDA 13's toolkit ones none
+    # (nvidia-cuda-runtime 13.2, through the cuda-toolkit metapackage, cuda-bindings with torch >= 2.11). Wheels of two
+    # CUDA majors share folders: nvidia-cudnn-cu13 and nvidia-cudnn-cu12 both unpack nvidia/cudnn/lib/libcudnn.so.9,
+    # nvidia-nccl-cu13 and -cu12 nvidia/nccl/lib/libnccl.so.2 (repair_gpu_runtimes())
+    gpu_runtime_re = re.compile(r'^(?:nvidia-(?:cuda-[a-z-]+|cublas|cudla|cudnn|cufft|cufile|curand|cusolver|cusparse|cusparselt|nccl|npp|nvfatbin|nvjitlink|nvjpeg|nvshmem|nvtx|nvvm)(?:-cu\d+)?|cuda-(?:toolkit|bindings|pathfinder))$')
     pip_cache_dir = os.environ.get('E2A_PIP_CACHE_DIR') or os.path.join(tempfile.gettempdir(), 'e2a_pip_cache')
     # seconds the GPU choice waits for an answer before taking the system's GPU 0, so an unattended install never hangs
     gpu_choice_timeout = 60
     # PCI vendor id -> the device its runtime serves, for the GPU choice
     gpu_pci_vendors = {0x1002: devices['ROCM']['proc'], 0x10de: devices['CUDA']['proc'], 0x8086: devices['XPU']['proc']}
+    # seconds the GPU probe may take outside its GPU tests (torch import, device count: a cold first import of a GPU
+    # torch took over 30 s), and one GPU test (detect_gpu.gpu_test, a 16 MB tensor): past it the GPU hangs. The first test
+    # of a probe process gets longer: it creates the GPU context and compiles its kernels on the fly when torch has no
+    # prebuilt code for the GPU (an NVIDIA GPU newer than the build: PTX; an Intel GPU without AOT code: SPIR-V)
+    gpu_probe_timeout = 120
+    gpu_test_timeout = 12
+    first_gpu_test_timeout = 60
     # PCI vendors whose display adapters never run torch (_not_gpu): server BMC VGA (ASPEED, Matrox G200, Huawei iBMC),
     # emulated / paravirtual VGA (QEMU-Bochs, virtio-gpu, QXL, VMware SVGA, VirtualBox, Hyper-V, Parallels, Xen, Cirrus,
     # S3 Trio) and Silicon Motion's embedded / USB graphics. A BMC VGA counted as an add-in card stopped
@@ -115,8 +129,11 @@ class DeviceInstaller():
 
     uv_install_url = 'https://docs.astral.sh/uv/getting-started/installation/'
     # official download page of the Microsoft Visual C++ redistributables (msvcp140/vcruntime140: absent from every
-    # torch wheel, installed by no launcher; without them import torch dies with WinError 126)
+    # torch wheel; without them import torch dies with WinError 126). install_vcredist() takes the installer from
+    # Microsoft's permalink of the latest v14 one per architecture: a WiX Burn bundle running asInvoker, which raises
+    # the UAC prompt itself for its per-machine install
     vcredist_url = 'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist'
+    vcredist_download_url = 'https://aka.ms/vc14/vc_redist.{arch}.exe'
 
     def __init__(self):
         self.system = sys.platform
@@ -155,7 +172,7 @@ class DeviceInstaller():
         # the --torch-backend values this uv accepts, from its own help ('[possible values: auto, cpu, cu132, …]'): uv
         # 0.11 stops at cu132 and rejects cu134 / cu135 outright. None when the help cannot be read
         try:
-            out = subprocess.run([self.uv_bin, 'pip', 'install', '--help'], capture_output=True, text=True, timeout=30).stdout
+            out = subprocess.run([self.uv_bin, 'pip', 'install', '--help'], capture_output=True, text=True, errors='replace', timeout=30).stdout
         except (subprocess.TimeoutExpired, OSError):
             return None
         m = re.search(r'--torch-backend\b.*?\[possible values: ([^\]]+)\]', out or '', re.S)
@@ -191,7 +208,7 @@ class DeviceInstaller():
         probe = 'import json; from cpuinfo import get_cpu_info; print(json.dumps(get_cpu_info().get("flags", [])))'
         try:
             subprocess.check_call(self._uv_pip('install', '--no-cache', 'py-cpuinfo'))
-            out = subprocess.check_output([python_exec, '-c', probe], text=True, timeout=60)
+            out = subprocess.check_output([python_exec, '-c', probe], text=True, errors='replace', timeout=60)
             flags = set(json.loads(out.strip().splitlines()[-1]))
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError, IndexError) as e:
             # conservative verdict: numpy<2.4.0 runs on any x86_64, never abort provisioning here
@@ -248,8 +265,9 @@ class DeviceInstaller():
 
     def sync_sitecustomize(self, env_dir:str)->None:
         # components/sitecustomize.py in an engine's venv (torchaudio.load -> soundfile, coqui's config allowlisted for
-        # torch.load, torch.xpu off under E2A_XPU_UNUSABLE). Copied when missing or different, an identical copy is left
-        # alone: cheap enough to run at every engine start, so a venv installed before gets the patches added since
+        # torch.load, torch.xpu off under E2A_XPU_UNUSABLE, torch.cuda off under E2A_ROCM_UNUSABLE). Copied when missing
+        # or different, an identical copy is left alone: cheap enough to run at every engine start, so a venv installed
+        # before gets the patches added since
         sitecustomize_src = os.path.join(components_dir, 'sitecustomize.py')
         if self.system == systems['WINDOWS']:
             site_dirs = [os.path.join(env_dir, 'Lib', 'site-packages')]
@@ -404,7 +422,7 @@ class DeviceInstaller():
         ])
         driver, count = 0, 0
         try:
-            result = subprocess.run([sys.executable, '-I', '-c', probe], capture_output=True, text=True, timeout=60)
+            result = subprocess.run([sys.executable, '-I', '-c', probe], capture_output=True, text=True, errors='replace', timeout=60)
             if result.returncode == 0:
                 driver, count = (int(v) for v in result.stdout.split())
         except (OSError, subprocess.TimeoutExpired, ValueError):
@@ -760,7 +778,7 @@ class DeviceInstaller():
         if name not in (devices['CUDA']['proc'], devices['ROCM']['proc']):
             return
         try:
-            proc = subprocess.run([python_exec, '-c', 'import torch; print(torch.cuda.device_count())'], capture_output=True, text=True, timeout=120)
+            proc = subprocess.run([python_exec, '-c', 'import torch; print(torch.cuda.device_count())'], capture_output=True, text=True, errors='replace', timeout=120)
             count = int(proc.stdout.strip())
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return
@@ -1360,6 +1378,17 @@ class DeviceInstaller():
                             msg = legends['msg_rocm_no_torch_build'].format(version=version_str)
                 else:
                     msg = legends['msg_rocm_runtime_missing']
+                if tag and (gfx := self.rocm_override_mismatch()):
+                    # the user's override runs another ISA family's code on every AMD GPU: no ROCm torch is installed,
+                    # gpu_candidates() takes Vulkan for them when it can, else the CPU fallback. Checked at every start,
+                    # unset or changed the override and ROCm is tried
+                    devices['ROCM']['found'] = False
+                    name, tag = None, None
+                    msg = legends['msg_rocm_gfx_family'].format(**gfx)
+                elif (skipped := self.gpu_verdict_skip(devices['ROCM']['proc'], tag)):
+                    # an earlier probe found torch cannot run on these GPUs under this torch row and override
+                    devices['ROCM']['found'] = False
+                    name, tag, msg = None, None, skipped
                 gpu_results[devices['ROCM']['proc']] = (name, tag, msg)
             # ============================================================
             # CUDA
@@ -1502,6 +1531,10 @@ class DeviceInstaller():
                                     msg = legends['msg_cuda_smi_driver_only'].format(version=smi_version)
                             else:
                                 msg = legends['msg_cuda_no_torch_build'].format(version=smi_version)
+                if (skipped := self.gpu_verdict_skip(devices['CUDA']['proc'], tag)):
+                    # an earlier probe found torch cannot run on these GPUs under this torch row and driver
+                    devices['CUDA']['found'] = False
+                    name, tag, msg = None, None, skipped
                 gpu_results[devices['CUDA']['proc']] = (name, tag, msg)
             # ============================================================
             # INTEL XPU
@@ -1715,6 +1748,10 @@ class DeviceInstaller():
                         msg = legends['msg_intel_sycl_no_l0'].format(kmd=kmd)
                     else:
                         msg = legends['msg_intel_l0_no_device'].format(kmd=kmd, status=ze_status)
+                if (skipped := self.gpu_verdict_skip(devices['XPU']['proc'], tag)):
+                    # an earlier probe found torch cannot run on these GPUs under this torch row and driver
+                    devices['XPU']['found'] = False
+                    name, tag, msg = None, None, skipped
                 gpu_results[devices['XPU']['proc']] = (name, tag, msg)
             # ============================================================
             # GPU CHOICE
@@ -2056,7 +2093,7 @@ class DeviceInstaller():
                 base_cmd = self._uv_pip('install', '--cache-dir', self.pip_cache_dir)
                 if self.system == systems['MACOS'] and platform.machine().lower() in ('x86_64', 'amd64'):
                     base_cmd += ['--only-binary', 'llvmlite,numba,pymupdf']
-                pins = [spec for spec in overrides.values() if spec]
+                pins = [spec for spec in overrides.values() if spec] + self.torch_family_pins()
                 for dpkg in self.device_pkgs:
                     try:
                         pin = self.select_pkg(dpkg)
@@ -2181,13 +2218,82 @@ class DeviceInstaller():
             error = f'remove_torchvision(): {e}'
             print(error)
 
+    def torch_family_pins(self)->list:
+        # the device step's torch family as installed, pinned on every resolve of the requirements. Unpinned, a
+        # requirement whose newest release floors torch above it (pyannote-audio 4: torch>=2.8) had uv swap PyPI's
+        # CUDA 13 torch in for torch 2.5.1+cu121, its CUDA runtime wheels with it (repair_gpu_runtimes()). Pinned, uv
+        # takes the release that runs on it (pyannote-audio 3.4.0). The exact installed version, local tag included:
+        # uv reads it from the env, no index has to carry it (+cu121, nightly builds)
+        pins = []
+        for pkg in self.torch_family:
+            installed = self.get_package_version(pkg)
+            if installed:
+                pins.append(f'{pkg}=={installed}')
+        return pins
+
+    def gpu_runtime_orphans(self)->list:
+        # the CUDA runtime wheels (gpu_runtime_re) no requirement of the rest of the env leads to any longer. Every
+        # Requires-Dist counts, marker and extra included: torch asks for cuda-toolkit[cublas,cudart,...], whose
+        # libraries hang off those extras. Erring that way keeps a wheel, never removes one in use
+        dists = {}
+        for dist in distributions():
+            name = self.pkg_head(dist.metadata['Name'] or '')
+            if name and name not in dists:
+                dists[name] = dist
+        runtimes = {name for name in dists if self.gpu_runtime_re.match(name)}
+        if not runtimes:
+            return []
+        reached = {name for name in dists if name not in runtimes}
+        stack = list(reached)
+        while stack:
+            for req in dists[stack.pop()].requires or []:
+                m = re.match(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)', req)
+                head = self.pkg_head(m.group(1)) if m else ''
+                if head in dists and head not in reached:
+                    reached.add(head)
+                    stack.append(head)
+        return sorted(runtimes - reached)
+
+    def repair_gpu_runtimes(self)->int:
+        # CUDA runtime wheels left by another torch build. A requirement swapped PyPI's CUDA 13 torch in, the device
+        # step put torch 2.5.1+cu121 back, and nvidia-cudnn-cu13 stayed with its libcudnn.so.9 (cuDNN 9.26, CUDA 13:
+        # driver >= 580, no Pascal) unpacked over the cu12 one torch loads: every cuDNN convolution failed with
+        # CUDNN_STATUS_NOT_INITIALIZED (bug report a0b81438513a4c90, GTX 1050 on driver 535). The same happens with a
+        # torch moved to another CUDA major (a driver update). The wheels nothing needs are removed, the files they
+        # share with torch's go with them, and torch's wheels left short of files are reinstalled at their version
+        if not self.get_package_version('torch'):
+            return 0
+        try:
+            orphans = self.gpu_runtime_orphans()
+            if orphans:
+                msg = legends['msg_removing_orphan_gpu_runtimes'].format(pkgs=', '.join(orphans), torch=self.get_package_version('torch'))
+                print(msg)
+                subprocess.call(self._uv_pip('uninstall', *orphans))
+                importlib.invalidate_caches()
+            # nvidia/__init__.py left out: every older nvidia wheel ships the same one, uninstalling any takes it away,
+            # and nvidia imports as a namespace package without it. Counted, the cu11 wheels would all be downloaded
+            # again after the cu12 ones go
+            incomplete = {}
+            for dist in distributions():
+                name = self.pkg_head(dist.metadata['Name'] or '')
+                if name and name not in incomplete and self.gpu_runtime_re.match(name):
+                    missing = [path for path in self.missing_record_files(dist) if path != 'nvidia/__init__.py']
+                    if missing:
+                        incomplete[name] = dist.version
+        except Exception as e:
+            error = f'repair_gpu_runtimes(): {e}'
+            print(error)
+            return 0
+        return self.reinstall_incomplete(incomplete)
+
     def missing_record_files(self, dist:Any)->list:
         # the code files RECORD lists that are gone. RECORD itself: Distribution.files leaves out the entries whose
-        # file is gone (python >= 3.12)
-        code_suffixes = ('.py', '.so', '.pyd', '.dll', '.dylib')
+        # file is gone (python >= 3.12). Versioned shared libraries count: the CUDA runtime wheels ship nothing else
+        # (nvidia/cudnn/lib/libcudnn.so.9, torch/lib/libgomp-*.so.1)
+        code_file_re = re.compile(r'\.(?:py|pyd|dll|dylib|so(?:\.\d+)*)$')
         missing = []
         for row in csv.reader((dist.read_text('RECORD') or '').splitlines()):
-            if row and row[0].endswith(code_suffixes) and not os.path.exists(dist.locate_file(row[0])):
+            if row and code_file_re.search(row[0]) and not os.path.exists(dist.locate_file(row[0])):
                 missing.append(row[0])
         return missing
 
@@ -2224,6 +2330,10 @@ class DeviceInstaller():
             error = f'repair_incomplete_packages(): {e}'
             print(error)
             return 0
+        return self.reinstall_incomplete(incomplete)
+
+    def reinstall_incomplete(self, incomplete:dict)->int:
+        # incomplete: {pkg: installed version} whose files are gone, reinstalled at that version
         if not incomplete:
             return 0
         msg = legends['msg_reinstalling_incomplete'].format(pkgs=', '.join(incomplete))
@@ -2342,9 +2452,10 @@ class DeviceInstaller():
             msg = legends['msg_upgrading_outdated_deps'].format(pkgs=', '.join(outdated))
             print(msg)
         missing = missing + outdated
-        # a missing device package (transformers) comes back with its cap; the other pins stay out, they are not missing
+        # a missing device package (transformers) comes back with its cap; the other pins stay out, they are not missing.
+        # The torch family stays as installed, whatever the dependency asks (torch_family_pins())
         heads = {self.pkg_head(req) for req in missing}
-        pins = []
+        pins = self.torch_family_pins()
         for dpkg in self.device_pkgs:
             try:
                 pin = self.select_pkg(dpkg)
@@ -2423,6 +2534,18 @@ class DeviceInstaller():
                     numpy_pkg = 'numpy<2.4.0'
             if numpy_pkg is not None:
                 subprocess.check_call(self._uv_pip('install', '--no-cache', numpy_pkg))
+            # whatever the flags said, the installed numpy must import here: a CPU below its build's baseline dies with
+            # SIGILL at lib.core's first import (numpy >= 2.4 wheels are x86-64-v2). Downgrade it once; if it still dies
+            # (a numpy < 2.4 built for even older instructions than this OS reports), stop with a message instead of
+            # letting app.py crash into the same Illegal instruction further down (crash report 7e68d721bdce02be)
+            if not self.numpy_import_ok():
+                msg = legends['msg_numpy_downgrade']
+                print(msg)
+                subprocess.check_call(self._uv_pip('install', '--no-cache', 'numpy<2.4'))
+                if not self.numpy_import_ok():
+                    error = legends['error_numpy_illegal_instruction'].format(python_exec=python_exec)
+                    print(error)
+                    return False
             return True
         except subprocess.CalledProcessError as e:
             error = legends['error_numpy_install_failed'].format(e=e)
@@ -2432,6 +2555,24 @@ class DeviceInstaller():
             error = legends['error_numpy_install'].format(e=e)
             print(error)
             return False
+
+    def numpy_import_ok(self)->bool:
+        # does the installed numpy import in python_exec without dying natively? numpy >= 2.4 x86_64 wheels are built
+        # for x86-64-v2 (they run an SSE4.2 instruction at import, unconditionally): on a CPU below that baseline the
+        # kernel raises SIGILL inside _call_with_frames_removed and Python dies with 'Fatal Python error: Illegal
+        # instruction' before any traceback (crash report 7e68d721bdce02be: numpy 2.5.5, Debian on an old AMD APU whose
+        # only GPU is the iGPU no backend supports). cpu_baseline() reads py-cpuinfo's flags, which answers wrong when
+        # the OS masks them (Xen, lxc, a chroot); this is the same probe pattern as torchcodec_import_ok(): the import
+        # either prints its marker or it does not. POSIX reports a native crash as -signal (SIGILL is -4), Windows as
+        # an NTSTATUS (> 255). A python-level ImportError says nothing about the instructions: True, so the ModuleNotFound
+        # repair path of app.py stays in charge of it
+        try:
+            proc = subprocess.run([python_exec, '-c', 'import numpy; print("numpy import ok", flush=True)'], capture_output=True, text=True, errors='replace', timeout=120)
+        except (subprocess.TimeoutExpired, OSError):
+            return True
+        if proc.returncode != 0 and 'numpy import ok' not in proc.stdout:
+            return False
+        return True
 
     def has_directml_gpu(self)->bool:
         if self.system != systems['WINDOWS']:
@@ -2622,7 +2763,7 @@ class DeviceInstaller():
         # the system libamdhip64 never loads in e2a's own process (check_hardware). {} when no candidate loads or the
         # child does not answer
         try:
-            proc = subprocess.run([python_exec, detect_gpu_script, '--hip-runtime', json.dumps(candidates)], capture_output=True, text=True, timeout=60)
+            proc = subprocess.run([python_exec, detect_gpu_script, '--hip-runtime', json.dumps(candidates)], capture_output=True, text=True, errors='replace', timeout=60)
         except (subprocess.TimeoutExpired, OSError):
             return {}
         answer = next((line.strip() for line in reversed(proc.stdout.splitlines()) if line.strip().startswith('{')), None)
@@ -2638,25 +2779,273 @@ class DeviceInstaller():
         # could not run (missing python, no answer in time, no answer on stdout) says nothing about the GPU. 120 s like
         # reconcile_gpu_choice(): a cold first import of a GPU torch (antivirus scanning its DLLs, a machine short of RAM
         # paging) took longer than the 30 s it had, so XPU stayed on unprobed (crash report 63aa7dc78e8ff6f6)
+        # The child judges each GPU (detect_gpu.usable_devices); on ROCm it sees every one, without the GPU 0 pin
+        # lib/conf.py sets when the user asked for none (rocm_visible_pinned). Each GPU test is announced on stdout and
+        # its end too: a test that kills the child, or does not end in time (a GPU that hangs instead of faulting;
+        # first_gpu_test_timeout for the first test of a child, gpu_test_timeout after), fails that device, and the child
+        # runs again without it (E2A_GPU_SKIP), so one GPU never hides the others
+        import queue, threading, time
+        env = {key: value for key, value in os.environ.items() if not (rocm_visible_pinned and key in ('ROCR_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES'))}
+        failed:dict = {}
+        while True:
+            if failed:
+                env['E2A_GPU_SKIP'] = ','.join(str(index) for index in failed)
+            try:
+                proc = subprocess.Popen([python_exec, detect_gpu_script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace', env=env)
+            except OSError as e:
+                return {'count': 0, 'backend': None, 'error': str(e)}
+            stdout_queue = queue.Queue()
+            stderr_parts:list = []
+            def read_stdout()->None:
+                for line in proc.stdout:
+                    stdout_queue.put(line)
+                stdout_queue.put(None)
+            # daemons: a child stuck in the GPU driver keeps its pipes open after the kill
+            threading.Thread(target=read_stdout, daemon=True).start()
+            stderr_reader = threading.Thread(target=lambda: stderr_parts.append(proc.stderr.read()), daemon=True)
+            stderr_reader.start()
+            lines:list = []
+            testing = None
+            deadline = time.monotonic() + self.gpu_probe_timeout
+            test_deadline = None
+            # the probe's own limit pauses while a GPU test runs under its own: a long first test is no missing answer
+            paused = None
+            tests_started = 0
+            hung = timed_out = False
+            while True:
+                limit = test_deadline if test_deadline else deadline
+                try:
+                    line = stdout_queue.get(timeout=max(0.0, limit - time.monotonic()))
+                except queue.Empty:
+                    hung = test_deadline is not None and time.monotonic() >= test_deadline
+                    timed_out = not hung
+                    break
+                if line is None:
+                    break
+                line = line.strip()
+                if not line.startswith('{'):
+                    continue
+                lines.append(line)
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(data, dict) and isinstance(data.get('gpu_testing'), int) and isinstance(data.get('gpu_count'), int):
+                    test_limit = self.first_gpu_test_timeout if tests_started == 0 else self.gpu_test_timeout
+                    tests_started += 1
+                    testing = (data['gpu_testing'], data['gpu_count'], str(data.get('device') or f"gpu:{data['gpu_testing']}"), data.get('backend'), test_limit)
+                    paused = deadline - time.monotonic()
+                    test_deadline = time.monotonic() + test_limit
+                elif isinstance(data, dict) and 'gpu_tested' in data:
+                    testing = test_deadline = None
+                    if paused is not None:
+                        deadline = time.monotonic() + paused
+                        paused = None
+            if hung or timed_out:
+                proc.kill()
+            try:
+                returncode = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                # stuck in the GPU driver, the kill only lands once the GPU resets: left behind
+                returncode = None
+            if timed_out:
+                return {'count': 0, 'backend': None, 'error': f'no answer within {self.gpu_probe_timeout} s'}
+            stderr_reader.join(timeout=5)
+            stderr = ''.join(stderr_parts).strip()
+            if hung or returncode != 0:
+                # Windows reports a native crash as an NTSTATUS (0xc0000005 access violation), POSIX as -signal
+                code = 'none' if returncode is None else f'{returncode:#x}' if returncode > 255 else str(returncode)
+                if testing is None or testing[0] in failed:
+                    return {'count': 0, 'backend': None, 'probed': True, 'error': stderr or f'exit code {code}'}
+                index, count, device, backend, test_limit = testing
+                if hung:
+                    failed[index] = f'{device} GPU test did not end within {test_limit} s'
+                else:
+                    stderr_tail = stderr.splitlines()[-1] if stderr else ''
+                    failed[index] = f"{device} GPU test killed the probe (exit code {code}{': ' + stderr_tail if stderr_tail else ''})"
+                if len(failed) < count:
+                    continue
+                return {'count': 0, 'backend': backend, 'probed': True, 'listed': count, 'devices': [], 'error': '; '.join(failed.values())}
+            # the answer is detect_gpu.py's last line: torch or a driver may print to stdout before it
+            try:
+                data = json.loads(lines[-1]) if lines else None
+            except json.JSONDecodeError:
+                data = None
+            if not isinstance(data, dict) or 'count' not in data:
+                return {'count': 0, 'backend': None, 'error': f'no answer on stdout: {lines[-1][-200:] if lines else ""!r}'}
+            if failed:
+                data['error'] = '; '.join(list(failed.values()) + ([data['error']] if data.get('error') else []))
+            return {'count': 0, 'backend': None, **data, 'probed': True}
+
+    @cached_property
+    def detect_gpu_module(self):
+        # components/detect_gpu.py as a module, for its ISA families and the kernel's GPU targets: it imports no torch,
+        # and nothing in it starts the ROCm runtime unless called for
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('e2a_detect_gpu', detect_gpu_script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def rocm_override_mismatch(self)->Union[dict, None]:
+        # the details when the user's HSA_OVERRIDE_GFX_VERSION puts every AMD GPU the kernel lists on code of another
+        # ISA family: ROCm runs none of them, decided before its torch is installed (crash report 8a1a1c471e8f6852, a
+        # gfx1013 under 10.3.0, got the ROCm torch downloaded for nothing). One GPU of the override's family and ROCm
+        # stays: the probe judges each GPU (detect_gpu.rocm_usable_devices). None too when nothing can tell
+        override = os.environ.get('HSA_OVERRIDE_GFX_VERSION')
+        if not override:
+            return None
         try:
-            proc = subprocess.run([python_exec, detect_gpu_script], capture_output=True, text=True, timeout=120)
-        except subprocess.TimeoutExpired as e:
-            return {'count': 0, 'backend': None, 'error': f'no answer within {e.timeout:g} s'}
+            module = self.detect_gpu_module
+            target = module.override_target(override)
+            natives = sorted(set(module.kfd_gpu_targets().values()))
+        except Exception:
+            return None
+        if not natives or not all(module.crosses_family(native, target) for native in natives):
+            return None
+        return dict(native=', '.join(natives), native_family=', '.join(sorted({module.gfx_family(native) for native in natives})), override=override, target=target, target_family=module.gfx_family(target))
+
+    def vulkan_vendor_ok(self, backend:str)->bool:
+        # Vulkan can run the GPU of this backend's vendor here without its runtime (Mesa's RADV / ANV / NVK, NVIDIA's
+        # own driver): its loader sees one and the +vulkan torch applies, the conditions gpu_candidates() takes Vulkan
+        # for a GPU without a usable vendor runtime under
+        return any(self.gpu_pci_vendors.get(vendor_id) == backend for vendor_id, _, _ in self.vulkan_devices()) and self.vulkan_torch_ok
+
+    def vendor_gpu_ids(self, backend:str)->list:
+        # the GPUs of this backend's vendor a verdict holds for: PCI ids from sysfs ('1002:13fe'), stable across driver
+        # and Mesa updates. Windows: their names. WSL2 lists no PCI GPU: [] there, the same at every start
+        vendor_hex = next((f'{vendor_id:#06x}' for vendor_id, proc in self.gpu_pci_vendors.items() if proc == backend), None)
+        sysfs = '/sys/bus/pci/devices'
+        if self.system == systems['WINDOWS'] or not os.path.isdir(sysfs):
+            return sorted(model for vendor_id, model, _ in self.system_gpus(self.vulkan_devices()) if self.gpu_pci_vendors.get(vendor_id) == backend)
+        ids = []
+        for dev in os.listdir(sysfs):
+            try:
+                with open(os.path.join(sysfs, dev, 'vendor')) as f:
+                    vendor = f.read().strip().lower()
+                with open(os.path.join(sysfs, dev, 'class')) as f:
+                    pci_class = f.read().strip().lower()
+                with open(os.path.join(sysfs, dev, 'device')) as f:
+                    device = f.read().strip().lower()
+            except OSError:
+                continue
+            # display controllers only (VGA 0x0300, 3D 0x0302, other 0x0380): the vendor's audio and bridges share its id
+            if vendor == vendor_hex and pci_class.startswith('0x03'):
+                ids.append(f'{vendor[2:]}:{device[2:]}')
+        return sorted(ids)
+
+    def gpu_driver_version(self, backend:str)->str:
+        # the driver a CUDA or XPU verdict holds for: a new one can run what the old one could not, and probes again.
+        # NVIDIA: the kernel module's version, else nvidia-smi's (WSL2, Windows). Intel: the Level Zero GPU driver's
+        # file version (Linux), the display driver's (Windows). ROCm: '' (the kernel's amdgpu changes with every kernel
+        # update, HSA_OVERRIDE_GFX_VERSION is its key)
+        if backend == devices['CUDA']['proc']:
+            try:
+                with open('/sys/module/nvidia/version', 'r', encoding='utf-8') as f:
+                    return f.read().strip()
+            except OSError:
+                pass
+            if shutil.which('nvidia-smi'):
+                try:
+                    out = subprocess.run(['nvidia-smi', '--query-gpu=driver_version', '--format=csv,noheader'], capture_output=True, text=True, errors='replace', timeout=20).stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return ''
+                return ','.join(sorted(set(out.split())))
+            return ''
+        if backend == devices['XPU']['proc']:
+            if self.system == systems['WINDOWS']:
+                try:
+                    out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_VideoController | ForEach-Object { [string]$_.PNPDeviceID + '|' + $_.DriverVersion }"], capture_output=True, text=True, errors='replace', timeout=20).stdout
+                except (OSError, subprocess.TimeoutExpired):
+                    return ''
+                return ','.join(sorted({version.strip() for pnp, _, version in (line.partition('|') for line in out.splitlines()) if 'VEN_8086' in pnp.upper()}))
+            # 'libze_intel_gpu.so.1' links to the versioned file ('libze_intel_gpu.so.1.6.32224.5')
+            for lib_dir in ('/usr/lib/x86_64-linux-gnu', '/usr/lib64', '/usr/lib', '/usr/local/lib'):
+                path = os.path.join(lib_dir, 'libze_intel_gpu.so.1')
+                if os.path.exists(path):
+                    return os.path.basename(os.path.realpath(path))
+        return ''
+
+    def gpu_verdict_key(self, backend:str, tag:str)->dict:
+        # what a verdict holds for: the torch row, the vendor's GPUs, then per backend the user's HSA_OVERRIDE_GFX_VERSION
+        # (ROCm: this process exports the probe's DB override only after a GPU answered) or the driver. Any change and
+        # the backend is probed again
+        key = {'tag': tag, 'gpus': self.vendor_gpu_ids(backend)}
+        if backend == devices['ROCM']['proc']:
+            key['override'] = os.environ.get('HSA_OVERRIDE_GFX_VERSION') or ''
+        else:
+            key['driver'] = self.gpu_driver_version(backend)
+        return key
+
+    def gpu_verdicts(self)->dict:
+        try:
+            with open(gpu_verdict_file, 'r', encoding='utf-8') as f:
+                verdicts = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        return verdicts if isinstance(verdicts, dict) else {}
+
+    def gpu_verdicts_write(self, verdicts:dict)->None:
+        try:
+            if verdicts:
+                with open(gpu_verdict_file, 'w', encoding='utf-8') as f:
+                    json.dump(verdicts, f)
+            elif os.path.exists(gpu_verdict_file):
+                os.remove(gpu_verdict_file)
         except OSError as e:
-            return {'count': 0, 'backend': None, 'error': str(e)}
-        if proc.returncode != 0:
-            # Windows reports a native crash as an NTSTATUS (0xc0000005 access violation), POSIX as -signal
-            code = f'{proc.returncode:#x}' if proc.returncode > 255 else str(proc.returncode)
-            return {'count': 0, 'backend': None, 'probed': True, 'error': proc.stderr.strip() or f'exit code {code}'}
-        # the answer is detect_gpu.py's last line: torch or a driver may print to stdout before it
-        answer = next((line.strip() for line in reversed(proc.stdout.splitlines()) if line.strip().startswith('{')), None)
-        try:
-            data = json.loads(answer) if answer else None
-        except json.JSONDecodeError:
-            data = None
-        if not isinstance(data, dict):
-            return {'count': 0, 'backend': None, 'error': f'no answer on stdout: {proc.stdout.strip()[-200:]!r}'}
-        return {'count': 0, 'backend': None, **data, 'probed': True}
+            error = legends['msg_device_info_write_failed'].format(e=e)
+            print(error, file=sys.stderr)
+
+    def gpu_verdict_save(self, backend:str, tag:str, reason:str)->None:
+        from datetime import datetime, timezone
+        verdicts = self.gpu_verdicts()
+        verdicts[backend] = {'key': self.gpu_verdict_key(backend, tag), 'reason': reason, 'date': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+        self.gpu_verdicts_write(verdicts)
+
+    def gpu_verdict_reason(self, backend:str, tag:str)->Union[str, None]:
+        # why torch failed on this backend's GPUs under this torch row and override / driver, None without such a
+        # verdict (none saved, or saved for another row, other GPUs, another override or driver). The key is only
+        # computed when a verdict is saved: the Intel driver version costs a powershell call on Windows
+        verdict = self.gpu_verdicts().get(backend)
+        if not isinstance(verdict, dict) or verdict.get('key') != self.gpu_verdict_key(backend, tag):
+            return None
+        return str(verdict.get('reason') or '')
+
+    def gpu_verdict_clear(self, backend:str)->None:
+        verdicts = self.gpu_verdicts()
+        if verdicts.pop(backend, None) is not None:
+            self.gpu_verdicts_write(verdicts)
+
+    def gpu_verdict_skip(self, backend:str, tag:str)->Union[str, None]:
+        # check_hardware(): the message that drops a backend whose saved verdict holds here, None when it does not.
+        # gpu_candidates() then takes Vulkan for its GPU when it can, else the CPU fallback. DEVICE_TAG forcing the
+        # backend skips this detection: the probe runs again
+        reason = self.gpu_verdict_reason(backend, tag) if tag else None
+        if reason is None:
+            return None
+        vendor, runtime = gpu_runtime_names[backend]
+        return legends['msg_gpu_verdict_saved'].format(runtime=runtime, vendor=vendor, reason=reason or '-', file=gpu_verdict_file)
+
+    def visible_subset(self, visible:Union[str, None], usable:list)->str:
+        # a CUDA_VISIBLE_DEVICES / HIP_VISIBLE_DEVICES value kept to the usable GPUs: the probe counted them within the
+        # user's own list when there was one ('2,3' with GPU 1 usable -> '3'), from 0 without
+        entries = [entry.strip() for entry in visible.split(',')] if visible else []
+        return ','.join(entries[i] if i < len(entries) else str(i) for i in usable)
+
+    def xpu_visible(self, usable:list)->None:
+        # Level Zero's mask kept to the usable Intel GPUs, the SYCL selector counting within it. The probe counted them
+        # under the user's own selector ('level_zero:1,2') and mask, when set: an index there is the selector's entry,
+        # within the mask's. A selector of another form ('*:gpu', 'opencl:*') is left as the user set it
+        selector = os.environ.get('ONEAPI_DEVICE_SELECTOR')
+        mask = os.environ.get('ZE_AFFINITY_MASK')
+        listed = re.fullmatch(r'level_zero:(\d+(?:,\d+)*)', selector) if selector else None
+        if selector and not listed:
+            return
+        within_mask = [listed.group(1).split(',')[i] if listed and i < len(listed.group(1).split(',')) else str(i) for i in usable]
+        mask_entries = [entry.strip() for entry in mask.split(',')] if mask else []
+        physical = [mask_entries[int(i)] if int(i) < len(mask_entries) else i for i in within_mask]
+        os.environ['ZE_AFFINITY_MASK'] = ','.join(physical)
+        os.environ['ONEAPI_DEVICE_SELECTOR'] = 'level_zero:' + ','.join(str(i) for i in range(len(physical)))
 
     def torchcodec_import_ok(self)->bool:
         # torchcodec's own import in python_exec (the interpreter _uv_pip installs into), a marker on stdout once it is
@@ -2667,7 +3056,7 @@ class DeviceInstaller():
         # self-hosted macOS runner) runs under Rosetta / QEMU. The rocm7.2 image died there with no traceback at all
         # while the same wheels import natively: the build goes on with a warning
         marker = 'torchcodec import ok'
-        proc = subprocess.run([python_exec, '-c', f'from torchcodec.decoders import AudioDecoder; print({marker!r}, flush=True)'], capture_output=True, text=True)
+        proc = subprocess.run([python_exec, '-c', f'from torchcodec.decoders import AudioDecoder; print({marker!r}, flush=True)'], capture_output=True, text=True, errors='replace')
         if proc.returncode == 0:
             return True
         # POSIX reports a native crash as -signal, Windows as an NTSTATUS (0xc0000005 access violation)
@@ -2709,10 +3098,10 @@ class DeviceInstaller():
         # violation inside python312.dll kills the child without any usable traceback, so only a probe that runs early
         # can tell a working wheel from one that crashes natively on this driver
         try:
-            proc = subprocess.run([python_exec, detect_gpu_script], capture_output=True, text=True, timeout=60)
+            proc = subprocess.run([python_exec, detect_gpu_script], capture_output=True, text=True, errors='replace', timeout=60, env={**os.environ, 'E2A_GPU_TEST': '0'})
             if proc.returncode != 0:
                 return None
-            data = json.loads(proc.stdout.strip() or '{}')
+            data = json.loads(next((line.strip() for line in reversed(proc.stdout.splitlines()) if line.strip().startswith('{')), '{}'))
             return data if isinstance(data, dict) else None
         except (subprocess.TimeoutExpired, json.JSONDecodeError, OSError, ValueError):
             return None
@@ -2736,16 +3125,20 @@ class DeviceInstaller():
                                '--index-strategy', 'unsafe-best-match')
             if subprocess.call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
                 return False
-            env = {**os.environ, 'PYTHONPATH': probe_dir + os.pathsep + os.environ.get('PYTHONPATH', '')}
+            # E2A_GPU_TEST=0: the count alone, as this probe always judged the wheels; the GPU test of probe_gpus() judges
+            # the GPUs once torch is installed, a GPU failing it would make every row here look crashed and be downloaded
+            env = {**os.environ, 'PYTHONPATH': probe_dir + os.pathsep + os.environ.get('PYTHONPATH', ''), 'E2A_GPU_TEST': '0'}
             try:
-                proc = subprocess.run([python_exec, detect_gpu_script], capture_output=True, text=True, timeout=120, env=env)
+                proc = subprocess.run([python_exec, detect_gpu_script], capture_output=True, text=True, errors='replace', timeout=120, env=env)
             except (subprocess.TimeoutExpired, OSError):
                 return False
             if proc.returncode != 0:
                 # nonzero exit: an import error prints it, a native crash (access violation) leaves nothing but the code
                 return True
+            # the answer is detect_gpu.py's last line: torch or a driver may print to stdout before it
+            answer = next((line.strip() for line in reversed(proc.stdout.splitlines()) if line.strip().startswith('{')), '{}')
             try:
-                data = json.loads(proc.stdout.strip() or '{}')
+                data = json.loads(answer)
             except json.JSONDecodeError:
                 return True
             return int(data.get('count') or 0) == 0
@@ -2807,7 +3200,37 @@ class DeviceInstaller():
         except Exception:
             return False
 
-    vulkan_libomp_marker = os.path.join(sys.prefix, '.e2a_vulkan_torch_libomp')
+    def vcredist_missing(self)->list:
+        # the VC++ runtime DLLs torch links (c10.dll: MSVCP140.dll) that are nowhere on the DLL search path: the
+        # Microsoft Visual C++ redistributable was never installed. No wheel carries them, so no reinstall helps
+        return [dll for dll in ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') if self.system_dll_missing(dll)]
+
+    def install_vcredist(self, missing:list)->list:
+        # download Microsoft's VC++ redistributable for this python's architecture and run it passive: the UAC prompt is
+        # the only question, a progress bar shows, no reboot is forced (3010: the DLLs load without one). They land in
+        # System32, where this process finds them at its torch import. Returns what is still missing after it: all of
+        # it offline, with the prompt declined (1602) or the installer failing, and the caller stops on that
+        import sysconfig, urllib.request
+        arch = 'arm64' if sysconfig.get_platform() == 'win-arm64' else 'x64'
+        msg = legends['msg_vcredist_installing'].format(dlls=', '.join(missing))
+        print(msg)
+        installer_dir = tempfile.mkdtemp(prefix='e2a_vcredist_')
+        installer = os.path.join(installer_dir, f'vc_redist.{arch}.exe')
+        try:
+            urllib.request.urlretrieve(self.vcredist_download_url.format(arch=arch), installer)
+            proc = subprocess.run([installer, '/install', '/passive', '/norestart'], timeout=900)
+            reason = f'exit code {proc.returncode}'
+        except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+            reason = str(e)
+        finally:
+            shutil.rmtree(installer_dir, ignore_errors=True)
+        still_missing = self.vcredist_missing()
+        if still_missing:
+            msg = legends['msg_vcredist_install_failed'].format(reason=reason)
+            print(msg)
+        return still_missing
+
+    vulkan_libomp_marker =os.path.join(sys.prefix, '.e2a_vulkan_torch_libomp')
 
     def vulkan_torch_lacks_libomp(self, torch_url:str)->bool:
         # the Windows +vulkan torch links MSVC's LLVM OpenMP runtime (libomp140.x86_64.dll), which no VC++
@@ -3061,14 +3484,6 @@ class DeviceInstaller():
                 msg = legends['msg_reinstalling_incomplete'].format(pkgs=', '.join(incomplete))
                 print(msg)
                 return True
-            # a system DLL the torch family links is absent (WinError 126 at import): the VC++ redistributable was
-            # never installed. No wheel carries these files, so reinstalling alone fixes nothing -- prompt for it
-            # first, then fall through to the reinstall that lets e2a boot once the user has installed it
-            if self.system == systems['WINDOWS']:
-                missing = sorted({dep.lower() for dep in ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') if self.system_dll_missing(dep)})
-                if missing:
-                    msg = legends['msg_vcredist_missing'].format(dlls=', '.join(missing), url=self.vcredist_url)
-                    print(msg)
             # Windows +vulkan torch published without the OpenMP runtime it links: same version as the fixed wheel
             if device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['WINDOWS']:
                 py_major, py_minor = device_info['pyvenv']
@@ -3264,55 +3679,109 @@ class DeviceInstaller():
                             error = legends['error_torch_install'].format(e=e)
                             print(error)
                             return 1
+                    # every start, torch in place or not reinstalled: an env already holding another CUDA major's
+                    # wheels is repaired before the GPU probe and the first torch import
+                    if self.repair_gpu_runtimes() == 1:
+                        return 1
                     self.link_os_libgomp('python_env', device_info)
                     # an inherited one would make sitecustomize.py answer 0 for torch in the probe too: it asks torch
                     # itself, and the verdict below sets it again
-                    os.environ.pop('E2A_XPU_UNUSABLE', None)
+                    for flag in gpu_unusable_flags.values():
+                        os.environ.pop(flag, None)
+                    backend = device_info['name']
                     gpu_info = self.probe_gpus()
                     device_info_dict['gpu_count'] = gpu_info['count']
                     device_info_dict['gpu_backend'] = gpu_info['backend']
                     if gpu_info.get('error'):
                         error = legends['error_gpu_detection_warning'].format(e=gpu_info['error'])
                         print(error)
-                    # check_hardware() set devices['XPU']['found'] from Level Zero listing an Intel GPU, which does not
-                    # mean torch xpu runs on it: on an iGPU it does not support or an old driver, torch.xpu.is_available()
-                    # answers 0 or kills the process (Windows access violation in device_count()). Only this probe, in
-                    # its own process, can ask safely: XPU off, so nothing in the app (the device dropdown,
-                    # VoiceExtractor, the session device check) asks torch.xpu again. Third-party code still asks it
-                    # on its own (transformers at import, CPU conversions included): with E2A_XPU_UNUSABLE set,
-                    # components/sitecustomize.py makes torch.xpu report no device in this process, torch not imported
-                    # yet, and in every child that inherits it.
-                    # Only a count torch gave keeps XPU on. A probe without an answer turns it off too: it used to leave
-                    # XPU on unguarded, and the next CPU conversion died in transformers' own probe (crash report
-                    # 63aa7dc78e8ff6f6). Worst case a working Intel GPU sits this run out, with a message saying why
-                    if device_info['name'] == devices['XPU']['proc'] and gpu_info['count'] == 0:
-                        devices['XPU']['found'] = False
-                        os.environ['E2A_XPU_UNUSABLE'] = '1'
-                        msg = legends['msg_xpu_unusable'] if gpu_info.get('probed') else legends['msg_xpu_probe_no_answer']
+                    # check_hardware() set devices[...]['found'] from the vendor runtime listing a GPU (Level Zero, the
+                    # system HIP runtime, the CUDA runtime or nvidia-smi), which does not mean torch runs on it: an iGPU
+                    # torch xpu does not support kills the process in device_count() (Windows access violation), a GPU
+                    # HSA_OVERRIDE_GFX_VERSION puts on another ISA family's code aborted at the first model moved to it
+                    # (crash report 8a1a1c471e8f6852). detect_gpu.py, in its own process, judged each GPU
+                    # (usable_devices: ISA family on ROCm, then a GPU test). Only a GPU it passed keeps the backend on:
+                    # off, nothing in the app (the device dropdown, VoiceExtractor, the session device check) asks torch
+                    # for it again, and with E2A_<BACKEND>_UNUSABLE components/sitecustomize.py makes torch report no
+                    # device in this process and every child, for third-party code that asks on its own (transformers at
+                    # import, CPU conversions included). A probe without an answer turns it off too: XPU left on
+                    # unguarded killed the next CPU conversion in transformers' own probe (crash report 63aa7dc78e8ff6f6)
+                    if backend in gpu_unusable_flags and gpu_info['count'] == 0:
+                        vendor, runtime = gpu_runtime_names[backend]
+                        devices[backend.upper()]['found'] = False
+                        os.environ[gpu_unusable_flags[backend]] = '1'
+                        if backend == devices['ROCM']['proc']:
+                            # a value in this process's env is the user's (shell, launcher): the probe's DB override is
+                            # exported below only with a GPU that answered
+                            user_override = os.environ.get('HSA_OVERRIDE_GFX_VERSION')
+                            if not gpu_info.get('probed'):
+                                msg = legends['msg_rocm_probe_no_answer']
+                            elif gpu_info.get('gfx'):
+                                # detect_gpu.rocm_gfx_mismatch(): the override runs code of another ISA family on the GPU
+                                msg = legends['msg_rocm_gfx_family'].format(**gpu_info['gfx'])
+                            elif user_override:
+                                msg = legends['msg_rocm_unusable_override'].format(override=user_override)
+                            else:
+                                msg = legends['msg_rocm_unusable']
+                        elif backend == devices['XPU']['proc']:
+                            msg = legends['msg_xpu_unusable'] if gpu_info.get('probed') else legends['msg_xpu_probe_no_answer']
+                        else:
+                            msg = legends['msg_cuda_unusable'] if gpu_info.get('probed') else legends['msg_cuda_probe_no_answer']
                         print(msg)
+                        # torch listed the GPUs and every one failed: a verdict about them, saved so the next starts skip
+                        # this backend (check_hardware) and take Vulkan, or the CPU. Not when torch saw no GPU (the user
+                        # out of the render group, a runtime that does not start, a device count that crashed) nor gave
+                        # no answer: probed again
+                        if gpu_info.get('probed') and gpu_info.get('listed'):
+                            self.gpu_verdict_save(backend, device_info['tag'], gpu_info.get('error') or '')
+                            if self.vulkan_vendor_ok(backend):
+                                # only the engines listing Vulkan in their devices run on the GPU there, the list
+                                # follows default_engine_settings
+                                from lib.conf_models import default_engine_settings
+                                engines = sorted(engine for engine, settings in default_engine_settings.items() if devices['VULKAN']['proc'] in settings.get('devices', []))
+                                msg = legends['msg_gpu_next_vulkan'].format(vendor=vendor, runtime=runtime, engines=', '.join(engines), file=gpu_verdict_file)
+                            else:
+                                msg = legends['msg_gpu_next_cpu'].format(runtime=runtime, file=gpu_verdict_file)
+                            print(msg)
+                        elif gpu_info.get('probed'):
+                            msg = legends['msg_gpu_probed_again'].format(runtime=runtime)
+                            print(msg)
+                    elif backend in gpu_unusable_flags:
+                        # the backend runs here (DEVICE_TAG forcing it after a failure, a fixed driver): no verdict stands
+                        self.gpu_verdict_clear(backend)
                     if gpu_info['count'] > 0:
-                        idx = ','.join(str(i) for i in range(gpu_info['count']))
+                        # the GPUs torch runs on, in the probe's numbering, which counts within the user's own list
+                        usable = gpu_info.get('devices') or list(range(gpu_info['count']))
                         if gpu_info['backend'] == 'cuda':
-                            os.environ['CUDA_VISIBLE_DEVICES'] = idx
+                            os.environ['CUDA_VISIBLE_DEVICES'] = self.visible_subset(os.environ.get('CUDA_VISIBLE_DEVICES'), usable)
                         elif gpu_info['backend'] == 'rocm':
-                            os.environ['HIP_VISIBLE_DEVICES'] = idx
+                            # every GPU when lib/conf.py pinned GPU 0 itself (rocm_visible_pinned): e2a then runs on the
+                            # first working one alone, the pin moved there. Else the user's own list, kept to its working
+                            # entries (HIP reads CUDA_VISIBLE_DEVICES when HIP_VISIBLE_DEVICES is unset)
+                            if rocm_visible_pinned:
+                                os.environ.pop('ROCR_VISIBLE_DEVICES', None)
+                                os.environ['HIP_VISIBLE_DEVICES'] = str(usable[0])
+                            else:
+                                os.environ['HIP_VISIBLE_DEVICES'] = self.visible_subset(os.environ.get('HIP_VISIBLE_DEVICES') or os.environ.get('CUDA_VISIBLE_DEVICES'), usable)
                             # detect_gpu.py resolved it in its own child process against the installed torch's GPU
                             # targets, count > 0 means torch found the GPU under it. The only override this process gets
                             if gpu_info.get('hsa_override') and not os.environ.get('HSA_OVERRIDE_GFX_VERSION'):
                                 os.environ['HSA_OVERRIDE_GFX_VERSION'] = gpu_info['hsa_override']
                         elif gpu_info['backend'] == 'xpu':
-                            os.environ['ONEAPI_DEVICE_SELECTOR'] = f'level_zero:{idx}'
-                            os.environ['ZE_AFFINITY_MASK'] = idx
+                            self.xpu_visible(usable)
                     # read back with a native crash of this process (bug_reporter.note()): which way the probe went and
-                    # what torch runs under (XPU guard, HSA override), which the report of the next launch cannot tell
-                    if device_info['name'] in [devices['CUDA']['proc'], devices['ROCM']['proc'], devices['XPU']['proc']]:
+                    # what torch runs under (the guards, the visible GPUs, the HSA override), which the report of the
+                    # next launch cannot tell
+                    if backend in gpu_unusable_flags:
                         from lib.classes.bug_reporter import bug_reporter
                         answer = 'answered' if gpu_info.get('probed') else 'no answer'
-                        probe = f"{device_info['name']} count {gpu_info['count']} ({answer})"
-                        if device_info['name'] == devices['XPU']['proc']:
-                            probe += f", E2A_XPU_UNUSABLE={os.environ.get('E2A_XPU_UNUSABLE', '0')}"
-                        elif device_info['name'] == devices['ROCM']['proc']:
-                            probe += f", HSA_OVERRIDE_GFX_VERSION={os.environ.get('HSA_OVERRIDE_GFX_VERSION') or 'unset'}"
+                        probe = f"{backend} count {gpu_info['count']} ({answer}), devices {gpu_info.get('devices')}, {gpu_unusable_flags[backend]}={os.environ.get(gpu_unusable_flags[backend], '0')}"
+                        if backend == devices['CUDA']['proc']:
+                            probe += f", CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES') or 'unset'}"
+                        elif backend == devices['ROCM']['proc']:
+                            probe += f", HIP_VISIBLE_DEVICES={os.environ.get('HIP_VISIBLE_DEVICES') or 'unset'}, HSA_OVERRIDE_GFX_VERSION={os.environ.get('HSA_OVERRIDE_GFX_VERSION') or 'unset'}"
+                        else:
+                            probe += f", ZE_AFFINITY_MASK={os.environ.get('ZE_AFFINITY_MASK') or 'unset'}"
                         bug_reporter.fact('gpu_probe', probe)
                     return 0
                 else:
