@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'L\'utilità ebook-convert non è installata o non è stata trovata.',
     'error_input_file_empty': 'Il file di input è vuoto: {file}',
     'error_unsupported_file_format': 'Formato di file non supportato: {ext}',
+    'msg_txt_encoding_repaired': '{file} non è un UTF-8 pulito: {dropped} byte corrotti eliminati, {lines} righe in un\'altra codifica decodificate separatamente.',
     'msg_pdf_flatten': 'Il file di input è un PDF. Conversione in XHTML…',
     'msg_page_image_ocr': 'La pagina {page} sembra composta da immagini. Uso dell\'OCR…',
     'msg_presentation_extract': 'Il file di input è una presentazione ({ext}). Estrazione del contenuto…',

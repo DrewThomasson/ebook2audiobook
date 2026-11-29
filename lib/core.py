@@ -1099,30 +1099,113 @@ def normalize_epub_zip(session_id:str, file_input:str)->str|None:
         exception_alert(session_id, error)
     return None
 
-def read_text_file(path:str)->str:
-    # a .txt is not always UTF-8: Windows Notepad's "Unicode" writes UTF-16 with a BOM (FF FE), older files use a
-    # local code page. Decode by BOM (UTF-32 LE before UTF-16 LE, both start with FF FE), then UTF-8, then
-    # charset_normalizer's guess (a requests dependency), then cp1252 and latin-1, which never fails
-    with open(path, 'rb') as f:
-        raw = f.read()
-    for bom, codec in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'), (codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
-        if raw.startswith(bom):
-            return raw.decode(codec)
-    try:
-        return raw.decode('utf-8')
-    except UnicodeDecodeError:
-        pass
+def legacy_codepages(lang:str|None)->list[str]:
+    if not lang:
+        return []
+    if lang in language_legacy_codepages:
+        return language_legacy_codepages[lang]
+    return script_legacy_codepages.get(language_mapping.get(lang, {}).get('script'), [])
+
+def decode_noise(text:str)->float:
+    # share of the non-ASCII characters that are symbols or control characters: a wrong single byte code page turns
+    # letters into them (Polish ś ą of an iso8859_2 file read as cp1250's ¶ ±), the right one seldom shows many
+    sample = text[:1000000]
+    non_ascii = len(re.findall(r'[^\x00-\x7f]', sample))
+    return len(re.findall(r'(?=[^\x00-\x7f])[\p{S}\p{C}]', sample)) / non_ascii if non_ascii else 0.0
+
+def decode_guess(raw:bytes, lang:str|None=None)->str:
+    # charset_normalizer's guess (a requests dependency) among the legacy code pages of the book's language, then among
+    # all, then those code pages, cp1252 and latin-1 strictly, latin-1 never fails. Unhinted it ranks close single byte
+    # code pages badly: a cp1252 French .txt came out cp1257 (ç -> ē, à -> ą). A text written in another script than
+    # its language's finds no match among them and gets the unhinted guess
+    codepages = legacy_codepages(lang)
     try:
         from charset_normalizer import from_bytes
+        if codepages:
+            rank = {codecs.lookup(cp).name: i for i, cp in enumerate(codepages)}
+            matches = list(from_bytes(raw, cp_isolation=codepages))
+            if matches:
+                # ranked by noise, then charset_normalizer's own chaos and coherence: chaos alone preferred cp1250 for
+                # an iso8859_2 Polish .txt, and charset_normalizer 3.4 gives a koi8_r Russian .txt read as cp1251 no
+                # chaos either. Ties left (cp949 / euc_kr, big5hkscs / cp950 on common text) go to the first, the superset
+                ranked = [(round(decode_noise(text), 2), round(m.chaos, 2), -round(m.coherence, 2), rank.get(codecs.lookup(m.encoding).name, len(rank)), text) for m in matches for text in [str(m)]]
+                return min(ranked)[4]
         best = from_bytes(raw).best()
         if best is not None:
             return str(best)
     except Exception:
         pass
+    for codec in codepages + ['cp1252']:
+        try:
+            return raw.decode(codec)
+        except UnicodeDecodeError:
+            pass
+    return raw.decode('latin-1')
+
+def decode_utf8_lossy(raw:bytes)->tuple[str, int, bool]:
+    # UTF-8 with its bad bytes dropped, how many were dropped, and whether UTF-8 dominates: the bytes that formed
+    # multi-byte characters outnumber the dropped ones. A GBK or cp1252 text forms multi-byte UTF-8 only by chance,
+    # a UTF-8 text with a few corrupt bytes forms little else
+    text = raw.decode('utf-8', errors='ignore')
+    kept = len(text.encode('utf-8'))
+    dropped = len(raw) - kept
+    multibyte = kept - len(text.encode('ascii', errors='ignore'))
+    return text, dropped, multibyte > dropped
+
+def read_text_file(path:str, lang:str|None=None)->str:
+    # a .txt is not always UTF-8: Windows Notepad's "Unicode" writes UTF-16 with a BOM (FF FE), older files use a
+    # local code page. Decode by BOM (UTF-32 LE before UTF-16 LE, both start with FF FE), then UTF-8, then a guess
+    # hinted by lang, the book's ISO-639-3 language
+    with open(path, 'rb') as f:
+        raw = f.read()
+    for bom, codec in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'), (codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
+        if raw.startswith(bom):
+            try:
+                return raw.decode(codec)
+            except UnicodeDecodeError:
+                pass
+            if codec != 'utf-8-sig':
+                # a truncated last code unit or a lone surrogate: the BOM still names the codec
+                return raw.decode(codec, errors='ignore')
+            # a BOM vouches for the head of the file only: crash report 81e0f6a94f4f435c, a Chinese .txt whose
+            # 'utf-8-sig' decode raised on a stray 0xbc at byte 42280. The body goes the BOM-less way below
+            raw = raw[len(bom):]
+            break
     try:
-        return raw.decode('cp1252')
+        return raw.decode('utf-8')
     except UnicodeDecodeError:
-        return raw.decode('latin-1')
+        pass
+    if not decode_utf8_lossy(raw)[2]:
+        return decode_guess(raw, lang)
+    # UTF-8 with damage: a truncated multi-byte character, a stray byte from a bad copy or download, chapters pasted
+    # in from a GBK or cp1252 file. A guess over the whole file finds no codec for such a mix and ends on latin-1,
+    # which garbles every character. Repaired line by line instead (0x0A is never inside a UTF-8, GBK, Big5 or
+    # Shift_JIS character): a line still UTF-8 at heart drops its bad bytes, the others are decoded together by guess
+    lines = []
+    foreign = {}
+    dropped = 0
+    for i, line in enumerate(raw.split(b'\n')):
+        try:
+            lines.append(line.decode('utf-8'))
+            continue
+        except UnicodeDecodeError:
+            pass
+        line_text, line_dropped, line_utf8 = decode_utf8_lossy(line)
+        if line_utf8:
+            lines.append(line_text)
+            dropped += line_dropped
+        else:
+            lines.append('')
+            foreign[i] = line
+    if foreign:
+        decoded = decode_guess(b'\n'.join(foreign.values()), lang).split('\n')
+        if len(decoded) != len(foreign):
+            decoded = [decode_guess(line, lang) for line in foreign.values()]
+        for i, line_text in zip(foreign, decoded):
+            lines[i] = line_text
+    msg = legends['msg_txt_encoding_repaired'].format(file=Path(path).name, dropped=dropped, lines=len(foreign))
+    print(msg)
+    return '\n'.join(lines)
 
 def convert2epub(session_id:str)->bool:
     session = context.get_session(session_id)
@@ -1154,7 +1237,7 @@ def convert2epub(session_id:str)->bool:
                 file_ext = '.epub'
             if file_ext == '.txt':
                 # written back below as plain UTF-8 for ebook-convert, whatever the source encoding
-                text = read_text_file(file_input)
+                text = read_text_file(file_input, session['language'])
                 text = text.replace('\r\n', '\n')
                 text = re.sub(r'\n{2,}', f".{TTS_SML['pause']['static']}", text)
                 with open(file_input, 'w', encoding='utf-8') as f:

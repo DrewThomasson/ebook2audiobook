@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'ebook-convert aracı kurulu değil veya bulunamadı.',
     'error_input_file_empty': 'Girdi dosyası boş: {file}',
     'error_unsupported_file_format': 'Desteklenmeyen dosya biçimi: {ext}',
+    'msg_txt_encoding_repaired': '{file} temiz bir UTF-8 değildir: {dropped} bozuk bayt(lar) atıldı, {lines} satır(lar) başka bir kodlamada ayrı olarak çözüldü.',
     'msg_pdf_flatten': 'Girdi dosyası bir PDF. XHTML\'ye dönüştürülüyor…',
     'msg_page_image_ocr': '{page}. sayfa görüntü tabanlı görünüyor. OCR kullanılıyor…',
     'msg_presentation_extract': 'Girdi dosyası bir sunum ({ext}). İçerik çıkarılıyor…',

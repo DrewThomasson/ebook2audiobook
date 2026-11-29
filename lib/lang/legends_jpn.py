@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'ebook-convert ユーティリティがインストールされていないか、見つかりません。',
     'error_input_file_empty': '入力ファイルが空です: {file}',
     'error_unsupported_file_format': 'サポートされていないファイル形式です: {ext}',
+    'msg_txt_encoding_repaired': '{file}はクリーンなUTF-8ではありません：{dropped}個の破損したバイトが削除され、{lines}行が別のエンコーディングで個別にデコードされました。',
     'msg_pdf_flatten': '入力ファイルは PDF です。XHTML に変換中…',
     'msg_page_image_ocr': 'ページ {page} は画像ベースのようです。OCR を使用します…',
     'msg_presentation_extract': '入力ファイルはプレゼンテーション（{ext}）です。内容を抽出中…',

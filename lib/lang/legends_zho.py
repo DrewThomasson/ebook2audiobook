@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': '未安装或找不到 ebook-convert 工具。',
     'error_input_file_empty': '输入文件为空：{file}',
     'error_unsupported_file_format': '不支持的文件格式：{ext}',
+    'msg_txt_encoding_repaired': '{file} 不是纯 UTF-8：已丢弃 {dropped} 个损坏的字节，单独解码了 {lines} 行其他编码。',
     'msg_pdf_flatten': '输入文件为 PDF，正在转换为 XHTML…',
     'msg_page_image_ocr': '第 {page} 页似乎是图片，正在使用 OCR…',
     'msg_presentation_extract': '输入文件为演示文稿（{ext}），正在提取内容…',

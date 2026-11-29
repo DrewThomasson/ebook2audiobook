@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## Funktioner
-- 🔧 **TTS-motorer som stöds**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
+- 🔧 **TTS-motorer som stöds**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **Konvertera flera filformat**: `.epub`, `.mobi`, `.azw3`, `.fb2`, `.lrf`, `.rb`, `.snb`, `.tcr`, `.pdf`, `.txt`, `.rtf`, `.doc`, `.docx`, `.html`, `.odt`, `.azw`, `.tiff`, `.tif`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.zip`
 - 💻 **Textområde** för att direkt konvertera en kort text till ljud
 - 🔍 **OCR-skanning** för filer med textsidor som bilder
@@ -535,7 +535,7 @@ Fristående verktyg som körs med e2a:s egen Python (`python_env`, skapad vid f�
 <a id="preload-models"></a>
 ### Förladda modeller för offlineinstallationer: `tools/preload_models.py`
 Laddar ner alla modeller som e2a använder (TTS-motorer och deras finjusteringar, röstkonvertering, stanza, pyannote, demucs,
-musikaliska mellanspel, argos-translate-paket, tesseract-data, jieba och rösterna) till en enda mapp som är uppbyggd
+röstisolator, musikinterludier, argos-translate-paket, tesseract-data, jieba och rösterna) i en mapp som är upplagd
 exakt som `./models`, t.ex. ett USB-minne. På den frånkopplade datorn kopierar du mappen till e2a:s `./models`
 och mappen `voices` som skrivits bredvid den till e2a:s `./voices`.
 Varje avslutat jobb registreras i `<models_dir>/.e2a_downloads.json`: en ny körning hoppar över det som är klart och startar
@@ -566,7 +566,7 @@ options:
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
                         e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
-                        mucs,interlude,argos,tessdata,jieba,voices
+                        mucs,voice_isolator,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -748,6 +748,8 @@ examples:
 ## Klonade röster
 Du kan ladda upp valfritt röstljud i något av de ljudformat som stöds, den ideala varaktigheten är cirka 1 till 5 minuter.
 Det spelar ingen roll om inspelningen har en bullrig bakgrund eller musik som spelas över den — E2A kommer att städa upp rösten åt dig.
+Bakgrunden tas bort av demucs (htdemucs) som standard, eller av [Inworld Voice Isolator](https://huggingface.co/inworld/voice-isolator)
+på audio.cpp med `default_voice_separation_engine = 'voice_isolator'` i `lib/conf.py` (demucs tar över om den inte kan köras).
 
 Den inbyggda klonade röstlistan är huvudsakligen på engelska. Om du behöver röster på andra språk för att vara officiellt
 tillagd i listan, vänligen kontakta oss så lägger vi till dem efter granskning.
@@ -842,6 +844,9 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] Qwen3-TTS (https://huggingface.co/spaces/Qwen/Qwen3-TTS)[cite: 1]
 - [x] VibeVoice (https://github.com/vibevoice-community/VibeVoice)[cite: 1]
 - [x] VoxCPM2 (https://github.com/voxcpm/voxcpm)[cite: 1]
+- [x] VoxMel TTS (https://github.com/VoxDance-Lab/VoxMel)
+- [x] M5-TTS (https://github.com/ASLP-lab/M5-TTS)
+- [x] Tiny Voca (https://huggingface.co/n4ze3m/tiny-voca)
 - [x] Voxtral TTS (https://github.com/voxtral/voxtral-tts)[cite: 1)
 - [x] Chatterbox (https://github.com/resemble-ai/chatterbox)[cite: 1)
 - [x] CosyVoice / CosyVoice3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1)

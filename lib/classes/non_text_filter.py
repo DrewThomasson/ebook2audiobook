@@ -102,13 +102,16 @@ class NonTextFilter:
         r'\s*(?:->|→|⇌|↔)\s*'
         r'\d*[A-Z][a-z]?\d*(?:\s*[+\-]\s*\d*[A-Z][a-z]?\d*)*'
     )
+    # an SML placeholder is never an operand: 'SMLZZ0ZZSML > Marty' took the [break] and the word with it
     _BARE_EQUATION = re.compile(
-        r'(?:[A-Za-z]\w*|\d+(?:\.\d+)?)'
+        r'(?:\b(?!SMLZZ\d+ZZSML)[A-Za-z]\w*|\d+(?:\.\d+)?)'
         r'(?:\s*[\(\)])?'
         r'\s*[=≠≈≤≥<>]+\s*'
-        r'(?:[A-Za-z]\w*|\d+(?:\.\d+)?)'
-        r'(?:\s*[+\-*/^]\s*(?:[A-Za-z]\w*|\d+(?:\.\d+)?))*'
+        r'(?:\b(?!SMLZZ\d+ZZSML)[A-Za-z]\w*|\d+(?:\.\d+)?)'
+        r'(?:\s*[+\-*/^]\s*(?:\b(?!SMLZZ\d+ZZSML)[A-Za-z]\w*|\d+(?:\.\d+)?))*'
     )
+    # '>' opening a paragraph quotes a message or an email (> Marty, I have bad news.): drop it, never say "greater than"
+    _QUOTE_MARKER = re.compile(r'(?:^|(?<=\n)|(?<=SMLZZ\d+ZZSML))[ \t]*>+(?=\s)')
     _PLACEHOLDER_RE = re.compile(r'SMLZZ(\d+)ZZSML')
 
     def __init__(
@@ -143,6 +146,7 @@ class NonTextFilter:
         if self.sml_pattern is not None:
             text = self._protect_tags(text, tags)
 
+        text = self._QUOTE_MARKER.sub('', text)
         text = self._LATEX_BLOCK.sub(' ', text)
         text = self._CODE_FENCE.sub(' ', text)
         text = self._LATEX_INLINE.sub(self._strip_latex, text)

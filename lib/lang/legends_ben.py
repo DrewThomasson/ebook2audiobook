@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'ebook-convert ইউটিলিটি ইনস্টল নেই বা পাওয়া যায়নি।',
     'error_input_file_empty': 'ইনপুট ফাইল ফাঁকা: {file}',
     'error_unsupported_file_format': 'অসমর্থিত ফাইল ফরম্যাট: {ext}',
+    'msg_txt_encoding_repaired': '{file} পরিষ্কার UTF-8 নয়: {dropped} দুর্নীতিগ্রস্ত বাইট(গুলি) বাদ দেওয়া হয়েছে, {lines} লাইন(গুলি) অন্য এনকোডিংয়ে আলাদাভাবে ডিকোড করা হয়েছে।',
     'msg_pdf_flatten': 'ইনপুট ফাইলটি PDF। XHTML-এ রূপান্তর করা হচ্ছে…',
     'msg_page_image_ocr': 'পৃষ্ঠা {page} ছবিভিত্তিক বলে মনে হচ্ছে। OCR ব্যবহার করা হচ্ছে…',
     'msg_presentation_extract': 'ইনপুট ফাইলটি একটি প্রেজেন্টেশন ({ext})। বিষয়বস্তু বের করা হচ্ছে…',

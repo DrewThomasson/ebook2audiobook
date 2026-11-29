@@ -245,6 +245,7 @@ legends = {
     'error_ebook_convert_missing': 'ebook-convert సాధనం ఇన్‌స్టాల్ చేయబడలేదు లేదా కనుగొనబడలేదు.',
     'error_input_file_empty': 'ఇన్‌పుట్ ఫైల్ ఖాళీగా ఉంది: {file}',
     'error_unsupported_file_format': 'మద్దతు లేని ఫైల్ ఫార్మాట్: {ext}',
+    'msg_txt_encoding_repaired': '{file} క్లీన్ UTF-8 కాదు: {dropped} పాడైన బైట్(లు) తొలగించబడ్డాయి, {lines} లైన్(లు) వేరే ఎన్‌కోడింగ్‌లో విడివిడిగా డీకోడ్ చేయబడ్డాయి.',
     'msg_pdf_flatten': 'ఇన్‌పుట్ ఫైల్ PDF. XHTMLకి మార్చబడుతోంది…',
     'msg_page_image_ocr': 'పేజీ {page} చిత్ర ఆధారితంగా కనిపిస్తోంది. OCR ఉపయోగించబడుతోంది…',
     'msg_presentation_extract': 'ఇన్‌పుట్ ఫైల్ ఒక ప్రెజెంటేషన్ ({ext}). విషయం సంగ్రహించబడుతోంది…',
