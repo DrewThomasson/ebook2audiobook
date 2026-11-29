@@ -2826,28 +2826,24 @@ def clock2words(text:str, lang:str, lang_iso1:str, tts_engine:str, is_num2words_
             if sec is not None and sec > 0:
                 parts.append(_n2w(sec))
             return ' '.join(parts)
-        next_hour = (h + 1) % 24
         special_hours = lc.get('special_hours', {})
+        # every template gets every field: its grammar picks the hour it names (Hungarian 2:15 = "negyed {next_hour}")
+        fields = dict(hour=_n2w(h), next_hour=_n2w((h + 1) % 24), minute=_n2w(mnt), minute_to_hour=_n2w(60 - mnt))
         if mnt == 0 and (sec is None or sec == 0):
             if h in special_hours:
                 phrase = special_hours[h]
             else:
-                phrase = lc['oclock'].format(hour=_n2w(h))
+                phrase = lc['oclock'].format(**fields)
         elif mnt == 15:
-            phrase = lc['quarter_past'].format(hour=_n2w(h))
+            phrase = lc['quarter_past'].format(**fields)
         elif mnt == 30:
-            phrase = lc['half_past'].format(hour=_n2w(h), next_hour=_n2w(next_hour))
+            phrase = lc['half_past'].format(**fields)
         elif mnt == 45:
-            phrase = lc['quarter_to'].format(next_hour=_n2w(next_hour))
+            phrase = lc['quarter_to'].format(**fields)
         elif mnt < 30:
-            phrase = lc['past'].format(hour=_n2w(h), minute=_n2w(mnt)) if mnt != 0 else lc['oclock'].format(hour=_n2w(h))
+            phrase = lc['past'].format(**fields) if mnt != 0 else lc['oclock'].format(**fields)
         else:
-            minute_to_hour = 60 - mnt
-            phrase = lc['to'].format(
-                next_hour=_n2w(next_hour),
-                minute=_n2w(minute_to_hour),
-                minute_to_hour=_n2w(minute_to_hour)
-            )
+            phrase = lc['to'].format(**{**fields, 'minute': fields['minute_to_hour']})
         if sec is not None and sec > 0:
             second_phrase = lc['second'].format(second=_n2w(sec))
             phrase = lc['full'].format(phrase=phrase, second_phrase=second_phrase)
