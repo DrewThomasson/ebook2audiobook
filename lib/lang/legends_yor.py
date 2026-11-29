@@ -644,6 +644,7 @@ legends = {
     'msg_vulkan_docker_image': 'Àwòrán Vulkan Torch: ń ṣiṣẹ́ lórí CPU, àti lórí GPU tí a fi ránṣẹ́ sí àpótí náà ní kété tí a bá ti ṣètò ẹ̀rọ náà sí vulkan',
     'msg_cuda_image_no_gpu': 'Àwòrán CUDA ({tag}) ṣùgbọ́n kò sí NVIDIA GPU tí ó hàn nínú apoti náà: ó ń ṣiṣẹ́ lórí CPU. Fi GPU lọ sí kọǹténà náà (docker run --gpus gbogbo) tàbí, lórí Hugging Face, yan ohun èlò GPU fún Space náà.',
     'msg_cuda_image_driver_old': 'Àwòrán CUDA ({tag}) nílò awakọ NVIDIA fún CUDA {major}.x, èyí jẹ́ fún CUDA {version}: ṣiṣẹ́ lórí CPU. Ṣe ìgbéléwọ̀n awakọ̀ náà tàbí lo àwòrán tí ó ní àmì CUDA àtijọ́.',
+    'msg_cuda_image_gpu_old': 'Àwòrán CUDA ({tag}) kò ní àwọn kẹ́rìnẹ́lì torch fún {gpu} (agbára ìṣirò {cap}, tí ó ti pẹ́ ju 7.5 lọ): ó ń ṣiṣẹ́ lórí CPU. Láti ṣiṣẹ́ lórí GPU yìí, kọ àwòrán náà lórí ẹ̀rọ àgbà pẹ̀lú ./ebook2audiobook.command --script_mode build_docker, èyí tí ó ń lò cu126 fún un.',
     'msg_gpu_choice_header': 'Ọ̀pọ̀lọpọ̀ GPU lè ṣiṣẹ́ e2a níbí, ṣùgbọ́n torch kan ṣiṣẹ́ fún ọ̀kan nínú wọn nìkan:',
     'msg_gpu_choice_prompt': 'Èwo nínú wọn? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Tẹ nọ́ḿbà kan láti 0 sí {last}: ',

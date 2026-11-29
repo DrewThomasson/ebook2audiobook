@@ -644,6 +644,7 @@ legends = {
     'msg_vulkan_docker_image': 'Vulkan Torch படம்: சாதனம் vulkan க்கு அமைக்கப்படும்போது கொள்கலனுக்கு அனுப்பப்படும் CPU மற்றும் GPU இல் இயங்குகிறது',
     'msg_cuda_image_no_gpu': 'CUDA படம் ({tag}) ஆனால் கொள்கலனில் NVIDIA GPU எதுவும் தெரியவில்லை: CPU இல் இயங்குகிறது. GPU-வை கொள்கலனுக்கு அனுப்புங்கள் (docker run --gpus all) அல்லது, Hugging Face-இல், Space-க்கு ஒரு GPU வன்பொருளைத் தேர்ந்தெடுக்கவும்.',
     'msg_cuda_image_driver_old': 'CUDA படம் ({tag}) க்கு CUDA {major}.x க்கான NVIDIA இயக்கி தேவை, இது CUDA {version} க்கானது: CPU இல் இயங்குகிறது. ஓட்டுநரை மேம்படுத்தவும் அல்லது பழைய CUDA குறிச்சொல்லைக் கொண்ட படத்தை பயன்படுத்தவும்.',
+    'msg_cuda_image_gpu_old': 'CUDA படம் ({tag}) இல் {gpu} க்கான torch கர்னல்கள் இல்லை (கணக்கீட்டுத் திறன் {cap}, 7.5 ஐ விடப் பழமையானது): CPU இல் இயங்குகிறது. இந்த GPU இல் இயக்க, ஹோஸ்டில் ./ebook2audiobook.command --script_mode build_docker உடன் படத்தை உருவாக்கவும், இதற்கு cu126 தேவைப்படும்.',
     'msg_gpu_choice_header': 'பல GPU-க்கள் இங்கே e2a-வை இயக்கலாம், ஆனால் ஒரு torch அவற்றில் ஒன்றிற்கு மட்டுமே சேவை செய்கிறது:',
     'msg_gpu_choice_prompt': 'எது? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': '0 முதல் {last} வரையிலான எண்ணை உள்ளிடவும்: ',
