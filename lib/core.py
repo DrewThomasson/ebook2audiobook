@@ -50,7 +50,7 @@ from lib.classes.non_text_filter import NonTextFilter
 from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
-from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, XttsVoiceConverter
+from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, get_toc_titles_by_id, get_chapter_title, gpu_fault, gpu_fault_alert, XttsVoiceConverter
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
@@ -1722,6 +1722,57 @@ def remove_footnotes(soup:BeautifulSoup, note_targets:dict|None=None)->int:
             ref.decompose()
     return removed
 
+def get_spine_docs(epubBook:EpubBook)->list:
+    # the documents of the reading order, the ones get_blocks() turns into blocks, in that order
+    spine_ids = [item[0] for item in epubBook.spine]
+    return [item for item in epubBook.get_items_of_type(ebooklib.ITEM_DOCUMENT) if item.id in spine_ids]
+
+def get_toc_titles(epubBook:EpubBook, all_docs:list, book_title:str|None=None, file_stem:str|None=None)->list[str|None]:
+    # chapter title of each spine document from the table of contents (EPUB 3 nav or EPUB 2 NCX, as ebooklib parsed
+    # it), None where no entry matches with confidence: the chapter then keeps its first sentence as title
+    titles:list = [None] * len(all_docs)
+    try:
+        entries = []
+        def _walk(items:Any, depth:int)->None:
+            for item in items or []:
+                if isinstance(item, (tuple, list)) and len(item) == 2:
+                    _walk([item[0]], depth)
+                    _walk(item[1], depth + 1)
+                elif getattr(item, 'href', None) and getattr(item, 'title', None):
+                    path, _, frag = str(item.href).partition('#')
+                    entries.append((depth, ' '.join(str(item.title).split()), posixpath.normpath(unquote(path)), unquote(frag)))
+        _walk(epubBook.toc, 0)
+        if not entries:
+            return titles
+        # Calibre's own entries for an input without a table of contents (TXT, PDF...): the book or file name
+        placeholders = {' '.join(str(t).split()).casefold() for t in (book_title, file_stem) if t}
+        for i, doc in enumerate(all_docs):
+            name = posixpath.normpath(doc.get_name())
+            mine = [e for e in entries if e[2] == name or (e[2] and name.endswith('/' + e[2]))]
+            if not mine:
+                continue
+            top = min(e[0] for e in mine)
+            mine = [e for e in mine if e[0] == top]
+            whole = [e for e in mine if not e[3]]
+            _, label, _, frag = (whole or mine)[0]
+            if frag:
+                # an anchor deep inside the document: it holds more than this chapter
+                body = doc.get_body_content()
+                body = body.decode('utf-8', errors='replace') if isinstance(body, bytes) else (body or '')
+                m = re.search(r'\bid\s*=\s*["\']' + re.escape(frag) + r'["\']', body)
+                if m is None or len(re.sub(r'<[^>]+>|\s+', '', body[:m.start()])) > 300:
+                    continue
+            # Calibre names a generated entry without a heading "(unlabeled)"
+            if (not label or len(label) > 120 or not any(c.isalnum() for c in label) or label.casefold() in placeholders or label == '(unlabeled)'
+                    or re.fullmatch(r'(?i)(?:index_split_\d+|part\d+|.*\.x?html?)', label)):
+                continue
+            titles[i] = label
+    except Exception as e:
+        error = legends['error_toc_extract'].format(e=e)
+        print(error)
+        return [None] * len(all_docs)
+    return titles
+
 def get_blocks(session_id:str, epubBook:EpubBook)->list:
     try:
         msg = legends['msg_vocab_warning']
@@ -1730,23 +1781,7 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
         if session and session.get('id', False):
             if session['cancellation_requested']:
                 return []
-            # Step 1: Extract TOC (Table of Contents)
-            try:
-                toc = epubBook.toc
-                toc_list = [
-                        nt for item in toc if hasattr(item, 'title')
-                        if (nt := normalize_text(str(item.title), session['language'], session['language_iso1'], session['tts_engine'])) is not None
-                ]
-            except Exception as toc_error:
-                error = legends['error_toc_extract'].format(e=toc_error)
-                show_alert(session_id, {"type": "warning", "msg": error})
-            # Get spine item IDs
-            spine_ids = [item[0] for item in epubBook.spine]
-            # Filter only spine documents (i.e., reading order)
-            all_docs = [
-                item for item in epubBook.get_items_of_type(ebooklib.ITEM_DOCUMENT)
-                if item.id in spine_ids
-            ]
+            all_docs = get_spine_docs(epubBook)
             if not all_docs:
                 error = legends['error_no_document_body']
                 print(error)
@@ -4323,6 +4358,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
         chapter_files = []
         chapter_titles = []
         chapter_positions = []
+        toc_titles = get_toc_titles_by_id(session)
         for x, block in enumerate(session['blocks_current']['blocks']):
             if not (block['keep'] and block['text'].strip()):
                 continue
@@ -4338,7 +4374,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 print(error)
                 return None
             chapter_files.append(fname)
-            chapter_titles.append(block['sentences'][0])
+            chapter_titles.append(get_chapter_title(block, toc_titles))
             chapter_positions.append(x)
         if len(chapter_files) == 0:
             print('No block files exist!')
@@ -5454,10 +5490,18 @@ def convert_ebook(args:dict)->tuple:
                                     if session.get('cover', False):
                                         if missing_orig_json:
                                             raw_blocks = get_blocks(session_id, epubBook)
+                                            # aligned with raw_blocks: both follow the spine documents
+                                            raw_titles = get_toc_titles(epubBook, get_spine_docs(epubBook), session['metadata'].get('title'), session.get('filename_noext'))
+                                            if len(raw_titles) != len(raw_blocks):
+                                                raw_titles = [None] * len(raw_blocks)
                                             if raw_blocks and session.get('translate_enabled'):
                                                 raw_blocks, error = translate_blocks(session_id, list(raw_blocks))
                                                 if error is not None:
                                                     return error, False
+                                                if any(raw_titles):
+                                                    # a title that cannot be translated falls back to the first (translated) sentence
+                                                    translated, title_error = translate_blocks(session_id, list(raw_titles))
+                                                    raw_titles = [None] * len(raw_blocks) if title_error is not None else [t or None for t in translated]
                                             if raw_blocks:
                                                 session['blocks_orig'] = {
                                                     "page": 0,
@@ -5476,8 +5520,9 @@ def convert_ebook(args:dict)->tuple:
                                                             "tts_engine": session['tts_engine'],
                                                             "fine_tuned": session['fine_tuned'],
                                                             "sentences": [],
+                                                            "title": title,
                                                         }
-                                                        for t in raw_blocks if t
+                                                        for t, title in zip(raw_blocks, raw_titles) if t
                                                     ],
                                                 }
                                             if session.get('blocks_orig', {}):
