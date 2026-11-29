@@ -133,9 +133,12 @@ def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offs
                 if block_idx not in chapter_cues:
                     # one marker cue per block/chapter: the player draws clickable ticks from these (see render_chapter_marks()
                     # in lib/header.js); they match the embedded chapter tags of the m4b/mp3 exports. The 0.5s span keeps
-                    # findCue()'s binary search able to catch them right after a seek; the title is the block's first sentence
+                    # findCue()'s binary search able to catch them right after a seek. The title is the block's TOC title
+                    # when the ebook has one (same as the embedded tags), else its first sentence; kept on one line so a
+                    # blank line in an edited title can't end the cue early
                     chapter_cues.add(block_idx)
-                    vtt_blocks.append(f'chapter {block_idx}\n{start} --> {format_timestamp(min(start_time + block_offset + 0.5, sentences_total_time + block_offset))}\n{text[:80]}\n')
+                    chapter_title = ' '.join(str(blocks[block_idx].get('title') or '').split()) or text
+                    vtt_blocks.append(f'chapter {block_idx}\n{start} --> {format_timestamp(min(start_time + block_offset + 0.5, sentences_total_time + block_offset))}\n{chapter_title[:80]}\n')
                 vtt_blocks.append(f'block {block_idx} sentence {sentence_indices[idx]}\n{start} --> {end}\n{text}\n')
                 if session['is_gui_process']:
                     total_progress = (t.n + 1) / audio_files_length
