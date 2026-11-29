@@ -607,7 +607,19 @@ print(json.dumps(out))
                     missing.append(f'{dep} (needed by {os.path.basename(path)})')
                 elif found is not None and os.path.normcase(os.path.dirname(found)) in own:
                     queue.append(found)
-        return dict(dll=name, package_dlls=sum(len(glob.glob(os.path.join(d, '*.dll'))) for d in own), missing=missing or None, unreadable=unreadable or None)
+        return dict(dll=name, package_dlls=sum(len(glob.glob(os.path.join(d, '*.dll'))) for d in own), missing=missing or None, unreadable=unreadable or None, cpu=self.cpu_features())
+
+    def cpu_features(self)->str:
+        # a DLL whose initialization fails with nothing missing is often code built for a newer CPU (numpy >= 2.4 needs
+        # x86-64-v2: SSE4.2, POPCNT; crash report 2d0ce596e20805a1): the CPU and what Windows says it runs
+        try:
+            import ctypes
+            present = ctypes.windll.kernel32.IsProcessorFeaturePresent
+            # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX_INSTRUCTIONS_AVAILABLE 39, PF_AVX2_INSTRUCTIONS_AVAILABLE 40
+            features = ', '.join(f"{name} {'yes' if present(pf) else 'no'}" for name, pf in (('sse4.2', 38), ('avx', 39), ('avx2', 40)))
+            return f'{platform.processor() or platform.machine()} | {features}'
+        except Exception as e:
+            return f'{type(e).__name__}: {str(e)[:120]}'
 
     def dll_loadable(self, dep:str)->bool:
         # LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: the process' DLL search (os.add_dll_directory

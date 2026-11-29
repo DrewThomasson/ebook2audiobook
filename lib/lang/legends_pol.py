@@ -644,6 +644,7 @@ legends = {
     'msg_vulkan_docker_image': 'Obraz Vulkan Torch: działa na procesorze i na procesorze graficznym przekazanym do kontenera po ustawieniu urządzenia na Vulkan.',
     'msg_cuda_image_no_gpu': 'Obraz CUDA ({tag}), ale w kontenerze nie widać karty graficznej NVIDIA: uruchomienie na procesorze. Przekaż procesor graficzny do kontenera (docker run --gpus all) lub, w Hugging Face, wybierz sprzęt z procesorem graficznym dla Space’a.',
     'msg_cuda_image_driver_old': 'Obraz CUDA ({tag}) wymaga sterownika NVIDIA dla CUDA {major}.x, ten jest dla CUDA {version}: działa na procesorze. Zaktualizuj sterownik lub użyj obrazu ze starszym tagiem CUDA.',
+    'msg_cuda_image_gpu_old': 'Obraz CUDA ({tag}) nie ma jądra Torch dla {gpu} (zdolność obliczeniowa {cap}, starsza niż 7.5): działa na procesorze. Aby uruchomić na tym procesorze graficznym, zbuduj obraz na hoście za pomocą ./ebook2audiobook.command --script_mode build_docker, który wymaga do tego cu126.',
     'msg_gpu_choice_header': 'Na tym etapie kilka procesorów graficznych może uruchamiać e2a, ale jedna biblioteka Torch obsługuje tylko jeden z nich:',
     'msg_gpu_choice_prompt': 'Który? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Wpisz liczbę od 0 do {last}: ',

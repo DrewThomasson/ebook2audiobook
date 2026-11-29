@@ -644,6 +644,7 @@ legends = {
     'msg_vulkan_docker_image': 'Vulkan-Torch-Bild: Läuft auf der CPU und auf einer GPU, die an den Container übergeben wird, sobald das Gerät auf Vulkan eingestellt ist',
     'msg_cuda_image_no_gpu': 'CUDA-Image ({tag}), aber keine NVIDIA-GPU im Container sichtbar: Ausführung auf der CPU. Übergeben Sie die GPU an den Container (docker run --gpus all) oder wählen Sie auf Hugging Face eine GPU-Hardware für den Space aus.',
     'msg_cuda_image_driver_old': 'Das CUDA-Image ({tag}) benötigt einen NVIDIA-Treiber für CUDA {major}.x. Dieser ist für CUDA {version}: Ausführung auf der CPU. Aktualisieren Sie den Treiber oder verwenden Sie ein Image mit einem älteren CUDA-Tag.',
+    'msg_cuda_image_gpu_old': 'Das CUDA-Image ({tag}) hat keine Torch-Kernel für {gpu} (Compute Capability {cap}, älter als 7.5): Ausführung auf der CPU. Um auf dieser GPU auszuführen, erstellen Sie das Image auf dem Host mit ./ebook2audiobook.command --script_mode build_docker, das dafür cu126 verwendet.',
     'msg_gpu_choice_header': 'Hier können mehrere GPUs e2a ausführen, aber eine Torch-Instanz bedient nur eine von ihnen:',
     'msg_gpu_choice_prompt': 'Welches? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Geben Sie eine Zahl von 0 bis {last} ein: ',
