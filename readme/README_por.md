@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## Recursos
-- 🔧 **Mecanismos de TTS compatíveis**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
+- 🔧 **Mecanismos de TTS compatíveis**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **Converter múltiplos formatos de ficheiro**: `.epub`, `.mobi`, `.azw3`, `.fb2`, `.lrf`, `.rb`, `.snb`, `.tcr`, `.pdf`, `.txt`, `.rtf`, `.doc`, `.docx`, `.html`, `.odt`, `.azw`, `.tiff`, `.tif`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.zip`
 - 💻 **Área de texto** para converter diretamente um texto curto em áudio
 - 🔍 **Digitalização OCR** para ficheiros com páginas de texto em forma de imagens
@@ -535,7 +535,7 @@ Ferramentas autônomas, executadas com o próprio Python da e2a (`python_env`, c
 <a id="preload-models"></a>
 ### Modelos de pré-carregamento para instalações offline: `tools/preload_models.py`
 Faz o download de todos os modelos que o e2a usa (motores TTS e seus ajustes finos, conversão de voz, stanza, pyannote, demucs,
-interlúdios de música, pacotes argos-translate, dados tesseract, jieba e as vozes) em uma pasta disposta
+isolador de voz, interlúdios musicais, pacotes do Argos Translate, dados do Tesseract, Jieba e as vozes) em uma única pasta organizada
 exatamente como `./models`, ou seja, uma chave USB. Na máquina offline, copie essa pasta para `./models` do e2a
 e a pasta `voices` gravada ao lado dela para `./voices` do e2a.
 Cada trabalho terminado é gravado em `<models_dir>/.e2a_downloads.json`: uma nova execução ignora o que está feito e começa
@@ -566,7 +566,7 @@ options:
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
                         e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
-                        mucs,interlude,argos,tessdata,jieba,voices
+                        mucs,voice_isolator,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -748,6 +748,8 @@ examples:
 ## Vozes Clonadas
 Você pode carregar qualquer áudio de voz em qualquer um dos formatos de áudio suportados, a duração ideal é de cerca de 1 a 5 minutos.
 Não importa se a gravação tem um fundo barulhento ou música tocando sobre ela — a E2A limpará a voz para você.
+O fundo é removido pelo demucs (htdemucs) por padrão, ou pelo [Inworld Voice Isolator](https://huggingface.co/inworld/voice-isolator)
+em audio.cpp com `default_voice_separation_engine = 'voice_isolator'` em `lib/conf.py` (o Demucs assume se não puder ser executado).
 
 A lista de vozes clonadas incorporada é principalmente em inglês. Se precisar que vozes em outros idiomas sejam oficialmente
 adicionado à lista, entre em contacto connosco e iremos adicioná-los após análise.
@@ -842,6 +844,9 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] Qwen3-TTS (https://huggingface.co/spaces/Qwen/Qwen3-TTS)[cite: 1]
 - [x] VibeVoice (https://github.com/vibevoice-community/VibeVoice)[cite: 1]
 - [x] VoxCPM2 (https://github.com/voxcpm/voxcpm)[cite: 1]
+- [x] VoxMel TTS (https://github.com/VoxDance-Lab/VoxMel)
+- [x] M5-TTS (https://github.com/ASLP-lab/M5-TTS)
+- [x] Tiny Voca (https://huggingface.co/n4ze3m/tiny-voca)
 - [x] TTS da Voxtral (https://github.com/voxtral/voxtral-tts)[cite: 1]
 - [x] Tagarela (https://github.com/resemble-ai/chatterbox)[cite: 1]
 - [x] CosyVoice / CosyVoice3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1]
