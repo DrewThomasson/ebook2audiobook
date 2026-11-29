@@ -61,9 +61,11 @@ def format_timestamp(seconds:float)->str:
 
 def clean_fallback_title(sentence:str)->str:
     # chapter title from the first spoken sentence when the table of contents has none, without SML tags ([break],
-    # [pause]...). A chapter opening with a heading starts "heading; [pause][break] text": the heading alone is the title
+    # [pause]...). filter_blocks() in core.py ends the text of an <h1>-<h4> heading with "; [pause]" (translation
+    # keeps it as ";[pause]"): a block opening with that marker opens with a heading, and the heading alone is the
+    # title. The rule does not depend on the language; a <p> paragraph ending in ";" is followed by [break] instead
     sentence = sentence or ''
-    heading = re.match(r'(.+?);\s*' + SML_TAG_PATTERN.pattern, sentence, flags=SML_TAG_PATTERN.flags)
+    heading = re.match(r'(.+?);\s*' + re.escape(TTS_SML['pause']['static']), sentence)
     if heading:
         sentence = heading.group(1)
     title = ' '.join(SML_TAG_PATTERN.sub(' ', sentence).split()).strip(' ;:,')
