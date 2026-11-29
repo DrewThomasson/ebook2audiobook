@@ -8,6 +8,7 @@ from lib.classes.bug_reporter import bug_reporter
 from lib.classes.tts_engines.common.audio import normalize_audio, get_audiolist_duration, is_audio_data_valid
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.tts_engines.common.voice_conversion import VoiceConversion
+from lib.classes.tts_engines.common.knnvc import KnnVC
 from lib.classes.tts_engines.common.hf_download import hf_download
 from lib import *
 from lib.lang import legends
@@ -58,7 +59,8 @@ def format_timestamp(seconds:float)->str:
     h, m = divmod(m, 60)
     return f'{int(h):02}:{int(m):02}:{s:06.3f}'
 
-def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offsets:dict=None)->tuple:
+def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offsets:dict=None, durations:dict=None)->tuple:
+    # durations: pre-measured {realpath: seconds} from get_audiolist_duration(), to skip re-probing the files
     try:
         from tqdm import tqdm
         if offsets is None:
@@ -81,7 +83,7 @@ def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offs
                 continue
             if block_indices is not None and i not in block_indices:
                 continue
-            block_dir = audio_sentences_dir / str(block['id'])
+            block_dir = audio_sentences_dir / getattr(sys.modules.get('lib.core'), 'get_sanitized', str)(str(block['id']))
             if not block_dir.is_dir():
                 error = legends['error_missing_audio_dir'].format(block=i, id=block['id'], dir=block_dir)
                 return False, error
@@ -100,11 +102,13 @@ def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offs
         audio_files_length = len(audio_files)
         sentences_total_time = 0.0
         vtt_blocks = []
+        chapter_cues = set()
         msg = legends['msg_get_durations']
         print(msg)
         if progress_bar is not None:
             progress_bar(0.0, desc=msg)
-        durations = get_audiolist_duration([str(p) for p in audio_files])
+        if durations is None:
+            durations = get_audiolist_duration([str(p) for p in audio_files])
         msg = legends['msg_create_vtt_blocks']
         print(msg)
         if progress_bar is not None:
@@ -126,6 +130,12 @@ def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offs
                 ).strip()
                 # WebVTT cue id "block <block index> sentence <sentence index>": where the sentence is in e2a, for
                 # tools/check_audiobook_hallucinations.py. Players and the audiobook editor read it as a plain cue id
+                if block_idx not in chapter_cues:
+                    # one marker cue per block/chapter: the player draws clickable ticks from these (see render_chapter_marks()
+                    # in lib/header.js); they match the embedded chapter tags of the m4b/mp3 exports. The 0.5s span keeps
+                    # findCue()'s binary search able to catch them right after a seek; the title is the block's first sentence
+                    chapter_cues.add(block_idx)
+                    vtt_blocks.append(f'chapter {block_idx}\n{start} --> {format_timestamp(min(start_time + block_offset + 0.5, sentences_total_time + block_offset))}\n{text[:80]}\n')
                 vtt_blocks.append(f'block {block_idx} sentence {sentence_indices[idx]}\n{start} --> {end}\n{text}\n')
                 if session['is_gui_process']:
                     total_progress = (t.n + 1) / audio_files_length
@@ -178,6 +188,66 @@ class TTSUtils:
     # never assign these; shared helpers may still read them.
     engine_zs = None
     tts_zs_key = None
+    vc_alerted = False
+    # voice file -> the one _check_xtts_builtin_speakers() gave for it, per engine instance (set by _set_voice())
+    converted_voices = None
+    # _cudnn_usable()'s verdict, once per process: None until probed
+    cudnn_usable = None
+
+    def _cudnn_usable(self, torch:Any)->bool:
+        # cuDNN loads lazily: a libcudnn the driver or the GPU cannot run (a CUDA 13 build on a 535 driver, an arch a
+        # newer cuDNN dropped) imports fine and fails at the first convolution with CUDNN_STATUS_NOT_INITIALIZED (bug
+        # report a0b81438513a4c90: XTTS get_conditioning_latents -> torchaudio resample -> conv1d). torch's own CUDA
+        # kernels still run them, slower, on the GPU. Probed on a tiny conv1d; another failure (out of memory, a sticky
+        # CUDA error) is not cuDNN's and leaves it on, probed again at the next load
+        if TTSUtils.cudnn_usable is None:
+            try:
+                torch.backends.cudnn.enabled = True
+                torch.nn.functional.conv1d(torch.randn(1, 1, 256, device='cuda'), torch.randn(1, 1, 16, device='cuda')).sum().item()
+                TTSUtils.cudnn_usable = True
+            except RuntimeError as e:
+                if not re.search(r'cudnn', str(e), re.IGNORECASE):
+                    return True
+                TTSUtils.cudnn_usable = False
+                try:
+                    cudnn_version = torch.backends.cudnn.version()
+                except Exception:
+                    cudnn_version = '?'
+                msg = legends['msg_cudnn_unusable'].format(version=cudnn_version, e=str(e).strip().splitlines()[0])
+                print(msg)
+        return TTSUtils.cudnn_usable
+
+    def _alert_vc(self, vc_model:str)->None:
+        # a voice file on an engine without built-in voice cloning: a TTS_VOICE_CONVERSION model clones it on every sentence
+        # (task "vc" converts the engine's output, task "tts" speaks the sentence again). Told once per conversion
+        # (core.py convert_chapters2audio() resets session['vc_alert']), once per session for the sentence previews, each
+        # of which loads a new engine. The engine's own flag spares the session proxy on later sentences.
+        # kNN-VC (a CPU device, or a GPU one no audio.cpp package runs on): the cloned voice loses quality, the user is
+        # advised to keep the engine's own voice (the voice list's Internal entry) as much as possible
+        if self.vc_alerted:
+            return
+        self.vc_alerted = True
+        if self.session.get('vc_alert'):
+            return
+        self.session['vc_alert'] = True
+        if vc_model == default_vc_model_cpu.rsplit('/', 1)[-1]:
+            msg = legends['msg_vc_knnvc_degraded'].format(engine=self.session['tts_engine'], vc_model=vc_model, internal=legends['gr_voice_list_default'])
+        else:
+            msg = legends['msg_vc_slower'].format(engine=self.session['tts_engine'], vc_model=vc_model, internal=legends['gr_voice_list_default'])
+        show_alert = getattr(sys.modules.get('lib.core'), 'show_alert', None)
+        if show_alert is not None:
+            show_alert(self.session['id'], {'type': 'warning', 'msg': msg})
+        else:
+            print(msg)
+
+    def _build_vtt_file(self, all_sentences:list)->bool:
+        # create_vtt() in the engine classes builds the per-preview vtt from the sentences just
+        # synthesized into session['sentences_dir'] (the audiobook-wide vtt with chapter markers
+        # is written by core.py calling build_vtt_file() directly)
+        built, error = build_vtt_file(self.session)
+        if not built:
+            print(error)
+        return bool(built)
 
     def cleanup_memory(self)->None:
         import torch
@@ -359,10 +429,11 @@ class TTSUtils:
             # Pascal have no safe reduced-precision path for that loop, so the CUDA
             # branch stays fp32 unless a caller opts in per-engine.
             amp_dtype = torch.float32
-            # cuDNN base config — benchmark=True is bad for TTS (variable-length inputs)
+            # cuDNN base config — benchmark=True is bad for TTS (variable-length inputs).
+            # NVIDIA only: on ROCm torch.backends.cudnn is MIOpen, its JIT failures are another matter
             if hasattr(torch.backends, 'cudnn'):
                 try:
-                    torch.backends.cudnn.enabled = True
+                    torch.backends.cudnn.enabled = self._cudnn_usable(torch) if is_cuda else True
                     torch.backends.cudnn.benchmark = False
                     torch.backends.cudnn.deterministic = False
                 except Exception:
@@ -709,7 +780,18 @@ class TTSUtils:
 
     def _load_engine_zs(self, device:str)->Any:
         try:
-            msg = legends['msg_loading_zeroshot'].format(model=self.tts_zs_key)
+            # a CPU device: kNN-VC (default_vc_model_cpu, common/knnvc.py), the audio.cpp models take seconds per second of
+            # speech there. Else the model this language gets: one that speaks the text (task "tts") only in its engine's
+            # languages, its fallback for the others (VoiceConversion falls back the same way)
+            on_cpu = device == devices['CPU']['proc']
+            if on_cpu:
+                vc_model = default_vc_model_cpu.rsplit('/', 1)[-1]
+                # told before the load: kNN-VC's first start downloads WavLM-Large (1.2 GB)
+                self._alert_vc(vc_model)
+            else:
+                vc_cfg = TTS_VOICE_CONVERSION[self.tts_zs_key]
+                vc_model = self.tts_zs_key if vc_cfg['task'] == 'vc' or getattr(self, 'language', None) in default_engine_settings[vc_cfg['engine']]['languages'] else vc_cfg['fallback']
+            msg = legends['msg_loading_zeroshot'].format(model=vc_model)
             print(msg)
             progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
             if progress_bar is not None:
@@ -718,21 +800,36 @@ class TTSUtils:
             # under the load lock: two threads of one engine reaching their first voice file at once start one worker
             with _lock:
                 engine_zs = loaded_tts.get(self.tts_zs_key, False)
-                # the model this language gets: one that speaks the text (task "tts") only in its engine's languages, its
-                # fallback for the others (VoiceConversion falls back the same way)
-                vc_cfg = TTS_VOICE_CONVERSION[self.tts_zs_key]
-                vc_model = self.tts_zs_key if vc_cfg['task'] == 'vc' or getattr(self, 'language', None) in default_engine_settings[vc_cfg['engine']]['languages'] else vc_cfg['fallback']
                 # a VC worker that died (server crash, killed), or one running another model for this key (the cached one
-                # fell back for another language): started again below
-                if isinstance(engine_zs, SubprocessPipe) and (engine_zs.process is None or engine_zs.process.poll() is not None or getattr(engine_zs, 'vc_model', vc_model) != vc_model):
+                # fell back for another language): started again below. A kNN-VC that took over from this GPU device is kept
+                serves = getattr(engine_zs, 'vc_model', vc_model) == vc_model or (isinstance(engine_zs, KnnVC) and engine_zs.device_wanted == self.session['device'])
+                if isinstance(engine_zs, SubprocessPipe) and (engine_zs.process is None or engine_zs.process.poll() is not None or not serves):
                     loaded_tts.pop(self.tts_zs_key, None)
                     engine_zs.stop()
                     engine_zs = False
                 if not engine_zs:
-                    # default_vc_model on audio.cpp's server (common/voice_conversion.py). Always cached, whatever the
-                    # free VRAM: unload_tts_manager() / cleanup_models_cache() stop it through loaded_tts
-                    engine_zs = VoiceConversion(self.session)
+                    # kNN-VC's torch worker on CPU, else default_vc_model on audio.cpp's server (common/voice_conversion.py),
+                    # kNN-VC again when no GPU package runs it on this machine: the audio.cpp model on CPU would take seconds
+                    # per second of speech. Always cached, whatever the free VRAM: unload_tts_manager() / cleanup_models_cache()
+                    # stop it through loaded_tts
+                    if on_cpu:
+                        engine_zs = KnnVC(self.session)
+                    else:
+                        try:
+                            engine_zs = VoiceConversion(self.session)
+                        except VoiceConversion.GpuUnavailable as e:
+                            print(f'VoiceConversion: {e}')
+                            engine_zs = KnnVC(self.session)
+                            msg = legends['msg_vc_knnvc_fallback'].format(engine=self.session['tts_engine'], vc_model=vc_model, device=self.session['device'].upper(), new_vc_model=engine_zs.vc_model)
+                            show_alert = getattr(sys.modules.get('lib.core'), 'show_alert', None)
+                            if show_alert is not None:
+                                show_alert(self.session['id'], {'type': 'warning', 'msg': msg})
+                            else:
+                                print(msg)
                     loaded_tts[self.tts_zs_key] = engine_zs
+                # every engine with a voice conversion stage loads it here, on its first sentence that needs it: told with
+                # the model it really runs (a GPU device that fell back to kNN-VC included; a CPU one was told above)
+                self._alert_vc(getattr(engine_zs, 'vc_model', vc_model))
             if engine_zs:
                 self.session['model_zs_cache'] = self.tts_zs_key
                 msg = legends['msg_zeroshot_loaded'].format(model=self.tts_zs_key)
@@ -802,6 +899,21 @@ class TTSUtils:
             return result
         return False
 
+    def _voice_in_language(self, voice:str)->tuple:
+        # where the voice lives in the TTS language: the same path under voices/<lang> instead of voices/<its lang>
+        # (eng→fra, zho→fra...). Voices converted this way are always absolute paths under voices_dir
+        lang_dir = 'con-' if self.language == 'con' else self.language  # CON is a reserved name on windows
+        voices_root = Path(voices_dir)
+        try:
+            rel = Path(voice).relative_to(voices_root)
+        except ValueError:
+            error = f'_voice_in_language() error: {voice} is not under {voices_dir}'
+            return None, error
+        if len(rel.parts) < 2:
+            error = f'_voice_in_language() error: unexpected voice layout for {voice}'
+            return None, error
+        return str(voices_root.joinpath(lang_dir, *rel.parts[1:])), None
+
     def _check_xtts_builtin_speakers(self, current_voice:str, speaker:str)->str|bool:
         new_current_voice = ''
         proc_current_voice = ''
@@ -815,6 +927,14 @@ class TTSUtils:
                     return current_voice
             xtts = TTS_ENGINES['XTTS']
             if self.language in default_engine_settings[xtts].get('languages', {}):
+                target_voice, error = self._voice_in_language(current_voice)
+                if target_voice is None:
+                    print(error)
+                    return False
+                # converted before (the GUI voice preview, an earlier conversion): the same voice the user heard, not a
+                # new XTTS take of it (its sampling differs on every run)
+                if os.path.exists(target_voice):
+                    return target_voice
                 default_text_file = os.path.join(voices_dir, self.language, 'default.txt')
                 if os.path.exists(default_text_file):
                     msg = legends['msg_converting_builtin_voice'].format(lang=self.language)
@@ -823,9 +943,13 @@ class TTSUtils:
                     if progress_bar is not None:
                         progress_bar(0.0, desc=msg)
                     key = f'{xtts}-internal'
+                    # the XTTS base model converting a voice with its own model (same cache key): already loaded on its
+                    # device, it stays there. Moved back to CPU it spoke the whole book on CPU, and reloaded when the
+                    # free VRAM had left it out of loaded_tts
+                    own_engine = key == self.tts_key
                     default_text = Path(default_text_file).read_text(encoding='utf-8')
                     self.cleanup_memory()
-                    engine = loaded_tts.get(key, False)
+                    engine = loaded_tts.get(key, False) or (self.engine if own_engine else False)
                     if not engine:
                         vram_dict = VRAMDetector().detect_vram(self.session['device'], self.session['script_mode'])
                         self.session['free_vram_gb'] = vram_dict.get('free_vram_gb', 0)
@@ -886,11 +1010,19 @@ class TTSUtils:
                             if self.session.get(key) is not None
                         }
                         fine_tuned_params = self._sanitize_sampling_params(fine_tuned_params)
-                        engine.to(device)
+                        # back where it was after: CPU when loaded here, an XTTS cached on its GPU (a session reading with
+                        # it) stays there, the XTTS engine reuses it from loaded_tts without moving it
+                        try:
+                            found_device = next(engine.parameters()).device
+                        except Exception:
+                            found_device = devices['CPU']['proc']
+                        if not own_engine:
+                            engine.to(device)
                         try:
                             result = self._xtts_inference(engine, device, default_text.strip(), gpt_cond_latent, speaker_embedding, fine_tuned_params)
                         finally:
-                            engine.to(devices['CPU']['proc'])
+                            if not own_engine:
+                                engine.to(found_device)
                         if not result:
                             error = f'_check_xtts_builtin_speakers() error: inference produced no usable audio for {speaker} in {self.language}'
                             print(error)
@@ -902,23 +1034,7 @@ class TTSUtils:
                             sourceTensor = self._tensor_type(audio_sentence)
                             audio_tensor = sourceTensor.clone().detach().unsqueeze(0).cpu()
                             if audio_tensor is not None and audio_tensor.numel() > 0:
-                                # CON is a reserved name on windows
-                                lang_dir = 'con-' if self.language == 'con' else self.language
-                                # Rebuild the path under the new language folder.
-                                # Works for any old-language → any new-language swap (eng→fra, zho→fra, …),
-                                # not just eng→X. xtts voices are always absolute paths under voices_dir.
-                                voices_root = Path(voices_dir)
-                                try:
-                                    rel = Path(current_voice).relative_to(voices_root)
-                                except ValueError:
-                                    error = f'_check_xtts_builtin_speakers() error: {current_voice} is not under {voices_dir}'
-                                    print(error)
-                                    return False
-                                if len(rel.parts) < 2:
-                                    error = f'_check_xtts_builtin_speakers() error: unexpected voice layout for {current_voice}'
-                                    print(error)
-                                    return False
-                                new_current_voice = str(voices_root.joinpath(lang_dir, *rel.parts[1:]))
+                                new_current_voice = target_voice
                                 os.makedirs(os.path.dirname(new_current_voice), exist_ok=True)
                                 proc_current_voice = new_current_voice.replace('.wav', '_temp.wav')
                                 #torchaudio.save(proc_current_voice, audio_tensor, default_engine_settings[xtts]['samplerate'])
@@ -931,19 +1047,25 @@ class TTSUtils:
                                     del audio_sentence, sourceTensor, audio_tensor
                                     Path(proc_current_voice).unlink(missing_ok=True)
                                     gc.collect()
-                                    self.engine = loaded_tts.get(self.tts_key, False)
-                                    if not self.engine:
-                                        self.engine = self.load_engine()
+                                    if not own_engine:
+                                        self.engine = loaded_tts.get(self.tts_key, False)
+                                        if not self.engine:
+                                            self.engine = self.load_engine()
                                     return new_current_voice
                                 else:
                                     error = 'normalize_audio() error:'
                             else:
                                 error = f'No audio waveform found in _check_xtts_builtin_speakers() result: {result}'
+                        else:
+                            error = f'_check_xtts_builtin_speakers() error: invalid audio for {speaker} in {self.language}'
                     else:
                         error = f'_check_xtts_builtin_speakers() error: {xtts} is False'
-                else:
-                    error = legends['error_translated_default_text'].format(file=default_text_file)
+                    print(error)
+                    return False
+                # no translated default.txt: the voice stays in english, as the message says, not a failed conversion
+                error = legends['error_translated_default_text'].format(file=default_text_file)
                 print(error)
+                return current_voice
             else:
                 return current_voice
         except Exception as e:
@@ -1010,16 +1132,54 @@ class TTSUtils:
                 current_voice = os.path.join(self.session['custom_model'], voice_file)
         else:
             speaker = Path(current_voice).stem
+            xtts = TTS_ENGINES['XTTS']
+            # an engine's own speakers (bark npz, piper onnx...) are not voice files to convert. The XTTS built-in ones
+            # are, for every engine but XTTS (it speaks them from speakers_xtts.pth in any language, xtts.py
+            # _builtin_latents()): voices/eng holds them in english only, _check_xtts_builtin_speakers() speaks them
+            # in the TTS language from speakers_xtts.pth
+            engine_speakers = {k for engine, settings in default_engine_settings.items() if engine != xtts for k in settings['voices']}
+            if self.session['tts_engine'] == xtts:
+                engine_speakers.update(default_engine_settings[xtts]['voices'].keys())
             if(
-                (speaker not in {k for engine in default_engine_settings.values() for k in engine['voices']}) and 
+                (speaker not in engine_speakers) and
                 (self.session['custom_model_dir'] not in current_voice)
             ):
-                current_voice = self._check_xtts_builtin_speakers(current_voice, speaker)
-                if not current_voice:
-                    error = f"_set_voice() error: Could not create the builtin speaker selected voice in {self.language}"
-                    return None, error
+                # once per voice and engine: a block without its own voice falls back to session['voice'] on every
+                # sentence, which core.py convert_chapters2audio() does not rewrite to the converted file
+                if self.converted_voices is None:
+                    self.converted_voices = {}
+                converted_voice = self.converted_voices.get(current_voice)
+                if converted_voice is None:
+                    converted_voice = self._check_xtts_builtin_speakers(current_voice, speaker)
+                    if not converted_voice:
+                        error = f"_set_voice() error: Could not create the builtin speaker selected voice in {self.language}"
+                        return None, error
+                    self.converted_voices[current_voice] = converted_voice
+                current_voice = converted_voice
         return current_voice, None
-        
+
+    def _coqui_speakable(self, text:str)->bool:
+        # the Coqui model's own tokenizer (its cleaner, phonemizer and vocabulary) keeps at least one symbol of text. A
+        # part with letters or digits none of which reach the vocabulary (a word in another script, phonemized to
+        # nothing) gave an empty sequence, and the encoder's first convolution died on it: "Kernel size can't be greater
+        # than actual input size" (crash report 07a7a42d3a4c36b3, GlowTTS; Tacotron2's encoder alike). Pad, blank, bos
+        # and eos are no symbol. A tokenizer that cannot be asked keeps the part
+        tokenizer = getattr(getattr(getattr(self.engine, 'synthesizer', None), 'tts_model', None), 'tokenizer', None)
+        if tokenizer is None:
+            return True
+        try:
+            chars = tokenizer.characters
+            specials = {chars.pad_id, chars.blank_id, chars.bos_id, chars.eos_id}
+            return any(token not in specials for token in tokenizer.text_to_ids(text))
+        except Exception:
+            return True
+
+    def _unspeakable_silence(self)->None:
+        # in place of a part _coqui_speakable() turned down: core.py expects an audio file for every sentence with a
+        # letter or a digit, and a sentence of such parts only would have none
+        import torch
+        self.audio_segments.append(torch.zeros(1, int(self.params['samplerate'] * 0.3)))
+
     def _split_sentence_on_sml(self, sentence:str)->list[str]:
         parts:list[str] = []
         last = 0
@@ -1152,7 +1312,11 @@ class TTSUtils:
                     disk_full = False
                 if disk_full:
                     raise OSError(errno.ENOSPC, legends['error_disk_full_audio'].format(dir=os.path.dirname(path))) from e
-                raise RuntimeError(f'audio_save({path}): {e}') from e
+                # soundfile's short-write guard raises a bare AssertionError('') (the assert has no message), so
+                # f'... {e}' alone reaches the bug tracker as an empty 'audio_save(...): '. Name the exception type
+                # and add a hint when it carries no message of its own; str(e) is kept verbatim when it does
+                detail = str(e).strip() or f'{type(e).__name__}: libsndfile wrote fewer bytes than expected (disk full, quota, or a truncated/temp filesystem)'
+                raise RuntimeError(f'audio_save({path}): {detail}') from e
             os.replace(tmp_path, path)
         except OSError as e:
             # the rename failing is still the save failing: keep the temp file cleanup and the same error classes
@@ -1178,3 +1342,28 @@ class TTSUtils:
         if session is not None:
             gpu_fault(e, session.get('device'))
         return f'{where}: {e}'
+
+class XttsVoiceConverter(TTSUtils):
+    # the voice conversion of TTSUtils._set_voice() with no TTS engine loaded: the first step of a conversion
+    # (core.py translate_voice()) speaks an eng voice in the XTTS language before the ebook and the TTS engine
+
+    def __init__(self, session:Any)->None:
+        self.session = session
+        self.cache_dir = tts_dir
+        self.tts_key = None
+        self.engine = None
+        self.language = session.get('language')
+        self.language_iso1 = session.get('language_iso1')
+        if session.get('translate_enabled'):
+            if session.get('translate'):
+                self.language = session['translate']
+            if session.get('translate_iso1'):
+                self.language_iso1 = session['translate_iso1']
+        self.xtts_speakers = self._load_xtts_builtin_list()
+
+    def load_engine(self)->None:
+        # no TTS engine to get back after the conversion
+        return None
+
+    def convert(self, voice:str)->str|bool:
+        return self._check_xtts_builtin_speakers(voice, Path(voice).stem)

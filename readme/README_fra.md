@@ -10,7 +10,7 @@ Prend en charge le clonage vocal et 1696 langues !
 Les auteurs ne sont pas responsables de toute utilisation abusive de ce logiciel ou des conséquences juridiques qui en découlent. <br>
 Utilisez cet outil de manière responsable et conformément à toutes les lois applicables.
 
-[![Discord](https://dcbadge.limes.pink/api/server/https://discord.gg/63Tv3F65k6)](https://discord.gg/63Tv3F65k6)
+[![Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2F63Tv3F65k6%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&logo=discord&logoColor=white&color=5865F2&label=Discord&suffix=%20members)](https://discord.gg/63Tv3F65k6)
 
 ### Merci de soutenir les développeurs d'ebook2audiobook !
 <p>
@@ -102,6 +102,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 - [Tools](#tools)
   - [Preload models for offline installs](#preload-models)
   - [Translate ebooks out of e2a](#translate-ebooks)
+  - [Check an audiobook for hallucinations](#check-audiobook-hallucinations)
   
 - [Cloned Voices](#cloned-voices)
 - [Fine Tuned TTS models](#fine-tuned-tts-models) 
@@ -118,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## Caractéristiques
-- 🔧 **Moteurs TTS pris en charge** : `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS)`
+- 🔧 **Moteurs TTS pris en charge** : `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, VibeVoice, VoxCPM2, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
 - 📚 **Convertir plusieurs formats de fichiers** : `.epub`, `.mobi`, `.azw3`, `.fb2`, `.lrf`, `.rb`, `.snb`, `.tcr`, `.pdf`, `.txt`, `.rtf`, `.doc`, `.docx`, `.html`, `.odt`, `.azw`, `.tiff`, `.tif`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.zip`
 - 💻 **TextArea** pour convertir directement un texte court en audio
 - 🔍 **Numérisation OCR** pour les fichiers avec des pages de texte en tant qu'images
@@ -524,7 +525,7 @@ Podman Compose (i.e. cuda 12.8:
                DEVICE_TAG=cu128 podman-compose -f podman-compose.yml --profile cuda run --rm ebook2audiobook-cuda --headless --ebook "/app/ebooks/myfile.pdf" --voice /app/voices/eng/adult/female/some_voice.wav etc..
 ```
 - REMARQUE : MPS n'est pas exposé dans Docker, le CPU doit donc être utilisé
-- REMARQUE : le volume nommé `e2a_venvs` conserve les moteurs TTS installés dans leur propre environnement virtuel (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, etc.)
+- REMARQUE : le volume nommé `e2a_venvs` conserve les moteurs TTS installés dans leur propre environnement virtuel (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, KittenTTS, etc.)
   d'une exécution du conteneur à l'autre, ils ne sont donc pas réinstallés à chaque fois. Pour les réinitialiser : `docker volume rm e2a_venvs`
 
 <a id="tools"></a>
@@ -564,8 +565,8 @@ options:
   -h, --help            show this help message and exit
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
-                        e,orpheus,sparktts,chattts,csm,openvoice,melotts,phonon,stanza,pyannote,demucs,inter
-                        lude,argos,tessdata,jieba,voices
+                        e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
+                        mucs,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -583,7 +584,7 @@ options:
 ### Traduire des ebooks hors d'e2a : `tools/translate_ebook.sh` / `tools/translate_ebook.cmd`
 Traduit des fichiers EPUB/AZW3, un dossier entier (`-r` pour ses sous-dossiers) ou une liste de chemins (`@list.txt`)
 en ebooks traduits, hors ligne, avec le plugin calibre Argos Translate fourni dans
-`tools/argostranslate-calibre-plugin.zip`. Indépendant de la conversion en livre audio : il n'écrit que des ebooks.
+`tools/translate_ebook/argostranslate-calibre-plugin.zip`. Indépendant de la conversion en livre audio : il n'écrit que des ebooks.
 Il nécessite calibre (déjà requis par e2a) et utilise le `python_env` et les paquets argos-translate d'e2a :
 une paire de langues déjà utilisée par e2a n'est pas retéléchargée, une paire manquante est téléchargée à la première utilisation.
 Le plugin est installé à la première utilisation dans le profil calibre propre à e2a (`./run`), votre calibre reste intact.
@@ -595,7 +596,7 @@ Les autres formats lus par `ebook-convert` de calibre (PDF, DOCX, MOBI, TXT, ...
 première langue, puis traduits en EPUB : `--from` est nécessaire quand ils n'indiquent aucune langue, comme souvent les PDF et TXT.
 Sans `-o` ni `--output_dir`, chaque traduction est enregistrée à côté de son livre sous `<name>.<lang>.<ext>`,
 et un livre dont la traduction existe déjà est ignoré (`--overwrite` pour le traduire à nouveau).
-Les lanceurs du dossier `tools/` exécutent `tools/translate_ebook.py` avec `python_env`, rien à activer,
+Les lanceurs du dossier `tools/` exécutent `tools/translate_ebook/translate_ebook.py` avec `python_env`, rien à activer,
 depuis n'importe quel dossier (les chemins relatifs partent de l'endroit où il est lancé) :
    - **Linux/MacOS**
      ```bash
@@ -605,10 +606,10 @@ depuis n'importe quel dossier (les chemins relatifs partent de l'endroit où il 
      ```bash
      tools\translate_ebook.cmd C:\books -r --to fra,spa --output_dir C:\books_translated
      ```
-   - Ou directement avec le Python de `python_env` : `./python_env/bin/python tools/translate_ebook.py ...`
-     (Windows : `python_env\Scripts\python.exe tools\translate_ebook.py ...`). Lancé avec un autre Python,
+   - Ou directement avec le Python de `python_env` : `./python_env/bin/python tools/translate_ebook/translate_ebook.py ...`
+     (Windows : `python_env\Scripts\python.exe tools\translate_ebook\translate_ebook.py ...`). Lancé avec un autre Python,
      le script se relance lui-même avec celui de `python_env`.
-   - **Docker** : exécutez-le dans le conteneur e2a, par ex. `docker exec -it <container> python3 tools/translate_ebook.py ...`
+   - **Docker** : exécutez-le dans le conteneur e2a, par ex. `docker exec -it <container> python3 tools/translate_ebook/translate_ebook.py ...`
      avec les chemins vus depuis le conteneur.
    - **Vitesse** : argostranslate utilise ses propres réglages par défaut (CTranslate2 choisit les threads et le type de calcul le plus rapide,
      int8 sur CPU), et non le thread unique en float32 d'e2a. Définissez `ARGOS_INTRA_THREADS` ou `ARGOS_COMPUTE_TYPE` pour les remplacer.
@@ -620,7 +621,7 @@ usage: translate_ebook.py [-h] [-t LANG[,LANG...]] [-f LANG] [-r] [-o OUTPUT] [-
                           [books ...]
 
 Translate ebooks offline, out of e2a, with the Argos Translate calibre plugin
-(tools/argostranslate-calibre-plugin.zip). EPUB/AZW3 are translated as they are, the other formats
+(tools/translate_ebook/argostranslate-calibre-plugin.zip). EPUB/AZW3 are translated as they are, the other formats
 calibre's ebook-convert reads (PDF, DOCX, MOBI, ...) are converted to EPUB once, before the first
 language, and their translations saved as EPUB. It runs on e2a's python_env and argos-translate packages
 (models/argos-translate): a language pair e2a already uses is not downloaded again, a missing one is
@@ -670,6 +671,77 @@ examples:
   translate_ebook.py @books.txt --to ita --mode bilingual
   translate_ebook.py --list
   translate_ebook.py --list --from eng
+```
+
+<a id="check-audiobook-hallucinations"></a>
+### Vérifiez qu'un livre audio ne contient pas d'hallucinations : `tools/check_audiobook_hallucinations.py`
+Répertorie les phrases d'un livre audio e2a terminé qui ne prononcent pas leur texte : charabia, un mot ou une expression prononcés deux fois
+ou sautée, murmure avant ou après le texte, une phrase bien trop longue ou trop courte pour son texte (XTTS et les autres
+les moteurs autorégressifs le font de temps en temps). Rapport uniquement : le livre audio n'est pas modifié, c'est vous qui décidez ce qu'il faut refaire.
+Il lit le `.vtt` e2a écrit à côté de chaque livre audio (un repère par phrase), transcrit chaque phrase avec
+`facebook/mms-1b-all` (1 162 langues, environ 4 Go, téléchargé dans `./models/tts` lors de la première utilisation) et compare les
+lettres des deux textes, romanisées, de sorte que n'importe quelle écriture fonctionne. Les limites proviennent du livre lui-même (les médianes de toutes ses
+phrases), des noms ou un texte difficile les font apparaître dans l'ensemble du livre, tandis qu'une hallucination se distingue.
+Les phrases de moins de 10 lettres et celles qui contiennent encore des chiffres ne font l’objet que d’un contrôle de la longueur, tout comme les langues que MMS ne connaît pas.
+Un mot manquant de 5 lettres ou plus est détecté (les 19 phrases XTTS lues avec un mot manquant), une fois sur une courte période
+de l'audio environnant confirme qu'il n'est pas là : le système de reconnaissance omet un mot au début ou à la fin d'une longue phrase
+qu'il entend de lui-même. Un mot manquant de 3 ou 4 lettres n'est généralement pas un problème : le système de reconnaissance vocale omet également les mots courts dans les enregistrements audio de bonne qualité.
+Chaque phrase signalée est imprimée dès qu'elle est trouvée, puis toutes sont à nouveau répertoriées dans un tableau à la fin, par bloc et
+numéros de phrases tels qu'e2a les numérote (à partir de 0). Chaque phrase avec son problème, son texte, ce qui a été entendu à la place et
+ses mesures sont enregistrées dans `<audiobook>.hallucinations.json`. Pendant son exécution, une phrase est évaluée par rapport aux phrases précédentes
+Le tableau sur l'ensemble du livre : une phrase imprimée plus tôt peut être effacée à la fin, comme l'indique la ligne sous le tableau. Les numéros proviennent du `.vtt` (e2a nomme chaque repère `block <n> sentence <n>`) ; dans un livre audio réalisé précédemment,
+Les blocs sont comptés à partir de ses chapitres, après un bloc omis lors de la conversion.
+   - **Linux/MacOS**
+     ```bash
+     ./python_env/bin/python tools/check_audiobook_hallucinations.py audiobooks/cli/book.m4b
+     ```
+   - **Windows**
+     ```bash
+     python_env\Scripts\python.exe tools\check_audiobook_hallucinations.py audiobooks\cli\book.m4b
+     ```
+   - Un dossier vérifie tous les livres audio qu'il contient qui ont leur `.vtt` (toutes les parties d'un livre audio divisé).
+   - `--language` est nécessaire pour un livre traduit : sa balise de langue conserve la langue du livre électronique.
+   - **Appareil** : `--device` prend les noms d’e2a, `cpu`, `cuda`, `rocm`, `xpu`, `mps` ou `jetson` (demi-précision sur
+     les GPU mais MPS). Par défaut, il s’agit de celui pour lequel e2a a été installé, et du processeur lorsque celui-ci ne peut pas être utilisé.
+   - **Vitesse** : 7,6 minutes d'audio ont pris entre 2,3 et 5,4 minutes sur 4 cœurs de processeur ; un GPU est la solution pour un livre entier.
+
+```bash
+usage: check_audiobook_hallucinations.py [-h] [-l LANGUAGE] [--vtt VTT] [-o OUTPUT]
+                                         [--device {auto,cpu,cuda,rocm,xpu,mps,jetson}]
+                                         audiobooks [audiobooks ...]
+
+Report the sentences of an e2a audiobook that do not say their text: babble, a word or a phrase
+said twice or skipped, mumble before or after the text, a sentence too long or too short for its text.
+Report only: the audiobook is not changed.
+It reads the .vtt e2a writes beside each audiobook (one cue per sentence), transcribes each sentence with
+facebook/mms-1b-all (1162 languages, downloaded into models/tts on first use) and compares the letters of
+both texts, romanized (uroman, pykakasi for Japanese). The limits come from the book itself, from the
+medians of all its sentences: names or a hard text raise them for the whole book, a hallucination stands out.
+Each flagged sentence is printed as soon as it is found, all of them in a table at the end, by their block and
+sentence numbers as in e2a (from 0). Every sentence with its problem, its text, what was heard and its measures
+is saved in <audiobook>.hallucinations.json.
+
+positional arguments:
+  audiobooks            Audiobook files (m4b, mp3, flac...) with their .vtt beside them, or folders holding
+                        them
+
+options:
+  -h, --help            show this help message and exit
+  -l LANGUAGE, --language LANGUAGE
+                        Language spoken, e2a ISO-639-3 code (default: the audiobook's language tag; set it
+                        for a translated book, its tag keeps the ebook's language)
+  --vtt VTT             Subtitles of the audiobook, single audiobook only (default: <audiobook>.vtt)
+  -o OUTPUT, --output OUTPUT
+                        JSON report, single audiobook only (default: <audiobook>.hallucinations.json beside
+                        it)
+  --device {auto,cpu,cuda,rocm,xpu,mps,jetson}
+                        Device the speech recognizer runs on, named as in e2a (default: the one e2a was
+                        installed for, cpu when it cannot be used)
+
+examples:
+  check_audiobook_hallucinations.py audiobooks/cli/book.m4b
+  check_audiobook_hallucinations.py audiobooks/cli/book.m4b --language fra --device cuda
+  check_audiobook_hallucinations.py audiobooks/cli
 ```
 
 <a id="cloned-voices"></a>
@@ -804,6 +876,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] ChatTTS (https://github.com/2noise/ChatTTS)
 - [x] Spark-TTS (https://github.com/sparkaudio/spark-tts)
 - [x] MeloTTS (https://github.com/myshell-ai/MeloTTS)
+- [x] KittenTTS (https://github.com/KittenML/KittenTTS)
 - [x] Gestion de la réussite des clients 0 https://github.com/SesameAILabs/csm)
 
 #### Traduction du fichier Readme

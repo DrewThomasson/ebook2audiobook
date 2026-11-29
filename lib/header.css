@@ -30,12 +30,27 @@ button:disabled {
 button div.wrap span {
 	display: none !important;
 }
+/* gradio's "- or -" between "Drop File Here" and "Click to Upload": the rule above hid it with the icon span */
+button div.wrap span.or {
+	display: inline !important;
+	color: var(--body-text-color-subdued) !important;
+}
+/* upload icon and text on one line: gradio stacks them in a column */
+button div.wrap {
+	flex-direction: row !important;
+	flex-wrap: wrap !important;
+	align-content: center !important;
+	column-gap: 0.35em !important;
+}
 button div.wrap::after {
 	content: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E90FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='17 8 12 3 7 8'/><line x1='12' y1='3' x2='12' y2='15'/></svg>") !important;
 	width: 24px !important;
 	height: 24px !important;
 	display: inline-block !important;
 	vertical-align: middle !important;
+	/* on the text line, before the text: the drop zones are one line high */
+	order: -1 !important;
+	margin: 0 0.25em 0 0 !important;
 }
 table.file-preview tr {
 	padding: 0 !important;
@@ -56,9 +71,6 @@ span[data-testid="block-info"] {
 .selected {
 	color: var(--secondary-500) !important;
 	text-shadow: 0.3px 0.3px 0.3px #303030;
-}
-.overflow-menu {
-	display: none !important;
 }
 .gr-glass-mask {
 	z-index: 9999 !important;
@@ -91,27 +103,31 @@ span[data-testid="block-info"] {
 }
 .small-btn-green:hover {
 	background: var(--button-primary-background-fill-hover) !important;
-	font-size: 24px !important;
 }
 .small-btn-red:hover {
 	background: #ff5050 !important;
-	font-size: 24px !important;
 }
 .small-btn-purple:hover {
 	background: #752eb2 !important;
-	font-size: 24px !important;
 }
 .small-btn-orange:hover {
 	background: #ff8c1a !important;
-	font-size: 24px !important;
 }
 .small-btn-blue:hover {
 	background: #2e7bff !important;
-	font-size: 24px !important;
+}
+/* icon color readable on each hover color (the emoji had their own colors) */
+.small-btn-green:hover:not(:active) {
+	color: var(--button-primary-text-color) !important;
+}
+.small-btn-purple:hover:not(:active), .small-btn-blue:hover:not(:active) {
+	color: #ffffff !important;
+}
+.small-btn-orange:hover:not(:active), .gr-abs-search-btn:not(:active) {
+	color: #1f2937 !important;
 }
 .small-btn-green:active, .small-btn-red:active, .small-btn-purple:active, .small-btn-orange:active, .small-btn-blue:active {
 	background: var(--body-text-color) !important;
-	font-size: 24px !important;
 	color: var(--body-background-fill) !important;
 }
 .micro-btn{
@@ -231,6 +247,34 @@ span[data-testid="block-info"] {
 	padding-bottom: 4px !important;
 	white-space: nowrap !important;
 }
+/* TTS engine rating (lib/gradio.py _show_rating): on a narrow row the table goes on its own line above the
+   tab label instead of breaking each cell in two. wrap-reverse swaps the cross axis: flex-start is the bottom */
+.gr-rating {
+	flex-wrap: wrap-reverse !important;
+	align-items: flex-start !important;
+	row-gap: 4px !important;
+}
+.gr-rating table {
+	margin-left: auto !important;
+	max-width: 100% !important;
+}
+/* cells as a wrapping row: narrower than the table, the next cell goes to the line below, each cell kept whole */
+.gr-rating table, .gr-rating tbody, .gr-rating tr {
+	display: flex !important;
+	flex-wrap: wrap !important;
+	justify-content: flex-end !important;
+	align-items: flex-end !important;
+}
+/* gradio's prose margins/padding on tr and td, inert in a table layout, not in a flex one */
+.gr-rating tr, .gr-rating td {
+	margin: 0 !important;
+}
+.gr-rating tr {
+	padding: 0 !important;
+}
+.gr-rating td {
+	white-space: nowrap !important;
+}
 .gr-voice-player {
 	margin: 0 !important;
 	padding: 0 !important;
@@ -285,11 +329,9 @@ span[data-testid="block-info"] {
 }
 .gr-abs-search-btn:hover {
 	background-color: #FF950D !important;
-	font-size: 20px !important;
 }
 .gr-abs-search-btn:active {
 	background: var(--body-text-color) !important;
-	font-size: 20px !important;
 	color: var(--body-background-fill) !important;
 }
 .gr-abs-upload-btn {
@@ -331,7 +373,7 @@ span[data-testid="block-info"] {
 }
 #gr_ebook_src, #gr_custom_model_file, #gr_voice_file {
 	height: auto !important;
-	min-height: 100px !important;
+	min-height: 56px !important;
 	display: flex !important;
 	flex-direction: column !important;
 	align-items: center !important;
@@ -339,12 +381,12 @@ span[data-testid="block-info"] {
 	border-style: none !important;
 }
 #gr_ebook_src button>div, #gr_ebook_textarea button>div, #gr_custom_model_file button>div, #gr_voice_file button>div {
-	font-size: 12px !important;
+	font-size: 14px !important;
 }
 #gr_ebook_src .empty, #gr_ebook_textarea .empty, #gr_custom_model_file .empty, #gr_voice_file .empty,
 #gr_ebook_src .wrap, #gr_ebook_textarea .wrap, #gr_custom_model_file .wrap, #gr_voice_file .wrap {
 	height: 100% !important;
-	min-height: 100px !important;
+	min-height: 56px !important;
 	display: flex !important;
 	align-items: center !important;
 	justify-content: center !important;
@@ -383,14 +425,16 @@ span[data-testid="block-info"] {
 #gr_voice_selected_filename a, #gr_custom_model_train_link a {
 	text-decoration: none !important;
 }
+/* the custom model upload label above its one line drop zone, not over it, at the left as before */
+#gr_custom_model_file label[data-testid="block-label"] {
+	position: static !important;
+	align-self: flex-start !important;
+}
 #gr_custom_model_file [aria-label="Clear"], #gr_voice_file [aria-label="Clear"] {
 	display: none !important;
 }               
 #gr_voice_list {
 	height: 60px !important;
-}
-#gr_output_format_list {
-	height: 103px !important;
 }
 #gr_row_output_split_hours {
 	border-radius: 0 !important;
@@ -403,26 +447,28 @@ span[data-testid="block-info"] {
 #gr_audiobook_sentence textarea.interlude-cue{
 	font-style: italic !important;
 }
-#gr_audiobook_sentence .cue-position-row{
-	display: flex !important;
-	align-items: center !important;
+/* block and sentence of the cue playing (header.js show_cue_position): one line under the sentence. Its room is kept
+   even empty or not created yet, the section does not move when a cue shows or goes */
+#gr_audiobook_sentence :has(> textarea){
+	position: relative !important;
+	padding-bottom: 18px !important;
 }
 #gr_audiobook_sentence .cue-position{
-	flex: 0 0 auto;
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
 	padding: 0 10px;
 	font-size: 11px;
-	line-height: 15px;
-	text-align: right;
+	line-height: 16px;
+	text-align: center;
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	opacity: 0.7;
-	border-right: 1px solid var(--border-color-primary);
 }
 #gr_audiobook_sentence .cue-position[hidden]{
 	display: none !important;
-}
-#gr_audiobook_sentence .cue-position-row textarea{
-	flex: 1 1 auto;
-	min-width: 0;
 }
 #gr_session textarea, #gr_progress textarea, #gr_audiobook_sentence textarea {
 	overflow: hidden !important;
@@ -466,12 +512,31 @@ span[data-testid="block-info"] {
 	padding: 20px 0 20px 30px !important;
 }
 #gr_blocks_preview {
-	align-self: center !important; 
+	align-self: center !important;
 	overflow: visible !important;
 	padding: 20px 0 20px 10px !important;
 }
+/* gradio gives them min-width 0: on a narrow row they clipped their label instead of wrapping to the next line.
+   min-content: at least their longest word, in any ui language (Kapitelvorschau, Zwischenspiel...) */
+#gr_blocks_preview, #gr_interlude_enabled, #gr_translate_enabled {
+	min-width: min-content !important;
+}
 #gr_group_output_split {
 	border-radius: 0 !important;
+}
+/* split file as high as format and channel beside it (it left a gap under it) */
+#gr_row_output_format {
+	align-items: stretch !important;
+}
+#gr_group_output_split > div, #gr_group_output_split .styler, #gr_group_output_split .styler > .form, #gr_output_split {
+	flex-grow: 1 !important;
+}
+#gr_output_split {
+	display: flex !important;
+	align-items: center !important;
+	align-self: stretch !important;
+	margin-top: 0 !important;
+	margin-bottom: 0 !important;
 }
 #gr_tts_rating {
 	overflow: hidden !important;
@@ -484,15 +549,6 @@ span[data-testid="block-info"] {
 }
 #gr_row_audiobook_edit {
 	align-items: center !important;
-}
-#gr_audiobook_edit_btn, #gr_audiobook_edit_save_btn, #gr_audiobook_edit_cancel_btn {
-	font-size: 18px !important;
-}
-#gr_audiobook_edit_btn:hover, #gr_audiobook_edit_save_btn:hover, #gr_audiobook_edit_cancel_btn:hover {
-	font-size: 22px !important;
-}
-#gr_audiobook_edit_btn:active, #gr_audiobook_edit_save_btn:active, #gr_audiobook_edit_cancel_btn:active {
-	font-size: 24px !important;
 }
 #gr_audiobook_sentence textarea:not(:disabled) {
 	outline: 2px solid var(--button-primary-background-fill-hover) !important;
@@ -602,13 +658,19 @@ audio:-moz-read-only {
 	font-size: 18px !important;
 	font-weight: bold !important;
 }
-/* Target the main container and all internal wrapper elements of the UI language dropdown */
+/* Target the main container and all internal wrapper elements of the UI language and theme dropdowns */
 #gr_ui_language,
 #gr_ui_language .wrap,
 #gr_ui_language .wrap-inner,
 #gr_ui_language .secondary-wrap,
 #gr_ui_language input,
-#gr_ui_language select {
+#gr_ui_language select,
+#gr_theme,
+#gr_theme .wrap,
+#gr_theme .wrap-inner,
+#gr_theme .secondary-wrap,
+#gr_theme input,
+#gr_theme select {
     margin: 0 !important;
     padding: 0 !important;
     min-height: 0 !important;
@@ -617,10 +679,41 @@ audio:-moz-read-only {
     box-shadow: none !important;
     line-height: 1 !important;
 }
+/* Labels beside their dropdown, not above (theme, output format and channel): at the size of the value beside them,
+   the labels above a field (sliders...) stay small */
+#gr_theme .container, #gr_output_format_list .container, #gr_output_channel_list .container {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 6px !important;
+}
+#gr_output_format_list .container, #gr_output_channel_list .container {
+    gap: 10px !important;
+}
+#gr_theme span[data-testid="block-info"], #gr_output_format_list span[data-testid="block-info"], #gr_output_channel_list span[data-testid="block-info"] {
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+    font-size: var(--input-text-size) !important;
+    white-space: nowrap !important;
+}
+#gr_theme .wrap, #gr_output_format_list .container > .wrap, #gr_output_channel_list .container > .wrap {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
 /* Remove any default gap spacing in its parent row if needed */
 #gr_row_ui_language {
     gap: 0 !important;
     align-items: center !important;
+}
+#gr_row_ui_left, #gr_row_ui_right {
+    align-items: center !important;
+}
+#gr_row_ui_right {
+    justify-content: flex-end !important;
+}
+/* gradio renders min-width: 0 on a Markdown: on a narrow screen the sides squeezed the version out */
+#gr_version_markdown {
+    min-width: 160px !important;
 }
 #gr_tooltips,
 #gr_tooltips .wrap,
@@ -763,4 +856,97 @@ audio:-moz-read-only {
 @keyframes spin {
 	0% { transform: rotate(0deg); }
 	100% { transform: rotate(360deg); }
+}
+/* Icons: header.js gives a glyph button (▶ 🗑 🔒 ✔...) its data-icon and keeps it in step when the glyph changes.
+   The glyph stays the button text (screen readers) but is hidden, the icon is a mask in the button text color,
+   so it follows every theme. Last in the file: same specificity as the font sizes above, it comes after them */
+button[data-icon], .confirm-buttons .btn[data-icon] {
+	font-size: 0 !important;
+	/* the glyph, zero wide, stays a flex item: space-evenly (.gr-blocks-buttons) or a gap moved the icon off center */
+	justify-content: center !important;
+	gap: 0 !important;
+}
+button[data-icon]::before, .confirm-buttons .btn[data-icon]::before {
+	content: "" !important;
+	display: inline-block !important;
+	flex: 0 0 auto !important;
+	width: 24px !important;
+	height: 24px !important;
+	background-color: currentColor !important;
+	-webkit-mask: var(--e2a-icon) center / contain no-repeat !important;
+	mask: var(--e2a-icon) center / contain no-repeat !important;
+}
+.micro-btn[data-icon]::before {
+	width: 15px !important;
+	height: 15px !important;
+}
+.accordion-block-reset[data-icon]::before {
+	width: 20px !important;
+	height: 20px !important;
+}
+#gr_blocks_nav button[data-icon]::before {
+	width: 28px !important;
+	height: 28px !important;
+}
+.gr-convert-btn[data-icon]::before, .gr-abs-upload-btn[data-icon]::before {
+	width: 34px !important;
+	height: 34px !important;
+}
+/* the e2a logo (tools/icons/appLogo.png) as a line icon: open book, text on a page, level bars on the other */
+[data-icon="logo"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 6.5C10 5 7 4.4 2.5 4.8v13.6c4.5-.4 7.5.2 9.5 1.6 2-1.4 5-2 9.5-1.6V4.8C17 4.4 14 5 12 6.5zM12 6.5V20'/><path d='M5 9h4.5M5 12h4.5M5 15h3.5'/><path d='M14.5 16v-2.5M17 16v-4.5M19.5 16V9'/></svg>");
+}
+[data-icon="play"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M7 4.5v15l12-7.5z'/></svg>");
+}
+[data-icon="pause"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9 5v14M15 5v14'/></svg>");
+}
+[data-icon="trash"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v6M14 11v6'/></svg>");
+}
+[data-icon="lock"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><rect x='5' y='11' width='14' height='9' rx='2'/><path d='M8 11V8a4 4 0 0 1 8 0v3'/></svg>");
+}
+[data-icon="key"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='8' cy='16' r='4'/><path d='M11 13l9-9M16 8l3 3M14 10l2 2'/></svg>");
+}
+[data-icon="preview"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M10 8.5v7l6-3.5z'/></svg>");
+}
+[data-icon="check"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5l4.5 4.5L19 7.5'/></svg>");
+}
+[data-icon="x"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M6 6l12 12M18 6L6 18'/></svg>");
+}
+[data-icon="download"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4v11M7 10l5 5 5-5M5 20h14'/></svg>");
+}
+[data-icon="edit"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20h4L19 9l-4-4L4 16z'/><path d='M13 7l4 4'/></svg>");
+}
+[data-icon="rebuild"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4'/></svg>");
+}
+[data-icon="reset"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6'/></svg>");
+}
+[data-icon="search"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='11' cy='11' r='6.5'/><path d='M16 16l4 4'/></svg>");
+}
+[data-icon="upload"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M12 20V9M7 14l5-5 5 5M5 4h14'/></svg>");
+}
+[data-icon="arrow-left"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M19 12H5M11 6l-6 6 6 6'/></svg>");
+}
+[data-icon="arrow-right"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12h14M13 6l6 6-6 6'/></svg>");
+}
+[data-icon="chevron-left"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M15 6l-6 6 6 6'/></svg>");
+}
+[data-icon="chevron-right"] {
+	--e2a-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M9 6l6 6-6 6'/></svg>");
 }

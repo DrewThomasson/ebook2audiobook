@@ -50,7 +50,8 @@ from lib.classes.non_text_filter import NonTextFilter
 from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
-from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert
+from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, XttsVoiceConverter
+from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
 from lib.conf import no_proxy_host
@@ -268,6 +269,7 @@ class SessionContext:
             "voice_dir": None,
             "voice_map": {},
             "voice_default_alert": None,
+            "vc_alert": False,
             "ebook_selected": None,
             "custom_model": None,
             # set from the start, never None: events of the same session can run while the GUI restores it
@@ -496,7 +498,8 @@ def check_programs(prog_name:str, command:str, options:str)->bool:
             stderr=subprocess.PIPE,
             check=True,
             text=True,
-            encoding='utf-8'
+            encoding='utf-8',
+            errors='replace'
         )
         return True
     except FileNotFoundError:
@@ -1096,30 +1099,113 @@ def normalize_epub_zip(session_id:str, file_input:str)->str|None:
         exception_alert(session_id, error)
     return None
 
-def read_text_file(path:str)->str:
-    # a .txt is not always UTF-8: Windows Notepad's "Unicode" writes UTF-16 with a BOM (FF FE), older files use a
-    # local code page. Decode by BOM (UTF-32 LE before UTF-16 LE, both start with FF FE), then UTF-8, then
-    # charset_normalizer's guess (a requests dependency), then cp1252 and latin-1, which never fails
-    with open(path, 'rb') as f:
-        raw = f.read()
-    for bom, codec in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'), (codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
-        if raw.startswith(bom):
-            return raw.decode(codec)
-    try:
-        return raw.decode('utf-8')
-    except UnicodeDecodeError:
-        pass
+def legacy_codepages(lang:str|None)->list[str]:
+    if not lang:
+        return []
+    if lang in language_legacy_codepages:
+        return language_legacy_codepages[lang]
+    return script_legacy_codepages.get(language_mapping.get(lang, {}).get('script'), [])
+
+def decode_noise(text:str)->float:
+    # share of the non-ASCII characters that are symbols or control characters: a wrong single byte code page turns
+    # letters into them (Polish ś ą of an iso8859_2 file read as cp1250's ¶ ±), the right one seldom shows many
+    sample = text[:1000000]
+    non_ascii = len(re.findall(r'[^\x00-\x7f]', sample))
+    return len(re.findall(r'(?=[^\x00-\x7f])[\p{S}\p{C}]', sample)) / non_ascii if non_ascii else 0.0
+
+def decode_guess(raw:bytes, lang:str|None=None)->str:
+    # charset_normalizer's guess (a requests dependency) among the legacy code pages of the book's language, then among
+    # all, then those code pages, cp1252 and latin-1 strictly, latin-1 never fails. Unhinted it ranks close single byte
+    # code pages badly: a cp1252 French .txt came out cp1257 (ç -> ē, à -> ą). A text written in another script than
+    # its language's finds no match among them and gets the unhinted guess
+    codepages = legacy_codepages(lang)
     try:
         from charset_normalizer import from_bytes
+        if codepages:
+            rank = {codecs.lookup(cp).name: i for i, cp in enumerate(codepages)}
+            matches = list(from_bytes(raw, cp_isolation=codepages))
+            if matches:
+                # ranked by noise, then charset_normalizer's own chaos and coherence: chaos alone preferred cp1250 for
+                # an iso8859_2 Polish .txt, and charset_normalizer 3.4 gives a koi8_r Russian .txt read as cp1251 no
+                # chaos either. Ties left (cp949 / euc_kr, big5hkscs / cp950 on common text) go to the first, the superset
+                ranked = [(round(decode_noise(text), 2), round(m.chaos, 2), -round(m.coherence, 2), rank.get(codecs.lookup(m.encoding).name, len(rank)), text) for m in matches for text in [str(m)]]
+                return min(ranked)[4]
         best = from_bytes(raw).best()
         if best is not None:
             return str(best)
     except Exception:
         pass
+    for codec in codepages + ['cp1252']:
+        try:
+            return raw.decode(codec)
+        except UnicodeDecodeError:
+            pass
+    return raw.decode('latin-1')
+
+def decode_utf8_lossy(raw:bytes)->tuple[str, int, bool]:
+    # UTF-8 with its bad bytes dropped, how many were dropped, and whether UTF-8 dominates: the bytes that formed
+    # multi-byte characters outnumber the dropped ones. A GBK or cp1252 text forms multi-byte UTF-8 only by chance,
+    # a UTF-8 text with a few corrupt bytes forms little else
+    text = raw.decode('utf-8', errors='ignore')
+    kept = len(text.encode('utf-8'))
+    dropped = len(raw) - kept
+    multibyte = kept - len(text.encode('ascii', errors='ignore'))
+    return text, dropped, multibyte > dropped
+
+def read_text_file(path:str, lang:str|None=None)->str:
+    # a .txt is not always UTF-8: Windows Notepad's "Unicode" writes UTF-16 with a BOM (FF FE), older files use a
+    # local code page. Decode by BOM (UTF-32 LE before UTF-16 LE, both start with FF FE), then UTF-8, then a guess
+    # hinted by lang, the book's ISO-639-3 language
+    with open(path, 'rb') as f:
+        raw = f.read()
+    for bom, codec in ((codecs.BOM_UTF32_LE, 'utf-32'), (codecs.BOM_UTF32_BE, 'utf-32'), (codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
+        if raw.startswith(bom):
+            try:
+                return raw.decode(codec)
+            except UnicodeDecodeError:
+                pass
+            if codec != 'utf-8-sig':
+                # a truncated last code unit or a lone surrogate: the BOM still names the codec
+                return raw.decode(codec, errors='ignore')
+            # a BOM vouches for the head of the file only: crash report 81e0f6a94f4f435c, a Chinese .txt whose
+            # 'utf-8-sig' decode raised on a stray 0xbc at byte 42280. The body goes the BOM-less way below
+            raw = raw[len(bom):]
+            break
     try:
-        return raw.decode('cp1252')
+        return raw.decode('utf-8')
     except UnicodeDecodeError:
-        return raw.decode('latin-1')
+        pass
+    if not decode_utf8_lossy(raw)[2]:
+        return decode_guess(raw, lang)
+    # UTF-8 with damage: a truncated multi-byte character, a stray byte from a bad copy or download, chapters pasted
+    # in from a GBK or cp1252 file. A guess over the whole file finds no codec for such a mix and ends on latin-1,
+    # which garbles every character. Repaired line by line instead (0x0A is never inside a UTF-8, GBK, Big5 or
+    # Shift_JIS character): a line still UTF-8 at heart drops its bad bytes, the others are decoded together by guess
+    lines = []
+    foreign = {}
+    dropped = 0
+    for i, line in enumerate(raw.split(b'\n')):
+        try:
+            lines.append(line.decode('utf-8'))
+            continue
+        except UnicodeDecodeError:
+            pass
+        line_text, line_dropped, line_utf8 = decode_utf8_lossy(line)
+        if line_utf8:
+            lines.append(line_text)
+            dropped += line_dropped
+        else:
+            lines.append('')
+            foreign[i] = line
+    if foreign:
+        decoded = decode_guess(b'\n'.join(foreign.values()), lang).split('\n')
+        if len(decoded) != len(foreign):
+            decoded = [decode_guess(line, lang) for line in foreign.values()]
+        for i, line_text in zip(foreign, decoded):
+            lines[i] = line_text
+    msg = legends['msg_txt_encoding_repaired'].format(file=Path(path).name, dropped=dropped, lines=len(foreign))
+    print(msg)
+    return '\n'.join(lines)
 
 def convert2epub(session_id:str)->bool:
     session = context.get_session(session_id)
@@ -1151,7 +1237,7 @@ def convert2epub(session_id:str)->bool:
                 file_ext = '.epub'
             if file_ext == '.txt':
                 # written back below as plain UTF-8 for ebook-convert, whatever the source encoding
-                text = read_text_file(file_input)
+                text = read_text_file(file_input, session['language'])
                 text = text.replace('\r\n', '\n')
                 text = re.sub(r'\n{2,}', f".{TTS_SML['pause']['static']}", text)
                 with open(file_input, 'w', encoding='utf-8') as f:
@@ -1412,6 +1498,10 @@ def convert2epub(session_id:str)->bool:
                 stderr=subprocess.PIPE,
                 text=True,
                 encoding='utf-8',
+                # calibre is a frozen python that ignores PYTHONUTF8: on Windows its --verbose log (title, authors,
+                # paths) comes in the ANSI code page, and a strict decode killed subprocess' reader thread (crash
+                # report 9b817267de6f4244, Russian Windows: byte 0xc0, 'А' in cp1251), stdout and stderr then None
+                errors='replace',
                 env=env
             )
             if result.returncode != 0:
@@ -2469,7 +2559,7 @@ def natural_sort_key(path:str)->list:
 
 def get_sanitized(str:str, replacement:str='_')->str:
     str = str.replace('&', 'And')
-    forbidden_chars = r'[<>:"/\\|?*\x00-\x1F ()]'
+    forbidden_chars = r'[<>:"/\\|?*\x00-\x1F ().,;]'
     sanitized = re.sub(r'\s+', replacement, str)
     sanitized = re.sub(forbidden_chars, replacement, sanitized)
     sanitized = sanitized.strip('_')
@@ -3161,43 +3251,21 @@ def foreign2latin(text:str, base_lang:str)->str:
         except Exception:
             return unidecode(word)
 
-    # Protect ALL SML tags using the global grammar
-    protected:dict[str, str] = {}
-    for i, m in enumerate(SML_TAG_PATTERN.finditer(text)):
-        key:str = f'__TTS_MARKER_{i}__'
-        protected[key] = m.group(0)
-        text = text.replace(m.group(0), key)
-    tokens:list[str] = re.findall(r"\w+|[^\w\s]", text, re.UNICODE)
-    buf:list[str] = []
-    for t in tokens:
-        if t in protected:
-            buf.append(t)
-        elif re.match(r"^\w+$", t):
-            buf.append(_romanize(t))
-        else:
-            buf.append(t)
-    out: str = ''
-    joiners = ("'", "\u2018", "\u2019")  # stay glued to the next word (contractions)
-    for i, t in enumerate(buf):
-        if i == 0:
-            out += t
-        else:
-            prev = buf[i - 1]
-            prev_is_word = bool(re.match(r"^\w+$", prev))
-            curr_is_word = bool(re.match(r"^\w+$", t))
-            prev_is_protected = prev in protected
-            curr_is_protected = t in protected
-            if prev_is_word and curr_is_word:
-                out += ' ' + t
-            elif prev_is_protected or curr_is_protected:
-                out += ' ' + t
-            elif not prev_is_word and not prev_is_protected and curr_is_word and prev not in joiners:
-                out += ' ' + t
-            else:
-                out += t
-    for k, v in protected.items():
-        out = out.replace(k, v)
-    return out
+    def _repl(m:re.Match)->str:
+        return _romanize(m.group())
+
+    # words are romanized in place, what is between them (hyphens, apostrophes, slashes, spaces) stays as written.
+    # rebuilding the spacing from split tokens glued a space after any sign (well-known -> well- known, and/or -> and/ or),
+    # the spacing of real punctuation (, . ! ?) is normalized later by normalize_text(). SML tags are never romanized
+    word_pattern = re.compile(r'\w+')
+    out:list[str] = []
+    last = 0
+    for m in SML_TAG_PATTERN.finditer(text):
+        out.append(word_pattern.sub(_repl, text[last:m.start()]))
+        out.append(m.group(0))
+        last = m.end()
+    out.append(word_pattern.sub(_repl, text[last:]))
+    return ''.join(out)
 
 def normalize_sml_tags(text:str)->tuple[bool, str]:
     out = []
@@ -3397,14 +3465,32 @@ def text_hash(text:str)->str:
     # block_hash() cannot be used here since a fresh parse has empty sentences and default voice/engine.
     return hashlib.sha1(' '.join((text or '').split()).encode('utf-8')).hexdigest()
 
+def file_in_use(e:BaseException)->bool:
+    # Windows' sharing violation (WinError 32) or lock violation (33): another program holds the file open
+    return isinstance(e, PermissionError) and getattr(e, 'winerror', None) in (32, 33)
+
+def remove_path(path:str, attempts:int=10, delay:float=0.5)->None:
+    # a file or a folder tree, gone when this returns. On Windows a file another program holds open cannot be deleted
+    # (WinError 32): an antivirus or Windows Search reading a sentence file e2a just wrote lets go within a second or
+    # two, an audio player or Explorer's preview pane holds it until closed (crash report 37f7ed23c768f51c: a resumed
+    # conversion resetting a block, 25.flac in use). Retried for about 5 s, a tree going on from where it stopped,
+    # then the last error is raised for the caller to tell the user (file_in_use())
+    for attempt in range(attempts):
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            elif os.path.lexists(path):
+                os.unlink(path)
+            return
+        except PermissionError as e:
+            if attempt == attempts - 1 or not file_in_use(e):
+                raise
+            time.sleep(delay)
+
 def purge_block_audio(session:dict, block_id:str)->None:
     try:
-        ch_file = os.path.join(session['chapters_dir'], f'{block_id}.{default_audio_proc_format}')
-        if os.path.exists(ch_file):
-            os.unlink(ch_file)
-        block_dir = os.path.join(session['sentences_dir'], block_id)
-        if os.path.isdir(block_dir):
-            shutil.rmtree(block_dir)
+        remove_path(os.path.join(session['chapters_dir'], f'{block_id}.{default_audio_proc_format}'))
+        remove_path(os.path.join(session['sentences_dir'], block_id))
     except Exception as e:
         error = f'purge_block_audio() error: {e}'
         print(error)
@@ -3682,12 +3768,8 @@ def convert_chapters2audio(session_id:str)->bool:
     progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
 
     def _reset_chapter_file(block_id:str)->None:
-        ch_file = os.path.join(session['chapters_dir'], f'{block_id}.{default_audio_proc_format}')
-        if os.path.exists(ch_file):
-            os.unlink(ch_file)
-        block_dir = os.path.join(session['sentences_dir'], block_id)
-        if os.path.isdir(block_dir):
-            shutil.rmtree(block_dir)
+        remove_path(os.path.join(session['chapters_dir'], f'{block_id}.{default_audio_proc_format}'))
+        remove_path(os.path.join(session['sentences_dir'], block_id))
 
     def _check_block_sentences(block_id:str, sentences:list)->set:
         block_dir = os.path.join(session['sentences_dir'], block_id)
@@ -3715,6 +3797,17 @@ def convert_chapters2audio(session_id:str)->bool:
             msg = legends['msg_preparing_conversion']
             progress_bar(0.0, desc=msg)
         print(f'*********** Session: {session_id} **************\n{session_info}')
+        # each conversion tells again that the voice cloning on top of a built-in voice engine makes it longer
+        session['vc_alert'] = False
+        # the voices first, before the TTS engine loads: the session voice and the blocks' in the XTTS language
+        # (translate_voice()), its XTTS gone from memory by then. convert_ebook() did the session voice, this one catches
+        # the voices picked in the blocks editor since and the blocks of a resumed conversion still in english
+        error = translate_session_voice(session_id)
+        if error is None:
+            error = translate_block_voices(session_id)
+        if error is not None:
+            show_alert(session_id, {'type': 'warning', 'msg': error})
+            return False
         try:
             tts_manager = TTSManager(session)
         except Exception as e:
@@ -3764,33 +3857,6 @@ def convert_chapters2audio(session_id:str)->bool:
         blocks_saved = session['blocks_saved']
         prev_blocks_list = blocks_saved.get('blocks', [])
         prev_blocks = {b['id']: b for b in prev_blocks_list} if isinstance(prev_blocks_list, list) else prev_blocks_list
-        xtts_languages = default_engine_settings[TTS_ENGINES['XTTS']].get('languages', {})
-        _lang = session['language']
-        if session.get('translate_enabled') and session.get('translate'):
-            _lang = session['translate']
-        if _lang != 'eng' and _lang in xtts_languages:
-            is_voice_changed = False
-            voice_cache = {}
-            for block in blocks:
-                old_voice = block.get('voice')
-                if old_voice in voice_cache:
-                    new_voice = voice_cache[old_voice]
-                else:
-                    if old_voice is None:
-                        new_voice = None
-                    else:
-                        new_voice, error = tts_manager.set_voice(old_voice)
-                        if new_voice is None and error is not None:
-                            show_alert(session_id, {'type': 'warning', 'msg': error})
-                            return False
-                    voice_cache[old_voice] = new_voice
-                if new_voice != old_voice:
-                    is_voice_changed = True
-                    block['voice'] = new_voice
-            if is_voice_changed:
-                blocks_current['blocks'] = blocks
-                session['blocks_current'] = blocks_current
-                save_db_blocks(session_id)
         total_chapters = sum(1 for b in blocks if b['keep'] and b['text'].strip())
         if total_chapters == 0:
             show_alert(session_id, {'type': 'warning', 'msg': legends['msg_no_chapters_found']})
@@ -3817,7 +3883,7 @@ def convert_chapters2audio(session_id:str)->bool:
                 if session['cancellation_requested']:
                     return False
                 ch_num += 1
-                block_id = block['id']
+                block_id = get_sanitized(str(block['id']))
                 sentences = block['sentences']
                 block_len = len(sentences)
                 valid_idx = {i for i,s in enumerate(sentences) if any(c.isalnum() for c in s.strip())}
@@ -3849,8 +3915,8 @@ def convert_chapters2audio(session_id:str)->bool:
                     show_alert(session_id, {'type': 'info', 'msg': legends['msg_chapter_changed'].format(chapter=ch_num, block=x)})
                     _reset_chapter_file(block_id)
                 elif x == block_resume and not block_changed:
-                    if sentence_resume == 0 and os.path.isdir(block_dir):
-                        shutil.rmtree(block_dir)
+                    if sentence_resume == 0:
+                        remove_path(block_dir)
                     start_sentence = sentence_resume
                 show_alert(session_id, {'type': 'info', 'msg': legends['msg_chapter_containing'].format(chapter=ch_num, block=x, count=block_len)})
                 os.makedirs(block_dir, exist_ok=True)
@@ -3912,6 +3978,13 @@ def convert_chapters2audio(session_id:str)->bool:
             conversion = True
             return True
     except Exception as e:
+        if file_in_use(e):
+            # another program kept a file of this conversion open past remove_path()'s retries: the user's to close,
+            # not a bug. The conversion resumes from here once it is
+            session['status'] = status_tags['READY']
+            error = legends['error_file_in_use'].format(file=e.filename)
+            show_alert(session_id, {'type': 'error', 'msg': error})
+            return False
         DependencyError(e)
         exception_alert(session_id, f'convert_chapters2audio() error: {e}')
         return False
@@ -4080,7 +4153,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 '-show_entries', 'stream=codec_name,sample_rate,sample_fmt',
                 '-of', 'default=nokey=1:noprint_wrappers=1', combined_audio
             ]
-            probe = subprocess.run(ffprobe_cmd, capture_output=True, text=True)
+            probe = subprocess.run(ffprobe_cmd, capture_output=True, text=True, errors='replace')
             if probe.returncode != 0:
                 error = f'ffprobe failed for {combined_audio}: {probe.stderr.strip()}'
                 print(error)
@@ -4257,7 +4330,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 error = legends['error_block_no_sentences'].format(block=x, id=block['id'])
                 print(error)
                 return None
-            block_id = block['id']
+            block_id = get_sanitized(str(block['id']))
             fname = f'{block_id}.{default_audio_proc_format}'
             fpath = os.path.join(session['chapters_dir'], fname)
             if not os.path.exists(fpath):
@@ -4327,7 +4400,11 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
             mix_dir = os.path.join(concat_dir, f'interludes_mix{part_suffix}')
             shutil.rmtree(mix_dir, ignore_errors=True)
             os.makedirs(mix_dir, exist_ok=True)
-            probe = subprocess.run([ffprobe, '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels,sample_fmt,bits_per_raw_sample', '-of', 'json', os.path.join(session['chapters_dir'], chapter_files[indices[0]])], capture_output=True, text=True)
+            if not ffprobe:
+                error = legends['error_ffmpeg_not_found']
+                print(error)
+                return None
+            probe = subprocess.run([ffprobe, '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels,sample_fmt,bits_per_raw_sample', '-of', 'json', os.path.join(session['chapters_dir'], chapter_files[indices[0]])], capture_output=True, text=True, errors='replace')
             stream = (json.loads(probe.stdout or '{}').get('streams') or [{}])[0]
             voice_rate = int(stream.get('sample_rate', default_audio_proc_samplerate))
             voice_layout = 'mono' if int(stream.get('channels', 1)) == 1 else 'stereo'
@@ -4436,7 +4513,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                     fade_out = rnd.uniform(*interlude_fade_out_range)
                     # end of the last sentence = chapter end minus its trailing silence
                     window = min(20.0, durations[idx])
-                    detect = subprocess.run([ffmpeg, '-hide_banner', '-nostats', '-sseof', f'-{window:.3f}', '-i', str(chapter_path), '-af', 'silencedetect=noise=-50dB:d=0.3', '-f', 'null', '-'], capture_output=True, text=True)
+                    detect = subprocess.run([ffmpeg, '-hide_banner', '-nostats', '-sseof', f'-{window:.3f}', '-i', str(chapter_path), '-af', 'silencedetect=noise=-50dB:d=0.3', '-f', 'null', '-'], capture_output=True, text=True, errors='replace')
                     silence_starts = [float(v) for v in re.findall(r'silence_start: (-?[\d.]+)', detect.stderr)]
                     silence_ends = [float(v) for v in re.findall(r'silence_end: (-?[\d.]+)', detect.stderr)]
                     trailing = 0.0
@@ -4849,7 +4926,10 @@ def get_compatible_tts_engines(language:str)->list[str]:
 
 def get_compatible_devices(tts_engine:str)->list[tuple]:
     # the devices the engine runs on that this machine has, in the devices order, as (label, proc) dropdown choices
-    engine_devices = default_engine_settings[tts_engine]['devices']
+    # .get(): a session may carry an engine name no longer in default_engine_settings (a renamed or removed engine
+    # restored from a persisted Gradio state after an update): without "devices" here it would raise KeyError and
+    # crash _update_gr_device_list() instead of offering an empty device list
+    engine_devices = default_engine_settings.get(tts_engine, {}).get('devices', [])
     return [
         (name, device['proc'])
         for name, device in devices.items()
@@ -5042,6 +5122,13 @@ def convert_ebook(args:dict)->tuple:
             session['custom_model'] =  args['custom_model']
             session['fine_tuned'] = str(args['fine_tuned'])
             session['voice'] = args.get('voice', None)
+            if session['voice'] is None:
+                # no voice given (headless without --voice): the engine's default one, set before the resume prompt
+                # compares it with the last conversion's and before the first step speaks it in the XTTS language
+                session['voice'] = engine_default_voice(session_id)
+            if not session['is_gui_process']:
+                # headless: the GUI's voice list warning, before the ebook is extracted
+                alert_vc_cpu(session_id, session, session['voice'])
             session['xtts_temperature'] = float(args['xtts_temperature']) if args.get('xtts_temperature') not in (None, '') else default_engine_settings[TTS_ENGINES['XTTS']]['temperature']
             session['xtts_codec_temperature'] = float(args['xtts_codec_temperature']) if args.get('xtts_codec_temperature') not in (None, '') else default_engine_settings[TTS_ENGINES['XTTS']]['codec_temperature']
             session['xtts_length_penalty'] = float(args['xtts_length_penalty']) if args.get('xtts_length_penalty') not in (None, '') else default_engine_settings[TTS_ENGINES['XTTS']]['length_penalty']
@@ -5143,17 +5230,6 @@ def convert_ebook(args:dict)->tuple:
                                     error = legends['error_custom_model_invalid'].format(name=os.path.basename(f))
                             except ModuleNotFoundError as e:
                                 error = legends['error_no_presets_module'].format(engine=session['tts_engine'], e=e)
-                    if session.get('voice'):
-                        voice_name = os.path.splitext(os.path.basename(session['voice']))[0].replace('&', 'And')
-                        voice_name = get_sanitized(voice_name)
-                        final_voice_file = os.path.join(session['voice_dir'], f'{voice_name}.wav')
-                        if not os.path.exists(final_voice_file):
-                            extractor = VoiceExtractor(session, session['voice'], voice_name)
-                            voice_status, msg = extractor.extract_voice()
-                            if voice_status:
-                                session['voice'] = final_voice_file
-                            else:
-                                error = f'VoiceExtractor.extract_voice() failed! {msg}'
             if error is None:
                 if prepare_dirs(session_id):
                     session['ebook'] = os.path.join(session['process_dir'], ebook_file)
@@ -5165,7 +5241,7 @@ def convert_ebook(args:dict)->tuple:
                     # CPU (or another GPU) behind the user's back. The engine's own devices first (default_engine_settings
                     # "devices", the same list gradio's device dropdown offers), then the machine
                     device_error = None
-                    engine_devices = default_engine_settings[session['tts_engine']]['devices']
+                    engine_devices = default_engine_settings.get(session['tts_engine'], {}).get('devices', [])
                     if session['device'] not in engine_devices:
                         device_error = legends['error_device_engine'].format(engine=session['tts_engine'], device=session['device'].upper(), devices=', '.join(d.upper() for d in engine_devices))
                     # a GPU fault earlier in this process (illegal memory access...) lost its GPU context: nothing loads
@@ -5265,6 +5341,10 @@ def convert_ebook(args:dict)->tuple:
                         error = device_error
                     elif float(total_vram_gb) >= float(device_vram_required):
                         show_alert(session_id, {"type": "info", "msg": msg_extra})
+                        # the voice first, before the ebook: in the XTTS language, then (CLI) cleaned into the session
+                        error = prepare_session_voice(session_id, args.get('voice') is not None)
+                        if error is not None:
+                            return error, False
                         session['epub_path'] = os.path.join(session['process_dir'], f"__{session['filename_noext']}.epub")
                         session['blocks_orig_json'] = os.path.join(session['process_dir'], f"{file_prefixes['clone']}{session['filename_noext']}.json")
                         session['blocks_saved_json']   = os.path.join(session['process_dir'], f"{file_prefixes['saved']}{session['filename_noext']}.json")
@@ -5731,6 +5811,129 @@ def unload_tts_manager(tts_manager:Any)->None:
         error = f'unload_tts_manager() error: {e}'
         print(error)
 
+voice_translation_lock = threading.Lock()
+
+def translate_voice(session_id:str, voice:str|None)->tuple:
+    # an eng voice (XTTS built-in speakers, library voices) listed for an XTTS language is spoken in it by XTTS, the first
+    # thing a conversion does, before the ebook and the TTS engine: voices/<lang> keeps it, the conversion reads with it
+    # and the voice list offers it after, so the user can listen to it in that language. Once per voice and language,
+    # then reused. Any other voice is read as it is. Returns (the voice to read with, error)
+    session = context.get_session(session_id)
+    if not (session and session.get('id', False)) or not isinstance(voice, str) or not os.path.isfile(voice):
+        return voice, None
+    xtts = TTS_ENGINES['XTTS']
+    language = session['translate'] if session.get('translate_enabled') and session.get('translate') else session['language']
+    if language == 'eng' or language not in default_engine_settings[xtts].get('languages', {}):
+        return voice, None
+    try:
+        rel = Path(os.path.abspath(voice)).relative_to(voices_dir)
+    except ValueError:
+        return voice, None
+    # voices/__bark, voices/__piper (an engine's own speakers), voices/__sessions (the user's voices, in their language)
+    if len(rel.parts) < 2 or rel.parts[0].startswith('__') or rel.parts[0] == language:
+        return voice, None
+    key = f'{xtts}-internal'
+    # one XTTS at a time: sessions converting together with the same voice, the second one then finds it converted
+    with voice_translation_lock:
+        was_loaded = key in loaded_tts
+        converter = None
+        try:
+            converter = XttsVoiceConverter(session)
+            converted = converter.convert(voice)
+            if converted:
+                return converted, None
+            error = legends['error_voice_translation'].format(voice=Path(voice).stem, language=language_mapping.get(language, {}).get('name', language))
+            return None, error
+        except Exception as e:
+            error = f'translate_voice() error: {e}'
+            return None, error
+        finally:
+            # an XTTS loaded here is left on CPU: freed, the TTS engine (XTTS too) loads its own on its device
+            if not was_loaded:
+                loaded_tts.pop(key, None)
+            if converter is not None:
+                converter.cleanup_memory()
+            converter = None
+
+def engine_default_voice(session_id:str)->str|None:
+    # the voice TTSUtils._set_voice() reads when none is given: the preset's. None for an engine speaking with its own
+    # speakers (tts_engines_with_inner_speaker) and for a custom model (its own voice file)
+    session = context.get_session(session_id)
+    if not (session and session.get('id', False)):
+        return None
+    if session.get('custom_model') is not None or session.get('tts_engine') in tts_engines_with_inner_speaker:
+        return None
+    try:
+        return load_engine_presets(session['tts_engine']).get(session.get('fine_tuned'), {}).get('voice')
+    except Exception:
+        return None
+
+def prepare_session_voice(session_id:str, is_voice_given:bool)->str|None:
+    # the first thing a conversion does, once the device can run it: the voice spoken in the XTTS language, then on the
+    # command line cleaned into the session voices (VoiceExtractor). In this order: voices/__sessions/voice-<id>/<lang>
+    # names the language, a voice copied there in english was then read as that language's and never converted
+    session = context.get_session(session_id)
+    error = translate_session_voice(session_id)
+    if error is not None:
+        return error
+    # only a voice given on the command line: the engine's default one (no --voice) is a voice library file, never cleaned
+    if not session['is_gui_process'] and is_voice_given and session.get('voice'):
+        voice_name = os.path.splitext(os.path.basename(session['voice']))[0].replace('&', 'And')
+        voice_name = get_sanitized(voice_name)
+        final_voice_file = os.path.join(session['voice_dir'], f'{voice_name}.wav')
+        if not os.path.exists(final_voice_file):
+            extractor = VoiceExtractor(session, session['voice'], voice_name)
+            voice_status, msg = extractor.extract_voice()
+            if voice_status:
+                session['voice'] = final_voice_file
+            else:
+                error = f'VoiceExtractor.extract_voice() failed! {msg}'
+                return error
+    return None
+
+def translate_block_voices(session_id:str)->str|None:
+    # the blocks' voices and their global voice (sync_globals_to_blocks() anchor) in the XTTS language (translate_voice())
+    session = context.get_session(session_id)
+    if not (session and session.get('id', False)):
+        return None
+    blocks_current = session.get('blocks_current') or {}
+    blocks = blocks_current.get('blocks') or []
+    voice_cache = {}
+    is_voice_changed = False
+    for holder in [blocks_current, *blocks]:
+        if 'voice' not in holder:
+            continue
+        old_voice = holder['voice']
+        if old_voice not in voice_cache:
+            new_voice, error = translate_voice(session_id, old_voice)
+            if error is not None:
+                return error
+            voice_cache[old_voice] = new_voice
+        if voice_cache[old_voice] != old_voice:
+            holder['voice'] = voice_cache[old_voice]
+            is_voice_changed = True
+    if is_voice_changed:
+        blocks_current['blocks'] = blocks
+        session['blocks_current'] = blocks_current
+        save_db_blocks(session_id)
+    return None
+
+def translate_session_voice(session_id:str)->str|None:
+    # the session voice in the XTTS language (translate_voice()), and the ebooks of a directory read with it
+    session = context.get_session(session_id)
+    if not (session and session.get('id', False)):
+        return None
+    voice = session.get('voice')
+    translated, error = translate_voice(session_id, voice)
+    if error is not None:
+        return error
+    if translated != voice:
+        session['voice'] = translated
+        voice_map = dict(session.get('voice_map') or {})
+        if voice in voice_map.values():
+            session['voice_map'] = {ebook: (translated if ebook_voice == voice else ebook_voice) for ebook, ebook_voice in voice_map.items()}
+    return None
+
 def cleanup_models_cache()->None:
     try:
         active_models = {
@@ -5791,6 +5994,28 @@ def show_alert(session_id:str|None, state:dict|None)->None:
                                 gr.Info(state['msg'])
                             elif state['type'] == 'success':
                                 gr.Success(state['msg'])
+
+def alert_vc_cpu(session_id:str, session:DictProxy, voice:str|None)->None:
+    # a voice other than Internal on CPU, for an engine that converts it (tts_engines_with_vc): kNN-VC runs on every
+    # sentence and the cloned voice loses quality. Told when the voice or the device changes in the GUI, at the start of a
+    # headless conversion, and again by TTSUtils._alert_vc() at the first converted sentence. As the engines decide: not
+    # for their own speakers, a custom model's voice file (headless: the model still its zip, named as its folder will
+    # be), nor KittenTTS 2 (clones it itself)
+    engine = session.get('tts_engine')
+    if voice is None or session.get('device') != devices['CPU']['proc'] or engine not in tts_engines_with_vc:
+        return
+    custom_model = session.get('custom_model')
+    if custom_model is None and Path(voice).stem in default_engine_settings[engine].get('voices', {}):
+        return
+    if custom_model is not None and Path(voice).stem in (os.path.basename(custom_model), Path(custom_model).stem):
+        return
+    if engine == TTS_ENGINES['KITTENTTS']:
+        language = session['translate'] if session.get('translate_enabled') and session.get('translate') else session.get('language')
+        checkpoint = load_engine_presets(engine).get(session.get('fine_tuned'), {}).get('checkpoints', {}).get(language)
+        if checkpoint is None or checkpoint['family'] == 'kitten2':
+            return
+    msg = legends['msg_vc_knnvc_degraded'].format(engine=engine, vc_model=default_vc_model_cpu.rsplit('/', 1)[-1], internal=legends['gr_voice_list_default'])
+    show_alert(session_id, {'type': 'warning', 'msg': msg})
 
 def exception_alert(session_id:str|None, error:str|None)->None:
     if error is not None:

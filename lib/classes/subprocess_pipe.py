@@ -263,29 +263,52 @@ class SubprocessPipe:
 
     def _busy_notices(self, done:threading.Event)->None:
         # a reply can take minutes (a long sentence on CPU): every busy_notice_seconds tell the user the worker is still
-        # on it and how many cores it keeps busy, so a slow worker (cores busy) and a stuck one (idle) read apart in a log
+        # on it and how many cores it keeps busy, so a slow worker (cores busy) and a stuck one (idle) read apart in a log.
+        # The cores of its whole process tree: the audio.cpp worker only waits on HTTP while its audiocpp_server child
+        # does the work, so the worker alone always read 0.0
         import time
+        procs = {}
         try:
             import psutil
             worker = psutil.Process(self.process.pid)
-            worker.cpu_percent(None)
             total = psutil.cpu_count() or '?'
         except Exception:
             worker, total = None, '?'
+
+        def tree_cores()->str:
+            # cpu_percent(None) is the share since the previous call on the same Process object: one object per pid,
+            # kept from one notice to the next (a child seen for the first time reads 0.0, then its real share)
+            nonlocal worker
+            try:
+                members = [worker] + worker.children(recursive=True)
+            except Exception:
+                worker = None
+                return '?'
+            usage = 0.0
+            alive = set()
+            for member in members:
+                proc = procs.setdefault(member.pid, member)
+                try:
+                    usage += proc.cpu_percent(None)
+                    alive.add(member.pid)
+                except Exception:
+                    pass
+            for pid in set(procs) - alive:
+                del procs[pid]
+            return f'{usage / 100:.1f}'
+
+        if worker is not None:
+            tree_cores()
         start = time.monotonic()
         while not done.wait(self.busy_notice_seconds):
-            cores = '?'
-            if worker is not None:
-                try:
-                    cores = f'{worker.cpu_percent(None) / 100:.1f}'
-                except Exception:
-                    worker = None
+            cores = tree_cores() if worker is not None else '?'
             msg = legends['msg_worker_busy'].format(seconds=int(time.monotonic() - start), cores=cores, total=total)
             print(msg)
 
-    def send(self, request:dict)->dict:
+    def send(self, request:dict, on_progress:Callable[[float], None]|None=None)->dict:
         # one request line out, one reply line back. The lock serializes callers
-        # (one worker = one model in memory), so threads take turns.
+        # (one worker = one model in memory), so threads take turns. A long request may
+        # be preceded by {"progress": 0..1} lines (no "ok"): to on_progress, else the bar.
         with self._lock:
             try:
                 if not self.keep_alive or self.process is None or self.process.poll() is not None:
@@ -295,7 +318,15 @@ class SubprocessPipe:
                 done = threading.Event()
                 threading.Thread(target=self._busy_notices, args=(done,), daemon=True).start()
                 try:
-                    line = self.process.stdout.readline()
+                    while True:
+                        line = self.process.stdout.readline()
+                        reply = json.loads(line) if line else None
+                        if not (isinstance(reply, dict) and 'progress' in reply and 'ok' not in reply):
+                            break
+                        if on_progress is not None:
+                            on_progress(float(reply['progress']))
+                        else:
+                            self._emit_progress(float(reply['progress']) * 100.0)
                 finally:
                     done.set()
                 if not line:
@@ -304,6 +335,6 @@ class SubprocessPipe:
                     except Exception:
                         pass
                     return {'ok': False, 'error': legends['error_worker_exited'].format(code=self.process.poll())}
-                return json.loads(line)
+                return reply
             except Exception as e:
                 return {'ok': False, 'error': legends['error_subprocess'].format(e=e)}

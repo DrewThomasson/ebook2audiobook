@@ -81,6 +81,14 @@ vulkan_loader = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'Syste
 device_info_json = '.device_info.json'
 # the GPU the user picked when several can run e2a (DeviceInstaller.choose_gpu)
 gpu_choice_file = '.gpu_choice'
+# the GPU probe's verdicts that torch cannot run on this machine's GPUs, one per backend (DeviceInstaller.gpu_verdict_save):
+# the next starts skip that backend and take Vulkan or the CPU, until the torch row, the GPUs, the driver (CUDA, XPU)
+# or HSA_OVERRIDE_GFX_VERSION (ROCm) change
+gpu_verdict_file = '.gpu_unusable'
+# per GPU backend: the env flag that makes torch report no device once the probe found torch cannot run on its GPUs
+# (components/sitecustomize.py, the engines' workers), and its vendor and runtime names for the messages
+gpu_unusable_flags = {devices['CUDA']['proc']: 'E2A_CUDA_UNUSABLE', devices['ROCM']['proc']: 'E2A_ROCM_UNUSABLE', devices['XPU']['proc']: 'E2A_XPU_UNUSABLE'}
+gpu_runtime_names = {devices['CUDA']['proc']: ('NVIDIA', 'CUDA'), devices['ROCM']['proc']: ('AMD', 'ROCm'), devices['XPU']['proc']: ('Intel', 'XPU')}
 device_info_dict = {"gpu_count": 0, "gpu_backend": None}
 
 default_device = devices['CPU']['proc']
@@ -192,7 +200,7 @@ multiprocessing_tempdir_patch()
 # cannot load everywhere: FFmpeg 8 on Windows, ROCm builds) and allowlists coqui's config for torch.load. When this
 # interpreter did not run it (copy missing, app.py started another way), it runs here, before torch/torchaudio import.
 # The launchers refresh the copy only when they run: started another way, app.py can run an older one, missing the
-# patches added since (E2A_XPU_UNUSABLE). This one then runs too, its hook goes first in sys.meta_path and takes
+# patches added since (E2A_XPU_UNUSABLE, E2A_CUDA_UNUSABLE, E2A_ROCM_UNUSABLE). This one then runs too, its hook goes first in sys.meta_path and takes
 # torch/torchaudio over from the old one
 def sitecustomize_patch()->None:
     sitecustomize_src = os.path.join(os.path.dirname(root_dir), 'components', 'sitecustomize.py')
@@ -216,6 +224,8 @@ def sitecustomize_patch()->None:
             module.patch_torchaudio(sys.modules['torchaudio'])
         if 'torch' in sys.modules and hasattr(module, 'patch_torch_xpu'):
             module.patch_torch_xpu(sys.modules['torch'])
+        if 'torch' in sys.modules and hasattr(module, 'patch_torch_cuda'):
+            module.patch_torch_cuda(sys.modules['torch'])
     except Exception as e:
         error = f'sitecustomize_patch(): {e}'
         print(error)
@@ -285,7 +295,10 @@ os.environ['OMP_NUM_THREADS'] = '1'
 os.environ['SYCL_IN_MEM_CACHE_EVICTION_THRESHOLD'] = str(512 * 1024 * 1024)
 if DEVICE_SYSTEM == systems['WINDOWS']:
     os.environ['ESPEAK_DATA_PATH'] = os.path.expandvars(r"%USERPROFILE%\scoop\apps\espeak-ng\current\espeak-ng-data")
-if not any(_v in os.environ for _v in ('ROCR_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES')):
+# no GPU visibility asked: e2a runs on GPU 0 alone. e2a's own pin, not the user's: install_device_packages() lets the
+# ROCm probe see every GPU and moves it to the first one torch runs on
+rocm_visible_pinned = not any(_v in os.environ for _v in ('ROCR_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES'))
+if rocm_visible_pinned:
     os.environ['ROCR_VISIBLE_DEVICES'] = '0'
     os.environ['HIP_VISIBLE_DEVICES'] = '0'
 
@@ -495,6 +508,7 @@ default_output_format = 'm4b'
 default_output_channel = 'mono' # mono or stereo
 default_output_split = False
 default_output_split_hours = '6' # if the final output exceeds output_split_hours * 2 hours, the final file is split by output_split_hours plus any remaining time.
+default_voice_separation_engine = 'voice_isolator' # background removal of an uploaded voice: 'demucs' (htdemucs, torch) or 'voice_isolator' (Inworld Voice Isolator on audio.cpp, GPU devices only: demucs on CPU or if it cannot run)
 default_abs_url = 'http://127.0.0.1:13378'
 default_abs_api_token = ''
 default_abs_library = ''

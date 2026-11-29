@@ -13,6 +13,8 @@
 #             file converts its output with the --vc-model (Seed-VC)
 #   stdin  -> --vc-only (the VC stage of e2a's built-in voice engines, VoiceConversion): --model/--family is the VC model
 #             and the only op is {"op": "vc", "source" (the wav to convert), "voice" (the voice file), "file"}
+#             --vc-task s2s (the voice isolator of VoiceExtractor): no voice, the only op is {"op": "s2s", "source", "file"},
+#             sent in --s2s-chunk windows: {"progress": done / total} lines (0..1) come before its reply
 #   stdout <- {"ok": true, "file": "..."}
 #             {"ok": false, "error": "...", "oom": bool, "server_exited": bool}
 #   EOF on stdin -> the server is stopped, exit 0
@@ -45,6 +47,12 @@ def main()->int:
     parser.add_argument('--vc-model', default='')
     parser.add_argument('--vc-family', default='seed_vc')
     parser.add_argument('--vc-route', default='')
+    # the VC model's task in the server: vc (Seed-VC, Chatterbox), svc (SoulX-Singer), s2s (voice isolator, no voice)
+    parser.add_argument('--vc-task', choices=['vc', 'svc', 's2s'], default='vc')
+    parser.add_argument('--vc-options', default='{}')
+    # s2s: the window and overlap of the model's own offline rendering (voice isolator: 12 s, 2 s), --samplerate its rate
+    parser.add_argument('--s2s-chunk', type=float, default=12.0)
+    parser.add_argument('--s2s-overlap', type=float, default=2.0)
     parser.add_argument('--vc-only', action='store_true')
     parser.add_argument('--samplerate', type=int, default=24000)
     args = parser.parse_args()
@@ -55,13 +63,16 @@ def main()->int:
     # transcripts outlive the worker: a voice already transcribed never loads the ASR model again
     transcripts_file = os.path.join(server_dir, '.e2a_transcripts.json')
     ref_fallback = json.loads(args.ref_fallback)
+    request_defaults = json.loads(args.request_options)
+    # tries of a sentence whose generation ran to max_tokens before the model's end code
+    eoc_attempts = 3
     asr_wanted = args.clone and args.ref_text != 'none' and bool(args.asr_model)
     vc_wanted = not args.clone and bool(args.vc_model)
     # ggml's CPU pool (also the CPU side of GPU backends): physical cores on x86 (SMT siblings slow ggml down), all elsewhere
     threads = max(1, (os.cpu_count() or 2) // (2 if platform.machine().lower() in ('x86_64', 'amd64') else 1))
     # --vc-only: the model is the VC one (same id as the lazy VC entry below), resident before the server listens
-    models = [{'id': 'e2a-vc' if args.vc_only else 'e2a', 'family': args.family, 'path': os.path.abspath(args.model), 'task': 'vc' if args.vc_only else 'tts', 'mode': 'offline'}]
-    for key, value in (('load_options', json.loads(args.load_options)), ('session_options', json.loads(args.session_options)), ('default_request_options', json.loads(args.request_options))):
+    models = [{'id': 'e2a-vc' if args.vc_only else 'e2a', 'family': args.family, 'path': os.path.abspath(args.model), 'task': args.vc_task if args.vc_only else 'tts', 'mode': 'offline'}]
+    for key, value in (('load_options', json.loads(args.load_options)), ('session_options', json.loads(args.session_options)), ('default_request_options', request_defaults)):
         if value:
             models[0][key] = value
     if asr_wanted:
@@ -69,7 +80,7 @@ def main()->int:
         models.append({'id': 'e2a-asr', 'family': args.asr_family, 'path': os.path.abspath(args.asr_model), 'task': 'asr', 'mode': 'offline', 'lazy': True})
     if vc_wanted:
         # lazy: loaded with the first sentence spoken in a picked voice, then kept for the session
-        models.append({'id': 'e2a-vc', 'family': args.vc_family, 'path': os.path.abspath(args.vc_model), 'task': 'vc', 'mode': 'offline', 'lazy': True})
+        models.append({'id': 'e2a-vc', 'family': args.vc_family, 'path': os.path.abspath(args.vc_model), 'task': args.vc_task, 'mode': 'offline', 'lazy': True})
     # max_loaded_models 0: loading the ASR or VC model must not evict the TTS one. busy_timeout_ms 0: this worker sends one
     # request at a time, nothing to wait for
     config = {'host': '127.0.0.1', 'port': 0, 'backend': args.backend, 'threads': threads, 'lazy_load': False, 'max_loaded_models': 0, 'busy_timeout_ms': 0, 'models': models}
@@ -87,7 +98,7 @@ def main()->int:
         try:
             with open(pid_file, 'r') as f:
                 old_pid = int(f.read().strip())
-            comm = subprocess.run(['ps', '-p', str(old_pid), '-o', 'comm='], capture_output=True, text=True).stdout.strip()
+            comm = subprocess.run(['ps', '-p', str(old_pid), '-o', 'comm='], capture_output=True, text=True, errors='replace').stdout.strip()
             if comm.endswith('audiocpp_server'):
                 os.kill(old_pid, signal.SIGKILL)
         except Exception:
@@ -221,7 +232,7 @@ def main()->int:
             src = os.path.join(work_dir, f'ref_{len(refs)}_src.wav')
             dst = os.path.join(work_dir, f'ref_{len(refs)}.wav')
             # any format e2a accepts -> mono 16-bit (ffmpeg is on e2a's PATH); the server resamples per model
-            run = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', voice, '-t', '120', '-ac', '1', '-ar', str(sr), '-sample_fmt', 's16', src], capture_output=True, text=True)
+            run = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', voice, '-t', '120', '-ac', '1', '-ar', str(sr), '-sample_fmt', 's16', src], capture_output=True, text=True, errors='replace')
             if run.returncode != 0:
                 raise RuntimeError(f'ffmpeg cannot read {voice}: {run.stderr.strip()[-300:]}')
             with wave.open(src, 'rb') as w:
@@ -263,7 +274,7 @@ def main()->int:
                 if text_key not in transcripts:
                     # Qwen3-ASR reads 16 kHz mono; automatic language (the voice's language is not the book's)
                     dst_16k = os.path.join(work_dir, f'ref_{len(refs)}_16k.wav')
-                    run = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', dst, '-ac', '1', '-ar', '16000', '-sample_fmt', 's16', dst_16k], capture_output=True, text=True)
+                    run = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', dst, '-ac', '1', '-ar', '16000', '-sample_fmt', 's16', dst_16k], capture_output=True, text=True, errors='replace')
                     if run.returncode != 0:
                         raise RuntimeError(f'ffmpeg cannot resample {dst}: {run.stderr.strip()[-300:]}')
                     sys.stderr.write(f'audiocpp worker: transcribing the reference clip of {os.path.basename(voice)}\n')
@@ -289,8 +300,67 @@ def main()->int:
                     raise RuntimeError(f'no transcript for the reference clip of {voice}: {args.family} cannot clone without one')
             refs[key] = (dst, text)
             return refs[key]
-        # no route = the family's default (seed_vc: v2_vc)
+        # no route = the family's default (seed_vc: v2_vc); options: the VC model's request options (SoulX-Singer:
+        # auto_pitch_shift)
         vc_route = {'route': args.vc_route} if args.vc_route else {}
+        vc_options = json.loads(args.vc_options)
+        if vc_options:
+            vc_route['options'] = vc_options
+        vc_op = 's2s' if args.vc_task == 's2s' else 'vc'
+
+        def read_pcm(path:str, dst:str)->array.array:
+            # any audio (float WAV included) -> mono 16-bit at --samplerate, as samples
+            run = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', path, '-ac', '1', '-ar', str(args.samplerate), '-sample_fmt', 's16', dst], capture_output=True, text=True, errors='replace')
+            if run.returncode != 0:
+                raise RuntimeError(f'ffmpeg cannot read {path}: {run.stderr.strip()[-300:]}')
+            with wave.open(dst, 'rb') as w:
+                pcm = array.array('h', w.readframes(w.getnframes()))
+            if sys.byteorder == 'big':
+                pcm.byteswap()
+            return pcm
+
+        def write_pcm(pcm:array.array, dst:str)->None:
+            if sys.byteorder == 'big':
+                pcm = array.array('h', pcm)
+                pcm.byteswap()
+            with wave.open(dst, 'wb') as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(args.samplerate)
+                w.writeframes(pcm.tobytes())
+
+        def s2s(source:str, dst:str)->None:
+            # the offline voice isolator renders --s2s-chunk windows overlapping --s2s-overlap: the same windows go one per
+            # request, so e2a's bar follows them, and are joined with a linear crossfade over each overlap
+            src = read_pcm(source, os.path.join(work_dir, 's2s_source.wav'))
+            size = max(1, int(args.s2s_chunk * args.samplerate))
+            overlap = min(size - 1, max(0, int(args.s2s_overlap * args.samplerate)))
+            starts = [0]
+            while starts[-1] + size < len(src):
+                starts.append(starts[-1] + size - overlap)
+            out = array.array('h')
+            chunk_in = os.path.join(work_dir, 's2s_chunk_in.wav')
+            chunk_out = os.path.join(work_dir, 's2s_chunk_out.wav')
+            for done, start in enumerate(starts, 1):
+                write_pcm(src[start:start + size], chunk_in)
+                result = json.loads(post('/v1/tasks/run', {'model': 'e2a-vc', 'request': {'audio': chunk_in}}, 1800))
+                if not result.get('audio'):
+                    raise RuntimeError(f"{args.family} returned no audio: {str(result)[:200]}")
+                with open(chunk_out, 'wb') as f:
+                    f.write(base64.b64decode(result['audio']))
+                part = read_pcm(chunk_out, os.path.join(work_dir, 's2s_chunk_pcm.wav'))
+                # the window's length exactly, so the next one still lines up
+                expected = min(size, len(src) - start)
+                part = part[:expected]
+                if len(part) < expected:
+                    part.extend([0] * (expected - len(part)))
+                fade = min(len(out) - start, len(part))
+                for i in range(fade):
+                    t = (i + 1) / (fade + 1)
+                    out[start + i] = int(round(out[start + i] * (1.0 - t) + part[i] * t))
+                out.extend(part[fade:])
+                proto.write(json.dumps({'progress': round(done / len(starts), 4)}) + '\n')
+            write_pcm(out, dst)
         proto.write(json.dumps({'ready': True, 'samplerate': args.samplerate, 'backend': args.backend, 'port': config['port']}) + '\n')
         while True:
             raw = sys.stdin.buffer.readline()
@@ -301,12 +371,16 @@ def main()->int:
             except Exception as e:
                 proto.write(json.dumps({'ok': False, 'error': f'bad request: {e}', 'oom': False}) + '\n')
                 continue
-            if req.get('op') != ('vc' if args.vc_only else 'tts'):
+            if req.get('op') != (vc_op if args.vc_only else 'tts'):
                 proto.write(json.dumps({'ok': False, 'error': f"unknown op {req.get('op')!r}", 'oom': False}) + '\n')
                 continue
             try:
                 if server.poll() is not None:
                     raise RuntimeError(f'audiocpp_server exited ({server.poll()}): ' + ' | '.join(state['tail'][-5:]))
+                if args.vc_only and vc_op == 's2s':
+                    s2s(os.path.abspath(req['source']), req['file'])
+                    proto.write(json.dumps({'ok': True, 'file': req['file']}) + '\n')
+                    continue
                 if args.vc_only:
                     # the source file -> the voice file's reference clip (Seed-VC resamples both itself)
                     clip, _ = reference(req['voice'])
@@ -344,7 +418,19 @@ def main()->int:
                         convert_to = clip
                 if options:
                     body['options'] = options
-                audio = post('/v1/audio/speech', body, 1800)
+                # an AR model that misses its end code samples on to max_tokens (Higgs: "reached max_tokens before EOC")
+                # and the conversion would stop on that sentence: no seed sent = a new random one per try
+                sampled = 'seed' not in options and 'seed' not in request_defaults
+                for attempt in range(1, (eoc_attempts if sampled else 1) + 1):
+                    try:
+                        audio = post('/v1/audio/speech', body, 1800)
+                        break
+                    except RuntimeError as e:
+                        if 'reached max_tokens' not in str(e) or not sampled:
+                            raise
+                        if attempt >= eoc_attempts:
+                            raise RuntimeError(f'{e} ({attempt} tries)') from e
+                        sys.stderr.write(f'audiocpp worker: {args.family} reached max_tokens before its end, try {attempt + 1}/{eoc_attempts} with a new seed\n')
                 if not audio.startswith(b'RIFF'):
                     raise RuntimeError(f'not a WAV reply: {audio[:200]!r}')
                 if convert_to:
