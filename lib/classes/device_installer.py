@@ -409,24 +409,34 @@ class DeviceInstaller():
         # version compatibility: cu126 runs on any 12.x driver, cu13x needs a 13.x one). Asked in a child: no CUDA
         # context in this process, the parent of every worker
         probe = '\n'.join([
-            'import ctypes, sys',
+            'import ctypes, json, sys',
             'try:',
             '    cuda = ctypes.CDLL("libcuda.so.1")',
             'except OSError:',
             '    sys.exit(1)',
             'version, count = ctypes.c_int(0), ctypes.c_int(0)',
             'cuda.cuDriverGetVersion(ctypes.byref(version))',
+            'gpus = []',
             'if cuda.cuInit(0) == 0:',
             '    cuda.cuDeviceGetCount(ctypes.byref(count))',
-            'print(version.value, count.value)'
+            '    for i in range(count.value):',
+            '        dev, major, minor, name = ctypes.c_int(0), ctypes.c_int(0), ctypes.c_int(0), ctypes.create_string_buffer(256)',
+            '        cuda.cuDeviceGet(ctypes.byref(dev), i)',
+            # CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR 75, _MINOR 76
+            '        cuda.cuDeviceGetAttribute(ctypes.byref(major), 75, dev)',
+            '        cuda.cuDeviceGetAttribute(ctypes.byref(minor), 76, dev)',
+            '        cuda.cuDeviceGetName(name, 256, dev)',
+            '        gpus.append([major.value, minor.value, name.value.decode(errors="replace")])',
+            'print(json.dumps({"driver": version.value, "count": count.value, "gpus": gpus}))'
         ])
-        driver, count = 0, 0
+        driver, count, gpus = 0, 0, []
         try:
             result = subprocess.run([sys.executable, '-I', '-c', probe], capture_output=True, text=True, errors='replace', timeout=60)
             if result.returncode == 0:
-                driver, count = (int(v) for v in result.stdout.split())
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            driver, count = 0, 0
+                answer = json.loads(result.stdout.strip().splitlines()[-1])
+                driver, count, gpus = int(answer['driver']), int(answer['count']), answer['gpus']
+        except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError):
+            driver, count, gpus = 0, 0, []
         if count < 1:
             return legends['msg_cuda_image_no_gpu'].format(tag=tag)
         # cuDriverGetVersion: 1000 * major + 10 * minor, 12040 = CUDA 12.4
@@ -434,6 +444,13 @@ class DeviceInstaller():
         m = re.fullmatch(r'(?:win-)?cu(\d+)(\d)', tag)
         if m and driver_major < int(m.group(1)):
             return legends['msg_cuda_image_driver_old'].format(tag=tag, version=f'{driver_major}.{driver_minor}', major=m.group(1))
+        # torch's cu128 and later builds carry no kernels below Turing (compute capability 7.5: Maxwell, Pascal, Volta),
+        # "no kernel image is available" at the first op. The native install keeps such GPUs on cu126 (cuda_tag), an
+        # image has the one torch it was built with (crash report 8cf7442c1e2b7c29: a Tesla P4 on a cu130 image, whose
+        # torch was then replaced by hand with a cu126 one missing its CUDA libraries). One newer GPU keeps CUDA
+        caps = [gpu for gpu in gpus if gpu[0] > 0]
+        if m and (int(m.group(1)), int(m.group(2))) >= (12, 8) and caps and all((gpu[0], gpu[1]) < (7, 5) for gpu in caps):
+            return legends['msg_cuda_image_gpu_old'].format(tag=tag, gpu=caps[0][2], cap=f'{caps[0][0]}.{caps[0][1]}')
         return None
 
     def get_package_version(self, pkg:str)->Union[str, bool]:
