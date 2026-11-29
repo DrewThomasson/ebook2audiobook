@@ -4137,20 +4137,11 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 ffmpeg_metadata += f"{tag('description')}={session['metadata']['description']}\n"
             if session['metadata'].get('publisher') and (is_mp4_like or is_mp3):
                 ffmpeg_metadata += f"{tag('publisher')}={session['metadata']['publisher']}\n"
-            if session['metadata'].get('published'):
-                try:
-                    if '.' in session['metadata']['published']:
-                        year = datetime.strptime(session['metadata']['published'], '%Y-%m-%dT%H:%M:%S.%f%z').year
-                    else:
-                        year = datetime.strptime(session['metadata']['published'], '%Y-%m-%dT%H:%M:%S%z').year
-                except Exception:
-                    year = datetime.now().year
-            else:
-                year = datetime.now().year
-            if is_vorbis:
+            # "date" for every format: it becomes TDRC in mp3 (a "year" key ends up in TXXX:year) and the date tag
+            # Audiobookshelf and most players read in mp4/m4b. No year in the book: no tag, rather than the current one
+            year = get_publication_year(session['metadata'].get('date'))
+            if year:
                 ffmpeg_metadata += f"{tag('date')}={year}\n"
-            else:
-                ffmpeg_metadata += f"{tag('year')}={year}\n"
             if session['metadata'].get('identifiers') and isinstance(session['metadata']['identifiers'], dict):
                 if is_mp3 or is_mp4_like:
                     isbn = session['metadata']['identifiers'].get('isbn')
@@ -4874,6 +4865,17 @@ def ellipsize_utf8_bytes(s:str, max_bytes:int, ellipsis:str='…')->str:
             break
         out.extend(b)
     return out.decode('utf-8') + ellipsis
+
+def get_publication_year(date:str|None)->str|None:
+    # dc:date is ISO 8601 and may be a year alone, a date or a date and time ("2023", "2023-04-18T04:00:00+00:00").
+    # Calibre, which every input goes through, writes 0101-01-01 when the date is unknown
+    m = re.match(r'\s*(\d{4})(?!\d)', str(date or ''))
+    if not m:
+        return None
+    year = int(m.group(1))
+    if year < 1000 or year > datetime.now().year + 1:
+        return None
+    return m.group(1)
 
 def sanitize_meta_chapter_title(title:str, max_bytes:int=140)->str:
     # avoid None and embedded NULs which some muxers accidentally keep
