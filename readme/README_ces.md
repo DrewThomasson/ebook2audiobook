@@ -938,7 +938,7 @@ Přijímáme jakýkoli druh hardwaru pro testování našeho vývoje, jako např
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Sada nástrojů pro hluboké učení pro převod textu na řeč, testovaná ve výzkumu a výrobě.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- Rychlý a lokální neurální převod textu na řeč.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- ggml inferenční kód pro Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) – kód inference ggml pro ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) – kód inference ggml pro Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- All-in-one, čistý C++ inferenční engine pro audio modely, poháněný ggml.
 
 <a id="special-thanks"></a>

@@ -938,7 +938,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- テキスト読み上げ用の深層学習ツールキット。研究および実稼働環境で実績あり。
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- 高速でローカルなニューラルテキスト読み上げエンジン。
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- Zonos2用のggml推論コード。
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ZONOS3-Miniのggml推論コード。
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- Zonos3-Miniのggml推論コード。
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- ggmlを搭載した、オーディオモデル用のオールインワンの純粋なC++推論エンジン。
 
 <a id="special-thanks"></a>

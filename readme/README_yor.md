@@ -938,7 +938,7 @@ A gba irú ohun-èlò èyíkéyìí láti dán ìdàgbàsókè wa wò bíi:
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Ohun èlò ìkẹ́kọ̀ọ́ tó jinlẹ̀ fún Text-to-Speech, tí a dán wò nínú ìwádìí àti ìṣẹ̀dá.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- Ẹ̀rọ ọ̀rọ̀-sí-ọ̀rọ̀ sísọ tí ó yá tí ó sì wà ní agbègbè.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- ggml kóódù ìfihàn fún Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- koodu ìfọkànsìn ggml fún ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- koodu ìfọkànsìn ggml fún Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) - Ẹrọ ìfihàn C++ tí ó mọ́ fún àwọn àwòṣe ohùn, tí ggml ń lò.
 
 <a id="special-thanks"></a>

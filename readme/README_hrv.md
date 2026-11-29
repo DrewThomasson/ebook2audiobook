@@ -938,7 +938,7 @@ Prihvaćamo bilo koju vrstu hardvera za testiranje našeg razvoja, kao što su:
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Alat za duboko učenje za pretvaranje teksta u govor, testiran u istraživanju i proizvodnji.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- Brzi lokalni neuronski mehanizam za pretvaranje teksta u govor.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- ggml zaključni kod za Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ggml kod za zaključivanje za ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ggml kod za inferenciju za Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- Višenamjenski, čisti C++ mehanizam za zaključivanje za audio modele, koji pokreće ggml.
 
 <a id="special-thanks"></a>

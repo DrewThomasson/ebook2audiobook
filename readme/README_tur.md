@@ -938,7 +938,7 @@ Geliştirmemizi test etmek için her türlü donanımı kabul ediyoruz, örneği
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Araştırma ve üretimde kendini kanıtlamış, metinden konuşmaya yönelik bir derin öğrenme araç seti.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- Hızlı ve yerel sinir ağı tabanlı metinden konuşmaya dönüştürme motoru.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- Zonos2 için ggml çıkarım kodu.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ZONOS3-Mini için ggml çıkarım kodu.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- Zonos3-Mini için ggml çıkarım kodu.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- Ggml ile çalışan, ses modelleri için hepsi bir arada, saf C++ çıkarım motoru.
 
 <a id="special-thanks"></a>

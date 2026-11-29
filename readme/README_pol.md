@@ -938,7 +938,7 @@ Przyjmujemy każdy rodzaj sprzętu do testowania naszego rozwoju, taki jak:
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) - Zestaw narzędzi do głębokiego uczenia się do zamiany tekstu na mowę, sprawdzony w badaniach i produkcji.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) - Szybki i lokalny neuronowy silnik przekształcania tekstu na mowę.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- kod wnioskowania ggml dla Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- kod wnioskowania ggml dla ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- kod wnioskowania ggml dla Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) - Uniwersalny, czysty silnik wnioskowania C++ dla modeli audio, zasilany przez ggml.
 
 <a id="special-thanks"></a>

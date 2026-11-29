@@ -938,7 +938,7 @@ Tunakubali aina yoyote ya maunzi ili kujaribu maendeleo yetu kama vile:
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Zana ya kujifunza kwa kina kwa ajili ya Maandishi-kwa-maongezi, iliyojaribiwa katika utafiti na uzalishaji.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- Injini ya haraka na ya ndani ya kubadilisha maandishi kuwa usemi kupitia mfumo wa neva.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- msimbo wa makisio ya ggml kwa ajili ya Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- msimbo wa makisio ya ggml kwa ajili ya ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- msimbo wa makisio ya ggml kwa ajili ya Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- Injini safi ya makadirio ya C++ kwa modeli za sauti, inayoendeshwa na ggml.
 
 <a id="special-thanks"></a>

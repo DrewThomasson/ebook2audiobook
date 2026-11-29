@@ -938,7 +938,7 @@ Vi tar emot alla typer av hårdvara för att testa vår utveckling, till exempel
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) - En djupinlärningsverktygslåda för text-till-tal, stridstestad inom forskning och produktion.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) - Snabb och lokal neural text-till-tal-motor.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- ggml inferenskod för Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) – ggml-inferenskod för ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) – ggml-inferenskod för Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) - En allt-i-ett, ren C++ inferensmotor för ljudmodeller, som drivs av ggml.
 
 <a id="special-thanks"></a>

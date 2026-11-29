@@ -938,7 +938,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) --用于文本转语音的深度学习工具包，在研究和生产中经过实战测试。
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) --快速和本地神经文本转语音引擎。
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- Zonos2的ggml推理代码。
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ZONOS3-Mini 的 ggml 推理代码。
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- Zonos3-Mini 的 ggml 推理代码。
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) --音频模型的一体化、纯C + +推理引擎，由ggml提供支持。
 
 <a id="special-thanks"></a>

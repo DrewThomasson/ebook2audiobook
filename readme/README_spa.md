@@ -938,7 +938,7 @@ Aceptamos cualquier tipo de hardware para probar nuestro desarrollo como:
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Un kit de herramientas de aprendizaje profundo para texto a voz, probado en batalla en investigación y producción.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- Motor de conversión de texto a voz neuronal rápido y local.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- ggml código de inferencia para Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- Código de inferencia ggml para ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- Código de inferencia ggml para Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- Un motor de inferencia todo en uno, puro C++ para modelos de audio, alimentado por ggml.
 
 <a id="special-thanks"></a>
