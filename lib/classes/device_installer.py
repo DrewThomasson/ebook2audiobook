@@ -2181,6 +2181,14 @@ class DeviceInstaller():
             # import ("cannot import name 'set_default_logger_callback' from 'onnxruntime.capi._pybind_state'").
             # runs on every pass, not only after an install, to also repair envs that already hold both
             self.finalize_exclusive_packages({'onnxruntime': onnx_pkg})
+            # check_numpy() keeps numpy below 2.4 (x86-64-v2 wheels) on an older CPU only when torch is installed: a later
+            # resolve of the requirements takes the newest one back (crash report 2d0ce596e20805a1: numpy 2.5.5 failing at
+            # import on Windows, "DLL initialization routine failed"). Checked on every pass where the OS says no SSE4.2
+            numpy_version = self.get_package_version('numpy')
+            cpu_flags = get_cpu_flags()
+            if numpy_version and cpu_flags and 'sse4_2' not in cpu_flags and platform.machine().lower() in (archs['X86_64'], archs['AMD64']) and self.version_tuple(numpy_version) >= self.version_tuple('2.4.0'):
+                if not self.check_numpy():
+                    return 1
         except Exception as e:
             error = f'install_python_packages() error: {e}'
             print(error)
