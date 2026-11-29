@@ -16,10 +16,23 @@
 #             --vc-task s2s (the voice isolator of VoiceExtractor): no voice, the only op is {"op": "s2s", "source", "file"},
 #             sent in --s2s-chunk windows: {"progress": done / total} lines (0..1) come before its reply
 #   stdout <- {"ok": true, "file": "..."}
-#             {"ok": false, "error": "...", "oom": bool, "server_exited": bool}
+#             {"ok": false, "error": "...", "oom": bool, "server_exited": bool, "runaway": bool}
+#             runaway: the model never reached its end on that text, every try (e2a splits the text then)
 #   EOF on stdin -> the server is stopped, exit 0
 import os, sys, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
 import urllib.request, urllib.error
+
+def exit_label(code:int|None)->str:
+    # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
+    # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex (0xc0000005 access violation, 0xc0000409 abort)
+    if code is not None and code < 0:
+        try:
+            return f'{code} {signal.Signals(-code).name}'
+        except ValueError:
+            pass
+    if code is not None and code >= 0xC0000000:
+        return f'{code:#010x}'
+    return str(code)
 
 def main()->int:
     # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so nothing else can ever
@@ -64,8 +77,10 @@ def main()->int:
     transcripts_file = os.path.join(server_dir, '.e2a_transcripts.json')
     ref_fallback = json.loads(args.ref_fallback)
     request_defaults = json.loads(args.request_options)
-    # tries of a sentence whose generation ran to max_tokens before the model's end code
+    # tries of a sentence whose sampling went astray: generation ran to max_tokens before the model's end code, or every
+    # candidate token came out invalid (Higgs: "sampler failed to select a codebook token")
     eoc_attempts = 3
+    runaway_errors = ('reached max_tokens', 'failed to select a codebook token')
     asr_wanted = args.clone and args.ref_text != 'none' and bool(args.asr_model)
     vc_wanted = not args.clone and bool(args.vc_model)
     # ggml's CPU pool (also the CPU side of GPU backends): physical cores on x86 (SMT siblings slow ggml down), all elsewhere
@@ -129,7 +144,7 @@ def main()->int:
         except Exception as e:
             job = None
             sys.stderr.write(f'audiocpp worker: no job object guard ({e})\n')
-    state = {'tail': []}
+    state = {'tail': [], 'readers': []}
     def drain(stream)->None:
         # stdout and stderr both go on to e2a's log; read to the end or a full pipe blocks the server
         for raw in iter(stream.readline, b''):
@@ -182,8 +197,9 @@ def main()->int:
                         f.write(str(server.pid))
                 except Exception:
                     pass
-            for stream in (server.stdout, server.stderr):
-                threading.Thread(target=drain, args=(stream,), daemon=True).start()
+            state['readers'] = [threading.Thread(target=drain, args=(stream,), daemon=True) for stream in (server.stdout, server.stderr)]
+            for reader in state['readers']:
+                reader.start()
             base = f"http://127.0.0.1:{config['port']}"
             # the listening banner goes to a block-buffered stdout and shows only at exit: poll /health instead
             while server.poll() is None:
@@ -201,7 +217,7 @@ def main()->int:
                 break
         if server.poll() is not None:
             tail = ' | '.join(l for l in state['tail'] if l.strip())
-            proto.write(json.dumps({'ready': False, 'error': f'audiocpp_server exited ({server.poll()}): {tail}'}) + '\n')
+            proto.write(json.dumps({'ready': False, 'error': f'audiocpp_server exited ({exit_label(server.poll())}): {tail}'}) + '\n')
             return 1
         def post(path:str, body:dict, timeout:float)->bytes:
             request = urllib.request.Request(base + path, data=json.dumps(body).encode('utf-8'), headers={'Content-Type': 'application/json'})
@@ -376,7 +392,7 @@ def main()->int:
                 continue
             try:
                 if server.poll() is not None:
-                    raise RuntimeError(f'audiocpp_server exited ({server.poll()}): ' + ' | '.join(state['tail'][-5:]))
+                    raise RuntimeError(f'audiocpp_server exited ({exit_label(server.poll())}): ' + ' | '.join(state['tail'][-5:]))
                 if args.vc_only and vc_op == 's2s':
                     s2s(os.path.abspath(req['source']), req['file'])
                     proto.write(json.dumps({'ok': True, 'file': req['file']}) + '\n')
@@ -426,11 +442,11 @@ def main()->int:
                         audio = post('/v1/audio/speech', body, 1800)
                         break
                     except RuntimeError as e:
-                        if 'reached max_tokens' not in str(e) or not sampled:
+                        if not any(s in str(e) for s in runaway_errors) or not sampled:
                             raise
                         if attempt >= eoc_attempts:
                             raise RuntimeError(f'{e} ({attempt} tries)') from e
-                        sys.stderr.write(f'audiocpp worker: {args.family} reached max_tokens before its end, try {attempt + 1}/{eoc_attempts} with a new seed\n')
+                        sys.stderr.write(f'audiocpp worker: {args.family} sampling went astray ({str(e).split(" HTTP 500 ", 1)[-1][:80]}), try {attempt + 1}/{eoc_attempts} with a new seed\n')
                 if not audio.startswith(b'RIFF'):
                     raise RuntimeError(f'not a WAV reply: {audio[:200]!r}')
                 if convert_to:
@@ -456,8 +472,15 @@ def main()->int:
                     server.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     pass
+                if server.poll() is not None and 'audiocpp_server exited' not in error:
+                    # the lost connection ("RemoteDisconnected") tells nothing: the cause is in the server's last lines
+                    # (CUDA error, GGML_ASSERT) and its exit code, carried after the ' | ' the engine reads its alert from
+                    for reader in state['readers']:
+                        reader.join(timeout=1)
+                    tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
+                    error += f' | audiocpp_server exited ({exit_label(server.poll())})' + (f': {tail}' if tail else '')
                 lowered = error.lower()
-                reply = {'ok': False, 'error': error, 'oom': any(s in lowered for s in ('out of memory', 'failed to allocate', 'insufficient_memory')), 'server_exited': server.poll() is not None}
+                reply = {'ok': False, 'error': error, 'oom': any(s in lowered for s in ('out of memory', 'failed to allocate', 'insufficient_memory')), 'server_exited': server.poll() is not None, 'runaway': any(s in error for s in runaway_errors)}
             proto.write(json.dumps(reply) + '\n')
         return 0
     finally:

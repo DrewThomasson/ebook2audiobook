@@ -13,6 +13,18 @@
 import os, sys, re, json, uuid, wave, math, array, base64, signal, argparse, threading, subprocess, unicodedata
 import urllib.request, urllib.error
 
+def exit_label(code:int|None)->str:
+    # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
+    # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex (0xc0000005 access violation, 0xc0000409 abort)
+    if code is not None and code < 0:
+        try:
+            return f'{code} {signal.Signals(-code).name}'
+        except ValueError:
+            pass
+    if code is not None and code >= 0xC0000000:
+        return f'{code:#010x}'
+    return str(code)
+
 # ZAC codec: 15 frames per second at 44.1 kHz (2940 samples per frame). An end of speech drains 11 more rows (the
 # delayed codebooks) before the server stops, inside max_tokens
 frame_rate = 15
@@ -131,13 +143,14 @@ def main()->int:
                 state['port'] = int(m.group(1))
                 port_found.set()
         port_found.set()
-    threading.Thread(target=read_stderr, daemon=True).start()
+    reader = threading.Thread(target=read_stderr, daemon=True)
+    reader.start()
     try:
         port_found.wait()
         if state['port'] is None:
             server.wait(timeout=10)
             tail = ' | '.join(l for l in state['tail'] if l.strip())
-            proto.write(json.dumps({'ready': False, 'error': f'zonos3-server exited ({server.poll()}): {tail}'}) + '\n')
+            proto.write(json.dumps({'ready': False, 'error': f'zonos3-server exited ({exit_label(server.poll())}): {tail}'}) + '\n')
             return 1
         base = f"http://127.0.0.1:{state['port']}"
         # never through a proxy: HTTP_PROXY would otherwise catch 127.0.0.1
@@ -167,7 +180,7 @@ def main()->int:
                 continue
             try:
                 if server.poll() is not None:
-                    raise RuntimeError(f'zonos3-server exited ({server.poll()}): ' + ' | '.join(state['tail'][-5:]))
+                    raise RuntimeError(f'zonos3-server exited ({exit_label(server.poll())}): ' + ' | '.join(state['tail'][-5:]))
                 text = req['text']
                 # runaway guard: a generation that misses its end token babbles up to max_frames; bound it by the text.
                 # CJK / fullwidth ~0.5 s per char, digits ~0.4 s (read as words), others 0.25 s, stretched for a slow
@@ -290,6 +303,12 @@ def main()->int:
                     server.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     pass
+                if server.poll() is not None and 'zonos3-server exited' not in error:
+                    # the lost connection ("RemoteDisconnected") tells nothing: the cause is in the server's last lines
+                    # (CUDA error, GGML_ASSERT) and its exit code, carried after the ' | ' the engine reads its alert from
+                    reader.join(timeout=1)
+                    tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
+                    error += f' | zonos3-server exited ({exit_label(server.poll())})' + (f': {tail}' if tail else '')
                 reply = {'ok': False, 'error': error, 'oom': 'out of memory' in error.lower() or 'failed to allocate' in error.lower(), 'server_exited': server.poll() is not None}
             proto.write(json.dumps(reply) + '\n')
         return 0
