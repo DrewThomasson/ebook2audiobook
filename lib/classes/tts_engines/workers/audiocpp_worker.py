@@ -22,6 +22,18 @@
 import os, sys, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
 import urllib.request, urllib.error
 
+def exit_label(code:int|None)->str:
+    # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
+    # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex (0xc0000005 access violation, 0xc0000409 abort)
+    if code is not None and code < 0:
+        try:
+            return f'{code} {signal.Signals(-code).name}'
+        except ValueError:
+            pass
+    if code is not None and code >= 0xC0000000:
+        return f'{code:#010x}'
+    return str(code)
+
 def main()->int:
     # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so nothing else can ever
     # write into the reply stream (e2a shows stderr in its log)
@@ -132,7 +144,7 @@ def main()->int:
         except Exception as e:
             job = None
             sys.stderr.write(f'audiocpp worker: no job object guard ({e})\n')
-    state = {'tail': []}
+    state = {'tail': [], 'readers': []}
     def drain(stream)->None:
         # stdout and stderr both go on to e2a's log; read to the end or a full pipe blocks the server
         for raw in iter(stream.readline, b''):
@@ -185,8 +197,9 @@ def main()->int:
                         f.write(str(server.pid))
                 except Exception:
                     pass
-            for stream in (server.stdout, server.stderr):
-                threading.Thread(target=drain, args=(stream,), daemon=True).start()
+            state['readers'] = [threading.Thread(target=drain, args=(stream,), daemon=True) for stream in (server.stdout, server.stderr)]
+            for reader in state['readers']:
+                reader.start()
             base = f"http://127.0.0.1:{config['port']}"
             # the listening banner goes to a block-buffered stdout and shows only at exit: poll /health instead
             while server.poll() is None:
@@ -204,7 +217,7 @@ def main()->int:
                 break
         if server.poll() is not None:
             tail = ' | '.join(l for l in state['tail'] if l.strip())
-            proto.write(json.dumps({'ready': False, 'error': f'audiocpp_server exited ({server.poll()}): {tail}'}) + '\n')
+            proto.write(json.dumps({'ready': False, 'error': f'audiocpp_server exited ({exit_label(server.poll())}): {tail}'}) + '\n')
             return 1
         def post(path:str, body:dict, timeout:float)->bytes:
             request = urllib.request.Request(base + path, data=json.dumps(body).encode('utf-8'), headers={'Content-Type': 'application/json'})
@@ -379,7 +392,7 @@ def main()->int:
                 continue
             try:
                 if server.poll() is not None:
-                    raise RuntimeError(f'audiocpp_server exited ({server.poll()}): ' + ' | '.join(state['tail'][-5:]))
+                    raise RuntimeError(f'audiocpp_server exited ({exit_label(server.poll())}): ' + ' | '.join(state['tail'][-5:]))
                 if args.vc_only and vc_op == 's2s':
                     s2s(os.path.abspath(req['source']), req['file'])
                     proto.write(json.dumps({'ok': True, 'file': req['file']}) + '\n')
@@ -459,6 +472,13 @@ def main()->int:
                     server.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     pass
+                if server.poll() is not None and 'audiocpp_server exited' not in error:
+                    # the lost connection ("RemoteDisconnected") tells nothing: the cause is in the server's last lines
+                    # (CUDA error, GGML_ASSERT) and its exit code, carried after the ' | ' the engine reads its alert from
+                    for reader in state['readers']:
+                        reader.join(timeout=1)
+                    tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
+                    error += f' | audiocpp_server exited ({exit_label(server.poll())})' + (f': {tail}' if tail else '')
                 lowered = error.lower()
                 reply = {'ok': False, 'error': error, 'oom': any(s in lowered for s in ('out of memory', 'failed to allocate', 'insufficient_memory')), 'server_exited': server.poll() is not None, 'runaway': any(s in error for s in runaway_errors)}
             proto.write(json.dumps(reply) + '\n')
