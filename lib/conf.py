@@ -415,6 +415,29 @@ def get_cpu_flags()->set:
         cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set()) | ({'asimddp', 'asimdhp'} if present(43) else set())
     return cpu_flags
 
+def has_vulkan_driver()->bool:
+    # Linux: a Vulkan driver manifest (ICD) where the system loader looks for one. The native Vulkan packages link the
+    # system libvulkan.so.1, which ffmpeg's libraries bring in even where no driver is: a CUDA Docker image (no Mesa, the
+    # NVIDIA runtime adds its Vulkan ICD only with the graphics capability), WSL2 without Mesa's dzn. There the server
+    # starts, then stops on "Vulkan backend requested but it is not registered" (crash report 3548dba2432446c8).
+    # A driver list set by the user is trusted. Windows and macOS: not checked (vulkan-1.dll comes with the GPU driver,
+    # the macOS Vulkan package brings MoltenVK)
+    if sys.platform != systems['LINUX']:
+        return True
+    if any(os.environ.get(name) for name in ('VK_DRIVER_FILES', 'VK_ICD_FILENAMES', 'VK_ADD_DRIVER_FILES')):
+        return True
+    home = os.path.expanduser('~')
+    config_dirs = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config')] + (os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':') + ['/etc', '/usr/local/etc']
+    # NixOS: the drivers live under /run/opengl-driver
+    data_dirs = [os.environ.get('XDG_DATA_HOME') or os.path.join(home, '.local', 'share')] + (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':') + ['/usr/local/share', '/usr/share', '/run/opengl-driver/share']
+    for base in dict.fromkeys(d for d in config_dirs + data_dirs if d):
+        try:
+            if any(name.endswith('.json') for name in os.listdir(os.path.join(base, 'vulkan', 'icd.d'))):
+                return True
+        except OSError:
+            continue
+    return False
+
 # ---------------------------------------------------------------------
 # TLS trust
 # ---------------------------------------------------------------------

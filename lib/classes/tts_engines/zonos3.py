@@ -4,7 +4,7 @@ from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.tts_engines.common.hf_download import hf_download
-from lib.conf import systems, get_cpu_flags
+from lib.conf import systems, get_cpu_flags, has_vulkan_driver
 from lib.lang import legends
 
 class Zonos3(TTSUtils, TTSRegistry, name='zonos3'):
@@ -119,11 +119,14 @@ class Zonos3(TTSUtils, TTSRegistry, name='zonos3'):
             cpu_flags = get_cpu_flags()
             glibc = platform.libc_ver()
             glibc_version = tuple(int(x) for x in re.findall(r'\d+', glibc[1])[:2]) if glibc[0] == 'glibc' and glibc[1] else (0, 0)
-            machine_desc = f'{sys.platform} {machine}' + (f' JetPack {jetpack}' if jetpack else '') + (f' sm_{board_sm}' if board_sm else '')
+            # a Vulkan package on a GPU device needs a Vulkan driver, not only the loader ffmpeg brings in
+            vulkan_skipped = gpu_wanted and not has_vulkan_driver() and any('vulkan' in k for k in candidates)
+            machine_desc = f'{sys.platform} {machine}' + (f' JetPack {jetpack}' if jetpack else '') + (f' sm_{board_sm}' if board_sm else '') + (', no Vulkan driver' if vulkan_skipped else '')
             usable = [
                 k for k in dict.fromkeys(candidates)
                 if k in packages and packages[k].get('enabled', True) and set(packages[k].get('cpu_flags', [])) <= cpu_flags
                 and Zonos3.gpu_crashes.get(k, 0) < 2
+                and not (vulkan_skipped and 'vulkan' in k)
                 and glibc_version >= tuple(int(x) for x in packages[k].get('glibc_min', '0.0').split('.'))
             ]
             if not usable:

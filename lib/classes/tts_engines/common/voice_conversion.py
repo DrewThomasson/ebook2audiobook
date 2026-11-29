@@ -3,7 +3,7 @@ from multiprocessing.managers import DictProxy
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.tts_engines.common.hf_download import hf_download
-from lib.conf import systems, devices, tts_dir, get_cpu_flags
+from lib.conf import systems, devices, tts_dir, get_cpu_flags, has_vulkan_driver
 from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_asr, audiocpp_repo
 from lib.lang import legends
 
@@ -204,11 +204,14 @@ class VoiceConversion(SubprocessPipe):
         glibc = platform.libc_ver()
         glibc_version = tuple(int(x) for x in re.findall(r'\d+', glibc[1])[:2]) if glibc[0] == 'glibc' and glibc[1] else (0, 0)
         mac_version = tuple(int(x) for x in (platform.mac_ver()[0] or '0').split('.')[:2]) if sys.platform == systems['MACOS'] else (0, 0)
-        machine_desc = f'{sys.platform} {machine}' + (f' JetPack {jetpack}' if jetpack else '') + (f' sm_{board_sm}' if board_sm else '')
+        # a Vulkan package on a GPU device needs a Vulkan driver, not only the loader ffmpeg brings in
+        vulkan_skipped = gpu_wanted and not has_vulkan_driver() and any(packages.get(k, {}).get('backend') == 'vulkan' for k in candidates)
+        machine_desc = f'{sys.platform} {machine}' + (f' JetPack {jetpack}' if jetpack else '') + (f' sm_{board_sm}' if board_sm else '') + (', no Vulkan driver' if vulkan_skipped else '')
         usable = [
             k for k in dict.fromkeys(candidates)
             if k in packages and packages[k].get('enabled', True) and set(packages[k].get('cpu_flags', [])) <= cpu_flags
             and VoiceConversion.gpu_crashes.get(k, 0) < 2
+            and not (vulkan_skipped and packages[k].get('backend') == 'vulkan')
             and glibc_version >= tuple(int(x) for x in packages[k].get('glibc_min', '0.0').split('.'))
             and mac_version >= tuple(int(x) for x in packages[k].get('macos_min', '0.0').split('.'))
         ]
