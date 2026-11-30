@@ -3801,6 +3801,17 @@ def build_interface(args:dict)->gr.Blocks:
                         return gr.update(interactive=False), gr.update(interactive=False), gr.update(visible=True), gr.update(visible=False), _update_gr_audiobook_list(session_id), (event + 1)
                 return tuple(gr.update() for _ in range(6))
 
+            def _change_gr_blocks_event(session_id:str)->tuple:
+                # the blocks preview conversion holds the session like _start_conversion(): without the task, a page reload
+                # or a second tab passes the is_busy() guard of _change_gr_restore_session() and set_session() replaces the
+                # session under it. convert_chapters2audio() keeps converting on the old session, then combine_audio_chapters()
+                # re-reads it by id and gets the fresh one (empty blocks_current proxy): KeyError 'blocks'
+                context_tracker.begin_task(session_id)
+                try:
+                    return finalize_audiobook(session_id)
+                finally:
+                    context_tracker.end_task(session_id)
+
             def _change_gr_restore_session(data:DictProxy|None, state:dict, req:gr.Request)->tuple:
                 try:
                     nonlocal models
@@ -5142,7 +5153,7 @@ def build_interface(args:dict)->gr.Blocks:
                 _chain_check_override(
                     _chain_refresh(
                         gr_blocks_event.change(
-                            fn=finalize_audiobook,
+                            fn=_change_gr_blocks_event,
                             inputs=[gr_session],
                             outputs=[gr_progress, gr_dummy_bool],
                             show_progress_on=[gr_progress]
