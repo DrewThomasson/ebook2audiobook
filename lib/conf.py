@@ -394,15 +394,31 @@ no_proxy_patch()
 # ---------------------------------------------------------------------
 # CPU features
 # ---------------------------------------------------------------------
+# numpy's runtime CPU dispatch names -> /proc/cpuinfo names, for the flags the native packages may need
+numpy_cpu_features = {
+    'SSE42': 'sse4_2', 'AVX2': 'avx2', 'FMA3': 'fma', 'F16C': 'f16c', 'BMI2': 'bmi2',
+    'AVX512F': 'avx512f', 'AVX512BW': 'avx512bw', 'AVX512VL': 'avx512vl', 'AVX512VNNI': 'avx512_vnni',
+    'ASIMDDP': 'asimddp', 'ASIMDHP': 'asimdhp',
+}
+
 def get_cpu_flags()->set:
     # CPU features the native packages may need (audiocpp, zonos2, zonos3), with /proc/cpuinfo names on every OS.
     # An x86_64 process on an aarch64 kernel (Docker Desktop amd64 image on Apple Silicon, Rosetta or QEMU) reads the
     # host's arm64 "Features" line and no x86 flag: every own x86 build was refused and only audio.cpp's official one was
-    # left, whose glibc floor the trixie image is below. Both emulators run SSE4.2, AVX not on every macOS: that floor
+    # left, whose glibc floor the trixie image is below. Both emulators run SSE4.2, AVX not on every macOS: that floor.
+    # A sandbox without a readable /proc/cpuinfo (or one that hides flags) gave no flag either: every own Linux build was
+    # refused, and below glibc 2.43 nothing was left (crash report 5a83ce4c4b10cedc, linux x86_64 glibc 2.36). The
+    # features the running numpy measured itself (cpuid / hwcap, the OS saving the AVX state included) are added: they
+    # are what this CPU runs. Only a numpy already imported: the installer calls this before numpy may import at all
     cpu_flags = set()
+    cpuinfo = None
     if os.path.exists('/proc/cpuinfo'):
-        with open('/proc/cpuinfo', 'r', encoding='utf-8', errors='replace') as f:
-            cpuinfo = f.read()
+        try:
+            with open('/proc/cpuinfo', 'r', encoding='utf-8', errors='replace') as f:
+                cpuinfo = f.read()
+        except OSError:
+            cpuinfo = None
+    if cpuinfo is not None:
         features = re.search(r'^(?:Features|flags)\s*:\s*(.*)$', cpuinfo, re.M)
         cpu_flags = set(features.group(1).split()) if features else set()
         if platform.machine().lower() in ('x86_64', 'amd64') and not re.search(r'^flags\s*:', cpuinfo, re.M):
@@ -413,6 +429,9 @@ def get_cpu_flags()->set:
         # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX2_INSTRUCTIONS_AVAILABLE 40 (AVX2 CPUs all have FMA, F16C, BMI2);
         # arm64: PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE 43, the dot product, whose cores all have fp16 arithmetic too
         cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set()) | ({'asimddp', 'asimdhp'} if present(43) else set())
+    numpy_core = sys.modules.get('numpy._core._multiarray_umath') or sys.modules.get('numpy.core._multiarray_umath')
+    measured = getattr(numpy_core, '__cpu_features__', None) or {}
+    cpu_flags |= {name for key, name in numpy_cpu_features.items() if measured.get(key)}
     return cpu_flags
 
 def has_vulkan_driver()->bool:
