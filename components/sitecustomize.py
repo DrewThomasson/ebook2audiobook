@@ -15,6 +15,8 @@ It makes torch.xpu report no device when E2A_XPU_UNUSABLE=1 (Intel GPU torch xpu
 cannot run on: its device count is a Windows access violation).
 It makes torch.cuda report no device when E2A_CUDA_UNUSABLE=1 or E2A_ROCM_UNUSABLE=1
 (NVIDIA / AMD GPUs torch cannot run on: their GPU test failed, hung or killed the process).
+It clears the executable stack flag of torch's libraries on glibc 2.41+ before torch loads them
+(ROCm libamdhip64.so: 'cannot enable executable stack as shared object requires').
 """
 
 import sys, os, importlib
@@ -123,6 +125,101 @@ def patch_torch_cuda(mod: ModuleType)->None:
     cuda.is_available = _no_cuda_is_available
     warn(f"torch.cuda reports no device ({'E2A_ROCM_UNUSABLE' if hip else 'E2A_CUDA_UNUSABLE'}=1)")
 
+PT_GNU_STACK = 0x6474e551
+PF_X = 0x1
+
+def get_glibc_version()->tuple:
+    # the running glibc as (major, minor), () on another libc or OS (os.confstr: AttributeError on Windows,
+    # ValueError on macOS)
+    try:
+        name, _, version = (os.confstr('CS_GNU_LIBC_VERSION') or '').partition(' ')
+        if name == 'glibc':
+            return tuple(int(x) for x in version.split('.')[:2])
+    except (AttributeError, ValueError, OSError):
+        pass
+    return ()
+
+def get_execstack_flags(path:str)->tuple|None:
+    """(file offset, byte order) of the p_flags of a PT_GNU_STACK asking for an executable stack, None when the file
+    is no ELF or asks for none. Reads the ELF header and the program header table only."""
+    import struct
+    with open(path, 'rb') as f:
+        header = f.read(64)
+        if len(header) < 52 or header[:4] != b'\x7fELF' or header[4] not in (1, 2) or header[5] not in (1, 2):
+            return None
+        is_64 = header[4] == 2
+        endian = '<' if header[5] == 1 else '>'
+        if is_64:
+            if len(header) < 64:
+                return None
+            phoff = struct.unpack_from(f'{endian}Q', header, 32)[0]
+            phentsize, phnum = struct.unpack_from(f'{endian}HH', header, 54)
+            flags_pos, entry_min = 4, 56
+        else:
+            phoff = struct.unpack_from(f'{endian}I', header, 28)[0]
+            phentsize, phnum = struct.unpack_from(f'{endian}HH', header, 42)
+            flags_pos, entry_min = 24, 32
+        if phentsize < entry_min or phnum == 0:
+            return None
+        f.seek(phoff)
+        table = f.read(phentsize * phnum)
+    for entry in range(0, len(table) - entry_min + 1, phentsize):
+        if struct.unpack_from(f'{endian}I', table, entry)[0] == PT_GNU_STACK:
+            p_flags = struct.unpack_from(f'{endian}I', table, entry + flags_pos)[0]
+            return (phoff + entry + flags_pos, endian) if p_flags & PF_X else None
+    return None
+
+def clear_execstack(lib_dir:str)->None:
+    """Clear the executable stack flag of the shared objects in lib_dir, on glibc 2.41+ only.
+
+    glibc 2.41 dlopen() no longer makes the stack executable for a library whose PT_GNU_STACK asks for it, it fails
+    instead: 'cannot enable executable stack as shared object requires: Invalid argument'. The torch ROCm wheels
+    (2.4.1+rocm6.0...) ship libamdhip64.so with that flag, set by an assembly object built without .note.GNU-stack,
+    so import torch dies on Debian trixie (the docker image), Ubuntu 25.04+, Fedora 42+, Arch... glibc 2.42 has an
+    opt-out (GLIBC_TUNABLES=glibc.rtld.execstack=2), 2.41 none: the flag is cleared in the file, as execstack -c
+    or patchelf --clear-execstack do. A file is rewritten only when flagged, so once per install."""
+    if get_glibc_version() < (2, 41):
+        return
+    try:
+        names = os.listdir(lib_dir)
+    except OSError:
+        return
+    for name in names:
+        if '.so' not in name:
+            continue
+        lib_path = os.path.join(lib_dir, name)
+        if os.path.islink(lib_path) or not os.path.isfile(lib_path):
+            continue
+        tmp_path = None
+        try:
+            found = get_execstack_flags(lib_path)
+            if found is None:
+                continue
+            import shutil, struct, tempfile
+            offset, endian = found
+            # a patched copy renamed over the library: a uv hardlink to its cache keeps the original, and so does a
+            # process that has it loaded already. Two processes doing it at once both rename the same patched file
+            fd, tmp_path = tempfile.mkstemp(prefix=f'.{name}.', dir=lib_dir)
+            os.close(fd)
+            shutil.copy2(lib_path, tmp_path)
+            with open(tmp_path, 'r+b') as f:
+                f.seek(offset)
+                p_flags = struct.unpack(f'{endian}I', f.read(4))[0]
+                f.seek(offset)
+                f.write(struct.pack(f'{endian}I', p_flags & ~PF_X))
+            os.replace(tmp_path, lib_path)
+            tmp_path = None
+            print(f'[sitecustomize] {lib_path}: executable stack flag cleared (glibc 2.41+ refuses to load it)')
+        except OSError as e:
+            # read-only install: torch's import fails next with the glibc error, this line says why
+            print(f'[sitecustomize] {lib_path}: requires an executable stack glibc 2.41+ refuses, and its flag could not be cleared: {e}')
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
 def patch_torch(mod: ModuleType)->None:
     """Allowlist Coqui-TTS classes for PyTorch 2.6+ weights_only=True loading."""
     try:
@@ -151,8 +248,11 @@ if patch_enabled:
             return None
 
         def exec_module(self, module):
-            self._orig.exec_module(module)
             name = module.__name__
+            if name == 'torch' and getattr(module.__spec__, 'origin', None):
+                # before torch/__init__.py loads torch/_C and the libraries in torch/lib
+                clear_execstack(os.path.join(os.path.dirname(module.__spec__.origin), 'lib'))
+            self._orig.exec_module(module)
             if name == 'torchaudio':
                 patch_torchaudio(module)
             elif name == 'torch':
