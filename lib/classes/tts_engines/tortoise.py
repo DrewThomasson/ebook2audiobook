@@ -94,6 +94,9 @@ class Tortoise(TTSUtils, TTSRegistry, name='tortoise'):
                         module.config._attn_implementation = 'eager'
                 if getattr(autoregressive, 'inference_model', None) is not None:
                     autoregressive.inference_model.kv_cache = False
+            # the diffusion schedule is float64 numpy: cast it to float32 before it reaches the device (MPS has no float64)
+            from lib.classes.tts_engines.common.mps_workarounds import patch_coqui_diffusion_float64
+            patch_coqui_diffusion_float64()
             msg = legends['msg_tts_loaded'].format(model=self.tts_key)
             print(msg)
             return engine
