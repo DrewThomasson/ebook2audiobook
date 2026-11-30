@@ -159,6 +159,9 @@ class SessionTracker:
         # session id -> number of running tasks (conversion, edit, extraction, deletion...) holding the session.
         # Keyed by id, not by session dict: a page reload must not replace a session a task still works on
         self.tasks:dict[str, int] = {}
+        # session id -> socket hash of its tab closed during a task. Kept here, not in session['status']: every status
+        # write of the task (END, READY from exception_alert()...) would lose the DISCONNECTED on_unload() set
+        self.disconnected:dict[str, str] = {}
         #self.blocks_autosave = AppAutosave()
         #self.blocks_autosave.start()
 
@@ -171,8 +174,22 @@ class SessionTracker:
             count = self.tasks.get(session_id, 0) - 1
             if count > 0:
                 self.tasks[session_id] = count
-            else:
-                self.tasks.pop(session_id, None)
+                return
+            self.tasks.pop(session_id, None)
+            # its tab was closed during the task: on_unload() only flagged it, the last task ends the session. Under the
+            # same lock as the task removal: a page reload that finds the session free can no longer have it ended
+            socket_hash = self.disconnected.pop(session_id, None)
+            if socket_hash is not None:
+                active_sessions.discard(socket_hash)
+                context.sessions.pop(session_id, None)
+
+    def disconnect(self, session_id:str, socket_hash:str)->bool:
+        # tab closed: a session a task holds is flagged for end_task(), False when none does (the caller ends it now)
+        with self.lock:
+            if session_id not in self.tasks:
+                return False
+            self.disconnected[session_id] = socket_hash
+            return True
 
     def is_busy(self, session_id:str)->bool:
         with self.lock:
@@ -190,6 +207,7 @@ class SessionTracker:
         #self.blocks_autosave.unregister(session_id)
         active_sessions.discard(socket_hash)
         with self.lock:
+            self.disconnected.pop(session_id, None)
             context.sessions.pop(session_id, None)
 
 def to_builtin(value:Any)->Any:
@@ -5630,12 +5648,9 @@ def finalize_audiobook(session_id:str)->tuple:
         blocks = blocks_current['blocks']
         for idx, block in enumerate(blocks):
             if session['cancellation_requested']:
-                if session['status'] == status_tags['DISCONNECTED']:
-                    context_tracker.end_session(session_id, session['socket_hash'])
-                    msg = legends['msg_frontend_disconnected']
-                    return result(msg, False)
-                msg = legends['msg_conversion_cancelled']
-                return result(msg, False)
+                # a closed tab: SessionTracker.end_task() ends the session once the task holding it is done
+                msg = legends['msg_frontend_disconnected'] if session['status'] == status_tags['DISCONNECTED'] else legends['msg_conversion_cancelled']
+                return _fail(msg)
             if not block['keep'] or not block['text'].strip():
                 block['sentences'] = []
                 continue
@@ -5645,7 +5660,7 @@ def finalize_audiobook(session_id:str)->tuple:
             sentences_list = get_sentences(session_id, block['text'])
             if sentences_list is None:
                 error = legends['msg_no_sentences_found']
-                return result(error, False)
+                return _fail(error)
             block['sentences'] = sentences_list
         blocks_current['blocks'] = blocks
         session['blocks_current'] = blocks_current
@@ -5743,8 +5758,9 @@ def on_unload(req:gr.Request)->None:
             if not session:
                 # ended meanwhile by another thread
                 return
-            # a running task (CONVERTING, or EDIT while a blocks preview is prepared) is cancelled, not ended under it
-            if session['status'] == status_tags['CONVERTING'] or context_tracker.is_busy(session_id):
+            # a running task (conversion, blocks preview, edit...) is cancelled, not ended under it: the tracker ends the
+            # session when that task is done. A CONVERTING status no task holds is a stale one, ended now like any other
+            if context_tracker.disconnect(session_id, socket_hash):
                 session['cancellation_requested'] = True
                 session['status'] = status_tags['DISCONNECTED']
                 session['socket_hash'] = socket_hash
