@@ -1563,9 +1563,9 @@ def get_toc_titles(epubBook:EpubBook, spine_names:set[str])->dict[str, str]:
     # spine file name (opf relative) -> the TOC title pointing into it, nested sections included. EPUB3 nav hrefs come
     # back opf relative from ebooklib, NCX hrefs stay relative to the .ncx file, so both bases are tried.
     # A file reached by several entries keeps the first one, unless a later one points at the file itself (no #fragment).
-    # Placeholders calibre writes when the source has no TOC (Start, Unknown, part0003.html) are not titles
+    # Placeholders calibre writes when the source has no TOC (Start, Unknown, (unlabeled), part0003.html) are not titles
     nav_dirs = [posixpath.dirname(item.get_name()) for item in epubBook.get_items_of_type(ebooklib.ITEM_NAVIGATION)]
-    toc_junk = re.compile(r'^(?:start|unknown|untitled)$|\.x?html?$', re.IGNORECASE)
+    toc_junk = re.compile(r'^(?:start|unknown|untitled|\(unlabeled\))$|\.x?html?$', re.IGNORECASE)
     titles:dict = {}
     is_anchor:dict = {}
 
