@@ -95,13 +95,21 @@ class DeviceInstaller():
     # 2026-10) would not install there. 0.28.0 declares >=3.10,<3.15; it predates transformers 5.24's cache rename, so
     # transformers_workarounds.patch_coqui_gpt_cache() stays while 3.10 is on it
     coqui_tts_py310_max = '0.28.0'
+    # import package -> the distributions that all unpack into it, the one select_pkg() picks is kept.
+    # phonemizer: phonemizer-fork 3.3.2 ships the same 30 files under site-packages/phonemizer/. The two were
+    # interchangeable until phonemizer 3.5 (its backend/base.py imports default_logger, a logger.py the fork does not
+    # have), and uv installs both wheels in parallel: the files of one mixed with the other's fail at the first import
+    # (crash report f103924fc0b04dff: "cannot import name 'default_logger' from 'phonemizer.logger'"). phonemizer has
+    # the fork's set_data_path() / PHONEMIZER_ESPEAK_DATA_PATH since then, the fork left requirements.txt
     exclusive_pkgs = {
-        'onnxruntime': ['onnxruntime', 'onnxruntime-gpu', 'onnxruntime-directml']
+        'onnxruntime': ['onnxruntime', 'onnxruntime-gpu', 'onnxruntime-directml'],
+        'phonemizer': ['phonemizer', 'phonemizer-fork']
     }
     # dependencies install_missing_dependencies() never pulls from PyPI: install_device_packages() puts them in from
     # its own wheels/indexes (a PyPI torchvision would drag a CPU torch in), finalize_exclusive_packages() swaps the
-    # onnxruntime builds, demucs-simple replaces demucs, remove_obsolete_packages() takes unidic out on purpose
-    dependency_skip_re = re.compile(r'^(?:torch|torchaudio|torchcodec|torchvision|onnxruntime(?:-[a-z0-9]+)?|nvidia-.*|triton|pytorch-triton.*|rocm.*|intel-.*|demucs|unidic)$')
+    # onnxruntime builds and keeps phonemizer over phonemizer-fork, demucs-simple replaces demucs,
+    # remove_obsolete_packages() takes unidic out on purpose
+    dependency_skip_re = re.compile(r'^(?:torch|torchaudio|torchcodec|torchvision|onnxruntime(?:-[a-z0-9]+)?|nvidia-.*|triton|pytorch-triton.*|rocm.*|intel-.*|demucs|unidic|phonemizer-fork)$')
     # the device step's packages, pinned as installed on every resolve of the requirements (torch_family_pins())
     torch_family = ['torch', 'torchaudio', 'torchcodec']
     # the CUDA runtime wheels a torch build depends on: CUDA 12's carry a -cu12 suffix, CUDA 13's toolkit ones none
@@ -2179,7 +2187,8 @@ class DeviceInstaller():
             # last step: install_missing_dependencies() brings the plain build back with the dependency it installs
             # (argostranslate -> minisbd -> onnxruntime), and the two builds mixed in one folder fail at the first
             # import ("cannot import name 'set_default_logger_callback' from 'onnxruntime.capi._pybind_state'").
-            # runs on every pass, not only after an install, to also repair envs that already hold both
+            # runs on every pass, not only after an install, to also repair envs that already hold both. The same for
+            # phonemizer: envs installed before phonemizer-fork left requirements.txt keep it next to phonemizer
             self.finalize_exclusive_packages({'onnxruntime': onnx_pkg})
             # check_numpy() keeps numpy below 2.4 (x86-64-v2 wheels) on an older CPU only when torch is installed: a later
             # resolve of the requirements takes the newest one back (crash report 2d0ce596e20805a1: numpy 2.5.5 failing at
@@ -2714,6 +2723,9 @@ class DeviceInstaller():
                         if self.version_tuple(torch_version, 2) < self.version_tuple(torch_floor, 2):
                             return f'transformers>={self.transformers_min},<{transformers_cap}'
                 return f'transformers>={self.transformers_min}'
+            case 'phonemizer':
+                # the same on every device: only here for finalize_exclusive_packages(), phonemizer-fork loses
+                return 'phonemizer'
             case _:
                 raise ValueError(f'select_pkg(): no rule for {pkg}')
 

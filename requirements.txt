@@ -39,7 +39,6 @@ pythainlp
 pykakasi
 mutagen
 PyOpenGL
-phonemizer-fork
 num2words2
 tinytag
 soundfile
