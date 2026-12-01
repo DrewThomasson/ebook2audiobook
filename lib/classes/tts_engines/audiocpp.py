@@ -237,7 +237,7 @@ class AudioCpp(TTSUtils):
                             crashes = VoiceConversion.gpu_crashes[self.package_name] = VoiceConversion.gpu_crashes.get(self.package_name, 0) + 1
                             error = str(reply.get('error') or '')
                             bug_reporter.event(f'{self.package_name} died mid-sentence (crash {crashes}): {error}')
-                            error = (error.split(': ', 1)[0] + ': ' + error.split(' | ')[-1]) if ' | ' in error else error
+                            error = self._crash_cause(error)
                             msg = legends['msg_zonos2_gpu_restart' if crashes < 2 else 'msg_zonos2_gpu_dropped'].format(engine=self.session['tts_engine'], package=self.package_name, error=error)
                             show_alert = getattr(sys.modules.get('lib.core'), 'show_alert', None)
                             if show_alert is not None:
