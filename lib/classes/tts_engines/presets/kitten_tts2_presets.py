@@ -6,7 +6,7 @@ from lib.conf_models import TTS_ENGINES, default_engine_settings
 # one exists, else a news anchor or presenter: plain read speech).
 # kitten-tts-2 (Stellon Labs Community License): voices/voices.json, grouped by the language their name carries (the
 # others are English). A voice file is cloned by the model itself, whatever the preset.
-# Keep the keys in sync with default_engine_settings[TTS_ENGINES['KITTENTTS']]['languages'].
+# Keep the keys in sync with default_engine_settings[TTS_ENGINES['KITTEN_TTS2']]['languages'].
 kitten2 = {
     "repo": "KittenML/kitten-tts-2",
     "voices": {
@@ -91,7 +91,7 @@ def _key(name:str)->str:
     # preset name (fine_tuned, also the CLI value): AudiobookNarratorFemale -> audiobook_narrator_female
     return re.sub(r'(?<!^)(?=[A-Z])', '_', name).lower()
 
-_settings = default_engine_settings[TTS_ENGINES['KITTENTTS']]
+_settings = default_engine_settings[TTS_ENGINES['KITTEN_TTS2']]
 _common = {
     "sub": "",
     "voice": _settings['voice'],

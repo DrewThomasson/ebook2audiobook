@@ -829,6 +829,9 @@ def load_db_blocks(db_path:str)->dict:
             if stamp_row is None:
                 return {}
             page, block_resume, sentence_resume, voice, tts_engine, fine_tuned = stamp_row
+            # a book converted before an engine rename (tts_engines_renamed) reads back under the new name, on both sides of
+            # block_hash() so its blocks do not look changed
+            tts_engine = tts_engines_renamed.get(tts_engine, tts_engine)
             sentences_by_block = {}
             for block_id, text in conn.execute('SELECT block_id, text FROM sentences ORDER BY block_id, idx'):
                 sentences_by_block.setdefault(block_id, []).append(text)
@@ -844,7 +847,7 @@ def load_db_blocks(db_path:str)->dict:
                     'text': text,
                     'title': b_title,
                     'voice': b_voice,
-                    'tts_engine': b_tts_engine,
+                    'tts_engine': tts_engines_renamed.get(b_tts_engine, b_tts_engine),
                     'fine_tuned': b_fine_tuned,
                     'sentences': sentences_by_block.get(bid, []),
                 })
@@ -5206,6 +5209,8 @@ def convert_ebook(args:dict)->tuple:
             session['translate_enabled'] = bool(args.get('translate_enabled', False))
             session['translate'] = args.get('translate')
             session['translate_iso1'] = args.get('translate_iso1')
+            # an engine renamed since (tts_engines_renamed) runs under its new name
+            args['tts_engine'] = tts_engines_renamed.get(args.get('tts_engine'), args.get('tts_engine'))
             # str(None) would leave 'None' as the session's engine, and every presets load after it fails
             if args.get('tts_engine') not in default_engine_settings:
                 error = legends['error_invalid_tts_engine'].format(engine=args.get('tts_engine'))
@@ -6100,7 +6105,7 @@ def alert_vc_cpu(session_id:str, session:DictProxy, voice:str|None)->None:
         return
     if custom_model is not None and Path(voice).stem in (os.path.basename(custom_model), Path(custom_model).stem):
         return
-    if engine == TTS_ENGINES['KITTENTTS']:
+    if engine == TTS_ENGINES['KITTEN_TTS2']:
         language = session['translate'] if session.get('translate_enabled') and session.get('translate') else session.get('language')
         checkpoint = load_engine_presets(engine).get(session.get('fine_tuned'), {}).get('checkpoints', {}).get(language)
         if checkpoint is None or checkpoint['family'] == 'kitten2':

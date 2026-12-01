@@ -18,7 +18,7 @@ TTS_ENGINES = {
     "OPENVOICE": "openvoice",
     "MELOTTS": "melotts",
     "CSM": "csm",
-    "KITTENTTS": "kittentts",
+    "KITTEN_TTS2": "kitten_tts2",
     "PHONON": "phonon",
     "XTTS": "xtts",
     "BARK": "bark",
@@ -65,7 +65,7 @@ TTS_ENGINES = {
 }
 
 # voice conversion: a voice file picked for a built-in voice engine (piper, vits, fairseq, glowtts, tacotron, orpheus, melotts,
-# phonon, kittentts' mini / nano / pico models and the audio.cpp ones with clone False) turns its output into that voice, on audio.cpp's server (common/voice_conversion.py).
+# phonon, kitten_tts2's mini / nano / pico models and the audio.cpp ones with clone False) turns its output into that voice, on audio.cpp's server (common/voice_conversion.py).
 # default_vc_model below picks one; the last part of its path is the zero-shot engine's tts_zs_key (loaded_tts, model_zs_cache).
 # On a CPU device default_vc_model_cpu runs instead (knnvc, common/knnvc.py): the audio.cpp ones take seconds per second of speech there.
 # task "vc": voice to voice. task "tts": the engine's voice clone speaks the sentence text again (no voice to voice).
@@ -163,7 +163,10 @@ default_voice_isolator_model = dict(repo='Etherll/voice-isolator-GGUF', revision
 default_speaker = os.path.join(voices_dir, 'eng', 'adult', 'male', 'KumarDahl.wav')
 
 tts_engines_from_coqui = [TTS_ENGINES['XTTS'], TTS_ENGINES['BARK'], TTS_ENGINES['TORTOISE'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['GLOWTTS'], TTS_ENGINES['TACOTRON'], TTS_ENGINES['YOURTTS']]
-tts_engines_with_inner_speaker = [TTS_ENGINES['PIPER'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['GLOWTTS'], TTS_ENGINES['TACOTRON'], TTS_ENGINES['YOURTTS'], TTS_ENGINES['ORPHEUS'], TTS_ENGINES['OPENVOICE'], TTS_ENGINES['MELOTTS'], TTS_ENGINES['PHONON'], TTS_ENGINES['KITTENTTS']]
+tts_engines_with_inner_speaker = [TTS_ENGINES['PIPER'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['GLOWTTS'], TTS_ENGINES['TACOTRON'], TTS_ENGINES['YOURTTS'], TTS_ENGINES['ORPHEUS'], TTS_ENGINES['OPENVOICE'], TTS_ENGINES['MELOTTS'], TTS_ENGINES['PHONON'], TTS_ENGINES['KITTEN_TTS2']]
+# engines renamed since: a CLI argument, an API call, a restored session or a book's saved blocks naming the old one run the
+# new one (kittentts -> kitten_tts2: KittenTTS 2 in its own venv, beside kitten_tts, the KittenTTS Mini models on audio.cpp)
+tts_engines_renamed = {'kittentts': 'kitten_tts2'}
 tts_engines_with_custom_model = (TTS_ENGINES['PIPER'], TTS_ENGINES['XTTS'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['OMNIVOICE'], TTS_ENGINES['F5TTS'], TTS_ENGINES['ORPHEUS'], TTS_ENGINES['OPENVOICE'], TTS_ENGINES['MELOTTS'])
 
 # audio.cpp engines (0xShug0/audio.cpp): one native audiocpp_server package per platform, shared by every audio.cpp
@@ -876,15 +879,15 @@ default_engine_settings = {
         "devices": torch_devices,
         "rating": {"VRAM": 4, "CPU": 1, "RAM": 8, "Realism": 4}
     },
-    TTS_ENGINES['KITTENTTS']: {
-        # runs in its own uv venv (lib/classes/tts_engines/venvs/kittentts) behind a persistent worker, from the pinned
+    TTS_ENGINES['KITTEN_TTS2']: {
+        # runs in its own uv venv (lib/classes/tts_engines/venvs/kitten_tts2) behind a persistent worker, from the pinned
         # source tree (the kittenml package). Two KittenTTS 2 families, through upstream's own classes:
         #   kitten-tts-2: 1.7B ternary speech LM writing S3 codec tokens, decoded by chatterbox-turbo's s3gen (vendored in
         #     kittenml). Built-in voices, and a voice file is cloned natively (its speaker embedding + its codec tokens and
         #     Whisper transcript in the prompt)
         #   kitten-tts-2-mini / nano / pico: 82M / 17M / 7M multilingual models (voice style vectors, iSTFTNet decoder), ONNX
         #     int8 on CPU or their fp32 weights in torch on CUDA. Built-in voices only: a voice file converts their output with default_vc_model
-        # presets/kittentts_presets.py picks the model and its built-in voice per language
+        # presets/kitten_tts2_presets.py picks the model and its built-in voice per language
         # repo: KittenTTS 2
         "repo": "KittenML/kitten-tts-2",
         "source": "https://github.com/KittenML/KittenTTS/archive/5802f6b956844919ecf210f4e55f4750a6ad7c6f.tar.gz",
@@ -910,7 +913,7 @@ default_engine_settings = {
         # token embedding); decoder: "default" (s3gen's own flow) or "student_w4" (smaller distilled flow)
         "weights": "packed",
         "decoder": "default",
-        # s3gen weights kittenml fetches at load (vocoder.py), downloaded instead as a plain file under models/tts/kittentts
+        # s3gen weights kittenml fetches at load (vocoder.py), downloaded instead as a plain file under models/tts/kitten_tts2
         "s3gen": {"repo": "ResembleAI/chatterbox-turbo", "file": "s3gen_meanflow.safetensors"},
         # mini / nano / pico ONNX weights: "int8" (upstream default) or "int4" (half the size)
         "tiny_weights": "int8",
@@ -919,7 +922,7 @@ default_engine_settings = {
         "asr_model": "openai/whisper-large-v3-turbo",
         # the worker cuts a reference clip of at most ref_max seconds (upstream: 5-30 s, its built-in clips are 8-18 s)
         "ref_max": 15.0,
-        # languages a model with a built-in voice exists for (presets/kittentts_presets.py) -> two-letter code (the tiny
+        # languages a model with a built-in voice exists for (presets/kitten_tts2_presets.py) -> two-letter code (the tiny
         # models' language argument). kitten-tts-2 also speaks Swedish, Danish, Finnish, Swahili with no built-in voice for
         # them: mini serves those; Greek and Hebrew have neither, so they are not listed
         "languages": {"eng": "en", "ara": "ar", "zho": "zh", "nld": "nl", "fra": "fr", "deu": "de", "hin": "hi", "ind": "id", "ita": "it", "jpn": "ja", "kor": "ko", "pol": "pl", "por": "pt", "rus": "ru", "spa": "es", "tur": "tr", "dan": "da", "fin": "fi", "swe": "sv", "swh": "sw"},
@@ -1242,7 +1245,7 @@ audiocpp_families = {
     # British. Words from its own word list, eSpeak-ng only for numbers and words missing from it. The text side runs on the
     # CPU, the decoder on the backend: audio.cpp tested CPU and Metal only
     TTS_ENGINES['KALE_TTS']: {"family": "kale_tts", "languages": {"eng": "en-us"}, "clone": False, "voice_ids": {"*": "kenzie"}, "espeak": "session", "devices": [devices['CPU']['proc'], devices['MPS']['proc']], "min_version": "0.9.7", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 3}},
-    # KittenTTS Mini (82M, iSTFTNet), not the 1.7B kitten-tts-2 of the kittentts engine. internal: TTS2 Mini, in each language
+    # KittenTTS Mini (82M, iSTFTNet), not the 1.7B kitten-tts-2 of the kitten_tts2 engine. internal: TTS2 Mini, in each language
     # its GGUF's default voice (no voice_id sent); mini_0_8: Mini 0.8, English only (expr-voice-5-m). Left out: Japanese, read
     # only from phonemes of an external G2P, and French, for which v0.9.7 selects the eSpeak-ng voice "fr-fr" by name, which
     # stock eSpeak-ng (voice file roa/fr) does not have ("no voice matching 'fr-fr'"; its Kokoro code maps it to "fr")
@@ -1291,7 +1294,7 @@ for _acpp_engine, _acpp_cfg in audiocpp_families.items():
 # built-in voice engines: e2a offers their own voice as "default" (voice None), as for Piper
 tts_engines_with_inner_speaker += [_acpp_engine for _acpp_engine, _acpp_cfg in audiocpp_families.items() if not _acpp_cfg['clone']]
 # the engines with a built-in voice ("Internal") whose voice file goes through the voice conversion (TTS_VOICE_CONVERSION,
-# kNN-VC on CPU): YourTTS and OpenVoice clone it themselves, KittenTTS only on its mini / nano / pico models
+# kNN-VC on CPU): YourTTS and OpenVoice clone it themselves, kitten_tts2 only on its mini / nano / pico models
 tts_engines_with_vc = [_engine for _engine in tts_engines_with_inner_speaker if _engine not in (TTS_ENGINES['YOURTTS'], TTS_ENGINES['OPENVOICE'])]
 # engine order (gradio's engine list follows default_engine_settings, the CLI help TTS_ENGINES): most realistic first,
 # then the fastest on CPU, then the smallest VRAM, then the smallest RAM; ties by name. When a language change rules
