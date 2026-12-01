@@ -104,14 +104,22 @@ class AudioCpp(TTSUtils):
             # the worker is stdlib only. conf.py's OMP_NUM_THREADS=1 is for e2a's torch: the server (OpenMP build) sizes its own pool
             self.worker_env = {k: v for k, v in os.environ.items() if k not in ('PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', '__PYVENV_LAUNCHER__', 'OMP_NUM_THREADS')}
             self.worker_env['PYTHONUNBUFFERED'] = '1'
+            self.session_options = dict(self.family_cfg['session'])
             if self.family_cfg['espeak']:
-                # Kokoro phonemizes through eSpeak-ng: the library and data lib/conf.py resolves (else eSpeak's own defaults)
+                # the family phonemizes through eSpeak-ng: the library and data lib/conf.py resolves (else eSpeak's own
+                # defaults), in the environment for Kokoro, in the session options for kale_tts and kitten_tts. audio.cpp
+                # refuses a data folder not named espeak-ng-data
                 espeak_library = os.environ.get('PHONEMIZER_ESPEAK_LIBRARY', '')
                 espeak_data = os.environ.get('ESPEAK_DATA_PATH', '')
+                espeak_paths = {}
                 if espeak_library and os.path.isfile(espeak_library):
-                    self.worker_env['AUDIOCPP_ESPEAK_LIBRARY'] = espeak_library
-                if espeak_data and os.path.isfile(os.path.join(espeak_data, 'phontab')):
-                    self.worker_env['AUDIOCPP_ESPEAK_DATA'] = espeak_data
+                    espeak_paths['library'] = espeak_library
+                if espeak_data and os.path.isfile(os.path.join(espeak_data, 'phontab')) and os.path.basename(os.path.normpath(espeak_data)) == 'espeak-ng-data':
+                    espeak_paths['data'] = espeak_data
+                if self.family_cfg['espeak'] == 'session':
+                    self.session_options.update({f'{self.family}.espeak_{key}_path': value for key, value in espeak_paths.items()})
+                else:
+                    self.worker_env.update({f'AUDIOCPP_ESPEAK_{key.upper()}': value for key, value in espeak_paths.items()})
             for attempt, self.package_name in enumerate(attempts):
                 package = audiocpp_packages[self.package_name]
                 self.backend = package.get('backend', 'cpu') if package['gpu'] and gpu_wanted else 'cpu'
@@ -143,7 +151,7 @@ class AudioCpp(TTSUtils):
             self.cleanup_memory()
             cmd = [
                 sys.executable, '-u', self.worker_script, '--server', self.server_bin, '--model', self.model_path, '--family', self.family, '--backend', self.backend,
-                '--load-options', json.dumps(self.load_options), '--session-options', json.dumps(self.family_cfg['session']), '--request-options', json.dumps(self.family_cfg['request']),
+                '--load-options', json.dumps(self.load_options), '--session-options', json.dumps(self.session_options), '--request-options', json.dumps(self.family_cfg['request']),
                 '--ref-min', str(self.family_cfg['ref_min']), '--ref-max', str(self.family_cfg['ref_max'] if self.family_cfg['clone'] else self.vc_cfg['ref_max']), '--ref-text', self.family_cfg['ref_text'] or 'none', '--ref-fallback', json.dumps(self.family_cfg['ref_fallback']),
                 '--asr-model', self.asr_path, '--asr-family', audiocpp_asr['family'], '--vc-model', self.vc_path, '--vc-family', self.vc_cfg['family'], '--vc-route', self.vc_cfg.get('route', ''),
                 '--vc-task', self.vc_cfg.get('server_task', 'vc'), '--vc-options', json.dumps(self.vc_cfg.get('options', {})), '--samplerate', str(self.params['samplerate'])
