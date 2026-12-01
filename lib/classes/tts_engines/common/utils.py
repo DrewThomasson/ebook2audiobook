@@ -220,6 +220,17 @@ class TTSUtils:
                 print(msg)
         return TTSUtils.cudnn_usable
 
+    @staticmethod
+    def _crash_cause(error:str)->str:
+        # a native server's death reply ("RemoteDisconnected: ... | <server> exited (-6 SIGABRT): line | line | ...") as the
+        # alert shows it: the exception name and the line naming the cause (CUDA error, what(), GGML_ASSERT, out of
+        # memory), else the last line
+        if ' | ' not in error:
+            return error
+        pieces = error.split(' | ')
+        cause = next((p for p in reversed(pieces[1:]) if re.search(r'error:|what\(\):|GGML_ASSERT|out of memory', p, flags=re.I)), pieces[-1])
+        return f"{error.split(': ', 1)[0]}: {cause.strip()}"
+
     def _alert_vc(self, vc_model:str)->None:
         # a voice file on an engine without built-in voice cloning: a TTS_VOICE_CONVERSION model clones it on every sentence
         # (task "vc" converts the engine's output, task "tts" speaks the sentence again). Told once per conversion
