@@ -173,17 +173,10 @@ tts_engines_with_custom_model = (TTS_ENGINES['PIPER'], TTS_ENGINES['XTTS'], TTS_
 audiocpp_version = '0.9.7'
 audiocpp_release = f'https://github.com/0xShug0/audio.cpp/releases/download/v{audiocpp_version}/audio-v{audiocpp_version}'
 audiocpp_packages = {
-<<<<<<< HEAD
-=======
     # sm_min (CUDA builds, here and in the zonos2 / zonos3 "packages"): the oldest NVIDIA GPU the build has kernels for,
     # compute capability major * 10 + minor. Every GPU below it skips the package (VoiceConversion.packages()): it would
     # abort at the first kernel, twice before being dropped. CUDA 13 builds: 75, the toolkit dropped Maxwell, Pascal and
     # Volta (crash report 193ad03cba77121c: a GTX 1050 Ti, sm_61, on linux-x64-cuda13)
-    # official release assets. Linux ones of v0.9.7 are built with GCC 13.3: glibc 2.38 / GLIBCXX_3.4.32 / libgomp.so.1
-    # floor (v0.9.5 and v0.9.6, built on Ubuntu 26.04 with GCC 15.2, needed glibc 2.43), so the trixie Docker image
-    # (glibc 2.41, libgomp1) and Ubuntu 24.04 run them; a host missing the last two fails to start them and falls through
-    # to the next package; portable = runtime CPU dispatch (libggml-cpu-<arch> picked at start, sse42 up to zen4 / sapphirerapids)
->>>>>>> f1e948f42585f996453c6833248e247cdec6d2c3
     "linux-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-vulkan-portable.tar.gz"], "gpu": True, "backend": "vulkan", "glibc_min": "2.38"},
     "linux-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-cpu-portable.tar.gz"], "gpu": False, "glibc_min": "2.38"},
     "windows-x64-cuda13-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda13.3.zip", f"{audiocpp_release}-cudart-windows-x64-cuda13.3.zip"], "gpu": True, "backend": "cuda", "sm_min": 75},
@@ -193,16 +186,7 @@ audiocpp_packages = {
     "macos-arm64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": True, "backend": "metal", "macos_min": "13.3"},
     "macos-arm64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
     "macos-x86_64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-x64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
-<<<<<<< HEAD
-    "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda"},
-=======
-    # e2a's own builds (py-pkg release "audiocpp", made by py-pkg's audiocpp/build-audiocpp.sh, --tag
-    # matching audiocpp_version): old glibc, no libgomp, CUDA runtime bundled, macOS 11. Their urls carry no version:
-    # audiocpp_own_version below names the release they hold
-    # published: linux-x64-cuda12 / -cuda13 with cudart, cuBLAS and cuFFT in lib/ (driver only), CPU part SSE4.2;
-    # linux-x64-vulkan and -cpu-*: glibc 2.27, only libc/libm/libdl
     "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "sm_min": 75},
->>>>>>> f1e948f42585f996453c6833248e247cdec6d2c3
     "linux-x64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda12.tar.gz"], "gpu": True, "backend": "cuda"},
     "linux-x64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["avx2", "fma", "f16c"]},
     "linux-x64-cpu-avx2": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-avx2.tar.gz"], "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
