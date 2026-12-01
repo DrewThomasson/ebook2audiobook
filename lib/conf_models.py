@@ -192,9 +192,8 @@ audiocpp_packages = {
     "macos-arm64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
     "macos-x86_64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-x64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
     # e2a's own builds (py-pkg release "audiocpp", made by py-pkg's audiocpp/build-audiocpp.sh, --tag
-    # matching audiocpp_version): old glibc, no libgomp, CUDA runtime bundled, macOS 11. Off until published.
-    # The published ones are v0.9.2 builds until rebuilt with build-audiocpp.sh (default v0.9.5): their urls carry no
-    # version, so an install that already has one keeps it after a rebuild uploaded under the same name
+    # matching audiocpp_version): old glibc, no libgomp, CUDA runtime bundled, macOS 11. Their urls carry no version:
+    # audiocpp_own_version below names the release they hold
     # published: linux-x64-cuda12 / -cuda13 with cudart, cuBLAS and cuFFT in lib/ (driver only), CPU part SSE4.2;
     # linux-x64-vulkan and -cpu-*: glibc 2.27, only libc/libm/libdl
     "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "sm_min": 75},
@@ -233,7 +232,7 @@ audiocpp_packages = {
 # that release) skips the older packages: audiocpp_version for the official ones, audiocpp_own_version for e2a's own
 # builds, whose urls carry no version. Bump audiocpp_own_version once they are republished from a newer tag: the
 # install record names the version, so the copies already installed are downloaded again
-audiocpp_own_version = '0.9.2'
+audiocpp_own_version = '0.9.7'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
 # reference transcripts for the engines whose cloning takes one (ref_text below): transcribed once per voice clip by this
