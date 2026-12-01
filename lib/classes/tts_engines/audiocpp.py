@@ -107,8 +107,8 @@ class AudioCpp(TTSUtils):
             self.session_options = dict(self.family_cfg['session'])
             if self.family_cfg['espeak']:
                 # the family phonemizes through eSpeak-ng: the library and data lib/conf.py resolves (else eSpeak's own
-                # defaults), in the environment for Kokoro, in the session options for kale_tts and kitten_tts. audio.cpp
-                # refuses a data folder not named espeak-ng-data
+                # defaults), in the environment for Kokoro, in the session options for kale_tts and kitten_tts2 (family
+                # kitten_tts). audio.cpp refuses a data folder not named espeak-ng-data
                 espeak_library = os.environ.get('PHONEMIZER_ESPEAK_LIBRARY', '')
                 espeak_data = os.environ.get('ESPEAK_DATA_PATH', '')
                 espeak_paths = {}

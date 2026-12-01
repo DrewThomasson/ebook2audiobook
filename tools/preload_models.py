@@ -4,7 +4,7 @@ from typing import Callable
 root_dir = str(Path(__file__).resolve().parents[1])
 os.chdir(root_dir)
 sys.path.insert(0, root_dir)
-categories = ['common', 'xtts', 'bark', 'tortoise', 'vits', 'fairseq', 'glowtts', 'tacotron', 'yourtts', 'piper', 'zonos2', 'zonos3', 'audiocpp', 'audiocpp_server', 'gptsovits', 'f5tts', 'zipvoice', 'omnivoice', 'orpheus', 'sparktts', 'chattts', 'csm', 'kitten_tts2', 'openvoice', 'melotts', 'phonon', 'stanza', 'pyannote', 'demucs', 'voice_isolator', 'interlude', 'argos', 'tessdata', 'jieba', 'voices']
+categories = ['common', 'xtts', 'bark', 'tortoise', 'vits', 'fairseq', 'glowtts', 'tacotron', 'yourtts', 'piper', 'zonos2', 'zonos3', 'audiocpp', 'audiocpp_server', 'gptsovits', 'f5tts', 'zipvoice', 'omnivoice', 'orpheus', 'sparktts', 'chattts', 'csm', 'kitten_tts', 'openvoice', 'melotts', 'phonon', 'stanza', 'pyannote', 'demucs', 'voice_isolator', 'interlude', 'argos', 'tessdata', 'jieba', 'voices']
 parser = argparse.ArgumentParser(description='Download every model e2a uses into one folder laid out exactly like ./models (i.e. a USB key for offline installs).')
 parser.add_argument('models_dir', type=str, help='Target folder, i.e. /media/user/KEY/models or E:\\models')
 parser.add_argument('--only', type=str, default='', help=f"Comma list of categories: {','.join(categories)}")
@@ -26,13 +26,12 @@ os.makedirs(tts_dir, exist_ok=True)
 if not os.environ.get('HF_TOKEN'):
     from cryptography.fernet import Fernet
     os.environ['HF_TOKEN'] = Fernet(conf.fernet_key.encode('utf-8')).decrypt(conf.fernet_data).decode('utf-8')
-from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_repo, audiocpp_asr, tts_engines_renamed
+from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_repo, audiocpp_asr
 from lib.conf_lang import year_to_decades_languages
 from lib.conf_interlude import interlude_classifier_repo
 languages = {lang.strip().lower() for lang in args.languages.split(',') if lang.strip()}
-# a category named after an engine renamed since (tts_engines_renamed) is taken under its new name
-skip = {tts_engines_renamed.get(c, c) for c in args.skip.split(',') if c}
-only = [tts_engines_renamed.get(c, c) for c in args.only.split(',') if c] or categories
+skip = {c for c in args.skip.split(',') if c}
+only = [c for c in args.only.split(',') if c] or categories
 unknown = [c for c in only + list(skip) if c not in categories]
 if unknown:
     parser.error(f"unknown categories: {', '.join(unknown)}")
@@ -94,8 +93,8 @@ def hf_folder(repo:str, local_dir:str, patterns:list|None=None, marker:bool=Fals
     if marker:
         open(marker_file, 'w').close()
 
-def kitten_tts2_kitten2(repo:str, local_dir:str, weights:str, decoder:str)->None:
-    # what the kitten_tts2 worker downloads for kitten-tts-2, under the same marker: kittenml's own selection
+def kitten_tts_kitten2(repo:str, local_dir:str, weights:str, decoder:str)->None:
+    # what the kitten_tts worker downloads for kitten-tts-2, under the same marker: kittenml's own selection
     # (get_model._kitten2_files: the config's weight packing, lm tokenizer files, voices, speaker model, decoder)
     import posixpath
     from huggingface_hub import hf_hub_download, snapshot_download
@@ -115,8 +114,8 @@ def kitten_tts2_kitten2(repo:str, local_dir:str, weights:str, decoder:str)->None
     snapshot_download(repo, local_dir=local_dir, allow_patterns=sorted(patterns))
     open(marker_file, 'w').close()
 
-def kitten_tts2_tiny(repo:str, local_dir:str, language:str, weights:str)->None:
-    # what the kitten_tts2 worker downloads for one mini / nano / pico language, under the same markers: its ONNX graph
+def kitten_tts_tiny(repo:str, local_dir:str, language:str, weights:str)->None:
+    # what the kitten_tts worker downloads for one mini / nano / pico language, under the same markers: its ONNX graph
     # (cpu) and its fp32 safetensors (cuda), the vocab, its voices, the english G2P for english
     from huggingface_hub import hf_hub_download, snapshot_download
     with open(hf_hub_download(repo, 'config.json', local_dir=local_dir), 'r', encoding='utf-8') as f:
@@ -477,19 +476,16 @@ if engine_wanted(TTS_ENGINES['CSM']):
     if csm['watermark']:
         add('csm', csm['silentcipher']['repo'], lambda: hf_folder(csm['silentcipher']['repo'], os.path.join(tts_dir, 'csm', csm['silentcipher']['repo'].replace('/', '--')), [f"{csm['silentcipher']['ckpt']}/*"], True))
     add('csm', f"whisper {csm['asr_model']}", lambda: hf_folder(csm['asr_model'], os.path.join(tts_dir, csm['asr_model'].replace('/', '--')), None, True))
-# kitten_tts2: kitten-tts-2 (its s3gen vocoder weights, the reference Whisper) and each wanted mini / nano / pico language,
-# in the folders and under the markers the worker uses. A key filled when the engine was named kittentts has its folder
-# moved to the new name, as the engine does on load
-if 'kitten_tts2' in selected and not args.dry_run and os.path.isdir(os.path.join(tts_dir, 'kittentts')) and not os.path.exists(os.path.join(tts_dir, 'kitten_tts2')):
-    os.replace(os.path.join(tts_dir, 'kittentts'), os.path.join(tts_dir, 'kitten_tts2'))
-kt = default_engine_settings[TTS_ENGINES['KITTEN_TTS2']]
-kt_checkpoints = [(lang, ckpt) for cfg in load_presets('kitten_tts2').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)]
+# kitten_tts: kitten-tts-2 (its s3gen vocoder weights, the reference Whisper) and each wanted mini / nano / pico language,
+# in the folders and under the markers the worker uses
+kt = default_engine_settings[TTS_ENGINES['KITTEN_TTS']]
+kt_checkpoints = [(lang, ckpt) for cfg in load_presets('kitten_tts').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)]
 if any(ckpt['family'] == 'kitten2' for lang, ckpt in kt_checkpoints):
-    add('kitten_tts2', kt['repo'], lambda: kitten_tts2_kitten2(kt['repo'], os.path.join(tts_dir, 'kitten_tts2', kt['repo'].replace('/', '--')), kt['weights'], kt['decoder']))
-    add('kitten_tts2', f"{kt['s3gen']['repo']}/{kt['s3gen']['file']}", lambda: hf_file(kt['s3gen']['repo'], kt['s3gen']['file'], os.path.join(tts_dir, 'kitten_tts2', kt['s3gen']['repo'].replace('/', '--'))))
-    add('kitten_tts2', f"whisper {kt['asr_model']}", lambda: hf_folder(kt['asr_model'], os.path.join(tts_dir, kt['asr_model'].replace('/', '--')), None, True))
+    add('kitten_tts', kt['repo'], lambda: kitten_tts_kitten2(kt['repo'], os.path.join(tts_dir, 'kitten_tts', kt['repo'].replace('/', '--')), kt['weights'], kt['decoder']))
+    add('kitten_tts', f"{kt['s3gen']['repo']}/{kt['s3gen']['file']}", lambda: hf_file(kt['s3gen']['repo'], kt['s3gen']['file'], os.path.join(tts_dir, 'kitten_tts', kt['s3gen']['repo'].replace('/', '--'))))
+    add('kitten_tts', f"whisper {kt['asr_model']}", lambda: hf_folder(kt['asr_model'], os.path.join(tts_dir, kt['asr_model'].replace('/', '--')), None, True))
 for repo, code in dict.fromkeys((ckpt['repo'], kt['languages'][lang]) for lang, ckpt in kt_checkpoints if ckpt['family'] == 'tiny'):
-    add('kitten_tts2', f'{repo} {code}', lambda repo=repo, code=code: kitten_tts2_tiny(repo, os.path.join(tts_dir, 'kitten_tts2', repo.replace('/', '--')), code, kt['tiny_weights']))
+    add('kitten_tts', f'{repo} {code}', lambda repo=repo, code=code: kitten_tts_tiny(repo, os.path.join(tts_dir, 'kitten_tts', repo.replace('/', '--')), code, kt['tiny_weights']))
 ov = default_engine_settings[TTS_ENGINES['OPENVOICE']]
 ov_languages = [lang for lang in ov['languages'] if wanted(lang)]
 ov_repos = list(dict.fromkeys(ckpt['repo'] for cfg in load_presets('openvoice').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)))

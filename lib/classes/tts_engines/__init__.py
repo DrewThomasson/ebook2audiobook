@@ -21,4 +21,4 @@ from .sparktts import SparkTTS
 from .chattts import ChatTTS
 from .melotts import MeloTTS
 from .csm import CSM
-from .kitten_tts2 import KittenTTS2
+from .kitten_tts import KittenTTS
