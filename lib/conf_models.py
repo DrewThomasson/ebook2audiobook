@@ -170,14 +170,9 @@ tts_engines_with_custom_model = (TTS_ENGINES['PIPER'], TTS_ENGINES['XTTS'], TTS_
 # engine, plus the GGUF weights of each engine's fine_tuned preset (presets/audiocpp_presets.py), driven by
 # workers/audiocpp_worker.py. No torch, no venv (as ZONOS2).
 # Release pinned for the official packages: asset names carry the tag and releases/latest points at side releases
-# (v0.9.2-drama3-base-small). Bumping it re-downloads them once (a package whose install record names other urls)
 audiocpp_version = '0.9.7'
 audiocpp_release = f'https://github.com/0xShug0/audio.cpp/releases/download/v{audiocpp_version}/audio-v{audiocpp_version}'
 audiocpp_packages = {
-    # official release assets. Linux ones of v0.9.7 are built with GCC 13.3: glibc 2.38 / GLIBCXX_3.4.32 / libgomp.so.1
-    # floor (v0.9.5 and v0.9.6, built on Ubuntu 26.04 with GCC 15.2, needed glibc 2.43), so the trixie Docker image
-    # (glibc 2.41, libgomp1) and Ubuntu 24.04 run them; a host missing the last two fails to start them and falls through
-    # to the next package; portable = runtime CPU dispatch (libggml-cpu-<arch> picked at start, sse42 up to zen4 / sapphirerapids)
     "linux-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-vulkan-portable.tar.gz"], "gpu": True, "backend": "vulkan", "glibc_min": "2.38"},
     "linux-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-cpu-portable.tar.gz"], "gpu": False, "glibc_min": "2.38"},
     "windows-x64-cuda13-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda13.3.zip", f"{audiocpp_release}-cudart-windows-x64-cuda13.3.zip"], "gpu": True, "backend": "cuda"},
@@ -187,12 +182,6 @@ audiocpp_packages = {
     "macos-arm64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": True, "backend": "metal", "macos_min": "13.3"},
     "macos-arm64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
     "macos-x86_64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-x64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
-    # e2a's own builds (py-pkg release "audiocpp", made by py-pkg's audiocpp/build-audiocpp.sh, --tag
-    # matching audiocpp_version): old glibc, no libgomp, CUDA runtime bundled, macOS 11. Off until published.
-    # The published ones are v0.9.2 builds until rebuilt with build-audiocpp.sh (default v0.9.5): their urls carry no
-    # version, so an install that already has one keeps it after a rebuild uploaded under the same name
-    # published: linux-x64-cuda12 / -cuda13 with cudart, cuBLAS and cuFFT in lib/ (driver only), CPU part SSE4.2;
-    # linux-x64-vulkan and -cpu-*: glibc 2.27, only libc/libm/libdl
     "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda"},
     "linux-x64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda12.tar.gz"], "gpu": True, "backend": "cuda"},
     "linux-x64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["avx2", "fma", "f16c"]},
@@ -1200,8 +1189,6 @@ default_engine_settings = {
         "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 2}
     }
 }
-# audio.cpp engines, values from audio.cpp v0.9.2, v0.9.6 for m5_tts, tiny_voca and voxmel_tts, v0.9.7 for kale_tts and
-# kitten_tts2 (model_specs/<family>.json and the family's session code).
 # languages: e2a iso-639-3 -> what the family reads as the text language ("" = the model detects it);
 # language_option: also sent as the "language" request option (the family ignores the text language);
 # clone: True = clones the voice file picked in e2a, False = built-in voice (voice_ids) converted by Seed-VC when a
