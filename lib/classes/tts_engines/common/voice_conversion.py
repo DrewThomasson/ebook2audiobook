@@ -3,7 +3,7 @@ from multiprocessing.managers import DictProxy
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.tts_engines.common.hf_download import hf_download
-from lib.conf import systems, devices, tts_dir, get_cpu_flags, has_vulkan_driver
+from lib.conf import systems, devices, tts_dir, get_cpu_flags, has_vulkan_gpu, get_cuda_compute_caps
 from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_asr, audiocpp_repo
 from lib.lang import legends
 
@@ -204,13 +204,21 @@ class VoiceConversion(SubprocessPipe):
         glibc = platform.libc_ver()
         glibc_version = tuple(int(x) for x in re.findall(r'\d+', glibc[1])[:2]) if glibc[0] == 'glibc' and glibc[1] else (0, 0)
         mac_version = tuple(int(x) for x in (platform.mac_ver()[0] or '0').split('.')[:2]) if sys.platform == systems['MACOS'] else (0, 0)
-        # a Vulkan package on a GPU device needs a Vulkan driver, not only the loader ffmpeg brings in
-        vulkan_skipped = gpu_wanted and not has_vulkan_driver() and any(packages.get(k, {}).get('backend') == 'vulkan' for k in candidates)
-        machine_desc = f'{sys.platform} {machine}' + (f' JetPack {jetpack}' if jetpack else '') + (f' sm_{board_sm}' if board_sm else '') + (', no Vulkan driver' if vulkan_skipped else '')
+        # a Vulkan package on a GPU device needs a Vulkan GPU, not only the loader ffmpeg brings in
+        vulkan_skipped = gpu_wanted and any(packages.get(k, {}).get('backend') == 'vulkan' for k in candidates) and not has_vulkan_gpu()
+        # a CUDA build below its sm_min aborts at the first kernel (CUDA 13: no Pascal). One GPU recent enough keeps it,
+        # no nvidia-smi answer skips none
+        cuda_caps = get_cuda_compute_caps() if cuda_wanted and any(packages.get(k, {}).get('sm_min') for k in candidates) else []
+        cuda_cap = max(cuda_caps) if cuda_caps else None
+        sm_skipped = [k for k in candidates if cuda_cap is not None and packages.get(k, {}).get('sm_min', 0) > cuda_cap]
+        # GPU packages dropped after two crashes, named so "no GPU package" says why (crash report 0d14b6a31d71a603)
+        crashed = [k for k in dict.fromkeys(candidates) if VoiceConversion.gpu_crashes.get(k, 0) >= 2]
+        machine_desc = f'{sys.platform} {machine}' + (f' JetPack {jetpack}' if jetpack else '') + (f' sm_{board_sm}' if board_sm else '') + (f' sm_{cuda_cap}' if sm_skipped else '') + (', no Vulkan GPU' if vulkan_skipped else '') + (f", {', '.join(crashed)} crashed twice" if crashed else '')
         usable = [
             k for k in dict.fromkeys(candidates)
             if k in packages and packages[k].get('enabled', True) and set(packages[k].get('cpu_flags', [])) <= cpu_flags
-            and VoiceConversion.gpu_crashes.get(k, 0) < 2
+            and k not in crashed
+            and k not in sm_skipped
             and not (vulkan_skipped and packages[k].get('backend') == 'vulkan')
             and glibc_version >= tuple(int(x) for x in packages[k].get('glibc_min', '0.0').split('.'))
             and mac_version >= tuple(int(x) for x in packages[k].get('macos_min', '0.0').split('.'))

@@ -824,19 +824,19 @@ def build_interface(args:dict)->gr.Blocks:
                 return legends[legend_key]
 
             def _take_lock(session_id:str)->None:
-                # start of a task: the status is the lock, and the tracker keeps a page reload from replacing the session
+                # start of a task: the status is the lock, and the tracker keeps a page reload from replacing the session.
+                # The task first: on_unload() ends a session no task holds, even CONVERTING
+                context_tracker.begin_task(session_id)
                 session = context.get_session(session_id)
                 session['status'] = status_tags['CONVERTING']
-                context_tracker.begin_task(session_id)
 
             def _release_lock(session_id:str)->bool:
-                # end of a task: back to READY, or end the session if its tab was closed meanwhile
-                # (on_unload() only flags a CONVERTING or busy session, the task is the one to end it)
+                # end of a task: back to READY, unless its tab was closed meanwhile
+                # (on_unload() only flags a busy session, end_task() ends it)
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False):
                         if session['status'] == status_tags['DISCONNECTED']:
-                            context_tracker.end_session(session_id, session['socket_hash'])
                             return False
                         session['status'] = status_tags['READY']
                         return True
@@ -3447,7 +3447,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     msg = legends['msg_conversion_cancelled']
                                     show_alert(session_id, {"type": "warning", "msg": msg})
                                     if session['status'] == status_tags['DISCONNECTED']:
-                                        context_tracker.end_session(session_id, session['socket_hash'])
+                                        # the finally's end_task() ends the session
                                         return gr.update()
                                 else:
                                     show_alert(session_id, {"type": "warning", "msg": error})
@@ -3800,6 +3800,18 @@ def build_interface(args:dict)->gr.Blocks:
                         _change_current_blocks(session_id, page, blocks, *args)
                         return gr.update(interactive=False), gr.update(interactive=False), gr.update(visible=True), gr.update(visible=False), _update_gr_audiobook_list(session_id), (event + 1)
                 return tuple(gr.update() for _ in range(6))
+
+            def _change_gr_blocks_event(session_id:str)->tuple:
+                # the blocks preview conversion holds the session like _start_conversion(): without the task, a page reload
+                # or a second tab passes the is_busy() guard of _change_gr_restore_session() and set_session() replaces the
+                # session under it. convert_chapters2audio() keeps converting on the old session, then combine_audio_chapters()
+                # re-reads it by id and gets the fresh one (empty blocks_current proxy): KeyError 'blocks'.
+                # A tab closed meanwhile: end_task() ends the session
+                context_tracker.begin_task(session_id)
+                try:
+                    return finalize_audiobook(session_id)
+                finally:
+                    context_tracker.end_task(session_id)
 
             def _change_gr_restore_session(data:DictProxy|None, state:dict, req:gr.Request)->tuple:
                 try:
@@ -5142,7 +5154,7 @@ def build_interface(args:dict)->gr.Blocks:
                 _chain_check_override(
                     _chain_refresh(
                         gr_blocks_event.change(
-                            fn=finalize_audiobook,
+                            fn=_change_gr_blocks_event,
                             inputs=[gr_session],
                             outputs=[gr_progress, gr_dummy_bool],
                             show_progress_on=[gr_progress]

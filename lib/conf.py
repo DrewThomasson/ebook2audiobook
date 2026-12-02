@@ -1,4 +1,4 @@
-import os, ssl, tempfile, sys, re, ipaddress, platform, shutil
+import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, subprocess
 from pathlib import Path
 
 debug_mode = False
@@ -434,28 +434,108 @@ def get_cpu_flags()->set:
     cpu_flags |= {name for key, name in numpy_cpu_features.items() if measured.get(key)}
     return cpu_flags
 
-def has_vulkan_driver()->bool:
-    # Linux: a Vulkan driver manifest (ICD) where the system loader looks for one. The native Vulkan packages link the
-    # system libvulkan.so.1, which ffmpeg's libraries bring in even where no driver is: a CUDA Docker image (no Mesa, the
-    # NVIDIA runtime adds its Vulkan ICD only with the graphics capability), WSL2 without Mesa's dzn. There the server
-    # starts, then stops on "Vulkan backend requested but it is not registered" (crash report 3548dba2432446c8).
-    # A driver list set by the user is trusted. Windows and macOS: not checked (vulkan-1.dll comes with the GPU driver,
-    # the macOS Vulkan package brings MoltenVK)
+# GPU facts of this machine read once per process (each costs a subprocess): get_cuda_compute_caps(), has_vulkan_gpu()
+gpu_probe = {}
+
+# a Vulkan instance in a fresh interpreter (stdlib ctypes, no site): prints its physical devices as JSON
+# [[name, deviceType, apiVersion], ...], null without a system loader. In its own process: a broken driver can crash or
+# hang the one creating the instance
+vulkan_probe_code = r'''
+import sys, json, struct, ctypes
+try:
+    vk = ctypes.CDLL('libvulkan.so.1')
+except OSError:
+    print('null')
+    sys.exit(0)
+class AppInfo(ctypes.Structure):
+    _fields_ = [('sType', ctypes.c_int), ('pNext', ctypes.c_void_p), ('pApplicationName', ctypes.c_char_p), ('applicationVersion', ctypes.c_uint32), ('pEngineName', ctypes.c_char_p), ('engineVersion', ctypes.c_uint32), ('apiVersion', ctypes.c_uint32)]
+class InstanceInfo(ctypes.Structure):
+    _fields_ = [('sType', ctypes.c_int), ('pNext', ctypes.c_void_p), ('flags', ctypes.c_uint32), ('pApplicationInfo', ctypes.POINTER(AppInfo)), ('enabledLayerCount', ctypes.c_uint32), ('ppEnabledLayerNames', ctypes.c_void_p), ('enabledExtensionCount', ctypes.c_uint32), ('ppEnabledExtensionNames', ctypes.c_void_p)]
+vk.vkCreateInstance.argtypes = [ctypes.POINTER(InstanceInfo), ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+vk.vkEnumeratePhysicalDevices.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p]
+vk.vkGetPhysicalDeviceProperties.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+vk.vkDestroyInstance.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+# VK_STRUCTURE_TYPE_APPLICATION_INFO 0, VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO 1, instance API 1.0 (any loader takes it)
+app = AppInfo(0, None, b'e2a', 0, b'e2a', 0, 1 << 22)
+info = InstanceInfo(1, None, 0, ctypes.pointer(app), 0, None, 0, None)
+instance = ctypes.c_void_p()
+if vk.vkCreateInstance(ctypes.byref(info), None, ctypes.byref(instance)) != 0:
+    print('[]')
+    sys.exit(0)
+count = ctypes.c_uint32(0)
+vk.vkEnumeratePhysicalDevices(instance, ctypes.byref(count), None)
+handles = (ctypes.c_void_p * max(count.value, 1))()
+vk.vkEnumeratePhysicalDevices(instance, ctypes.byref(count), handles)
+found = []
+for handle in handles[:count.value]:
+    # VkPhysicalDeviceProperties: apiVersion, driverVersion, vendorID, deviceID, deviceType, then deviceName[256]
+    props = ctypes.create_string_buffer(4096)
+    vk.vkGetPhysicalDeviceProperties(handle, props)
+    api, _, _, _, kind = struct.unpack_from('=5I', props.raw)
+    found.append([props.raw[20:276].split(b'\0', 1)[0].decode('utf-8', 'replace'), kind, api])
+vk.vkDestroyInstance(instance, None)
+print(json.dumps(found))
+'''
+
+def has_vulkan_gpu()->bool:
+    # Linux: a GPU the native Vulkan packages (ggml-vulkan) run on. They link the system libvulkan.so.1, which ffmpeg's
+    # libraries bring in even where no driver is (a CUDA Docker image: no Mesa, the NVIDIA runtime adds its Vulkan ICD
+    # only with the graphics capability; WSL2 without Mesa's dzn), and a driver manifest is no GPU either: Debian's
+    # mesa-vulkan-drivers (recommended by ffmpeg) installs them where none answers (an LXC container without /dev/dri),
+    # its llvmpipe is a CPU device ggml-vulkan leaves out, the NVIDIA manifest can lack its GLX library. There the server
+    # starts, then stops on "Vulkan backend requested but it is not registered in this build (available: CPU:0 ...)"
+    # (crash report 3548dba2432446c8, again on a machine with manifests). So: a manifest where the loader looks, or a
+    # driver list set by the user, then a Vulkan instance listing an integrated, discrete or virtual GPU with Vulkan 1.2
+    # (ggml-vulkan's floor). No system loader: the manifest decides. Read once. Windows and macOS: not checked
+    # (vulkan-1.dll comes with the GPU driver, the macOS Vulkan package brings MoltenVK)
     if sys.platform != systems['LINUX']:
         return True
-    if any(os.environ.get(name) for name in ('VK_DRIVER_FILES', 'VK_ICD_FILENAMES', 'VK_ADD_DRIVER_FILES')):
-        return True
-    home = os.path.expanduser('~')
-    config_dirs = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config')] + (os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':') + ['/etc', '/usr/local/etc']
-    # NixOS: the drivers live under /run/opengl-driver
-    data_dirs = [os.environ.get('XDG_DATA_HOME') or os.path.join(home, '.local', 'share')] + (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':') + ['/usr/local/share', '/usr/share', '/run/opengl-driver/share']
-    for base in dict.fromkeys(d for d in config_dirs + data_dirs if d):
-        try:
-            if any(name.endswith('.json') for name in os.listdir(os.path.join(base, 'vulkan', 'icd.d'))):
-                return True
-        except OSError:
-            continue
-    return False
+    if 'vulkan' not in gpu_probe:
+        found = any(os.environ.get(name) for name in ('VK_DRIVER_FILES', 'VK_ICD_FILENAMES', 'VK_ADD_DRIVER_FILES'))
+        if not found:
+            home = os.path.expanduser('~')
+            config_dirs = [os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config')] + (os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':') + ['/etc', '/usr/local/etc']
+            # NixOS: the drivers live under /run/opengl-driver
+            data_dirs = [os.environ.get('XDG_DATA_HOME') or os.path.join(home, '.local', 'share')] + (os.environ.get('XDG_DATA_DIRS') or '/usr/local/share:/usr/share').split(':') + ['/usr/local/share', '/usr/share', '/run/opengl-driver/share']
+            for base in dict.fromkeys(d for d in config_dirs + data_dirs if d):
+                try:
+                    if any(name.endswith('.json') for name in os.listdir(os.path.join(base, 'vulkan', 'icd.d'))):
+                        found = True
+                        break
+                except OSError:
+                    continue
+        if found:
+            try:
+                res = subprocess.run([sys.executable, '-I', '-S', '-c', vulkan_probe_code], capture_output=True, text=True, errors='replace', timeout=30)
+                line = next((l for l in reversed(res.stdout.splitlines()) if l.startswith(('[', 'null'))), None)
+                # no JSON: the probe crashed in a driver, which the server would too
+                vk_devices = json.loads(line) if line else []
+                if vk_devices is not None:
+                    found = any(kind in (1, 2, 3) and ((api >> 22) & 0x7F, (api >> 12) & 0x3FF) >= (1, 2) for _, kind, api in vk_devices)
+            except subprocess.TimeoutExpired:
+                # a driver hanging at instance creation would hang the server's start too
+                found = False
+            except Exception:
+                pass
+        gpu_probe['vulkan'] = found
+    return gpu_probe['vulkan']
+
+def get_cuda_compute_caps()->list:
+    # the compute capability of each NVIDIA GPU as major * 10 + minor (61: sm_61, 120: sm_120), from nvidia-smi: no
+    # CUDA context opened in e2a for it. Read once. [] without nvidia-smi or on a driver without the compute_cap field
+    # (before R510): nothing is skipped for it then
+    if 'cuda_caps' not in gpu_probe:
+        caps = []
+        exe = shutil.which('nvidia-smi')
+        if exe:
+            try:
+                res = subprocess.run([exe, '--query-gpu=compute_cap', '--format=csv,noheader'], capture_output=True, text=True, errors='replace', timeout=15)
+                if res.returncode == 0:
+                    caps = [int(m.group(1)) * 10 + int(m.group(2)) for m in re.finditer(r'^\s*(\d+)\.(\d)\s*$', res.stdout, re.M)]
+            except Exception:
+                caps = []
+        gpu_probe['cuda_caps'] = caps
+    return gpu_probe['cuda_caps']
 
 # ---------------------------------------------------------------------
 # TLS trust

@@ -18,7 +18,7 @@ TTS_ENGINES = {
     "OPENVOICE": "openvoice",
     "MELOTTS": "melotts",
     "CSM": "csm",
-    "KITTENTTS": "kittentts",
+    "KITTEN_TTS": "kitten_tts",
     "PHONON": "phonon",
     "XTTS": "xtts",
     "BARK": "bark",
@@ -43,6 +43,8 @@ TTS_ENGINES = {
     "HIGGS_AUDIO_TTS": "higgs_audio_tts",
     "INDEX_TTS2": "index_tts2",
     "IRODORI_TTS": "irodori_tts",
+    "KALE_TTS": "kale_tts",
+    "KITTEN_TTS2": "kitten_tts2",
     "KOKORO_TTS": "kokoro_tts",
     "KUGELAUDIO": "kugelaudio",
     "M5_TTS": "m5_tts",
@@ -63,7 +65,7 @@ TTS_ENGINES = {
 }
 
 # voice conversion: a voice file picked for a built-in voice engine (piper, vits, fairseq, glowtts, tacotron, orpheus, melotts,
-# phonon, kittentts' mini / nano / pico models and the audio.cpp ones with clone False) turns its output into that voice, on audio.cpp's server (common/voice_conversion.py).
+# phonon, kitten_tts' mini / nano / pico models and the audio.cpp ones with clone False) turns its output into that voice, on audio.cpp's server (common/voice_conversion.py).
 # default_vc_model below picks one; the last part of its path is the zero-shot engine's tts_zs_key (loaded_tts, model_zs_cache).
 # On a CPU device default_vc_model_cpu runs instead (knnvc, common/knnvc.py): the audio.cpp ones take seconds per second of speech there.
 # task "vc": voice to voice. task "tts": the engine's voice clone speaks the sentence text again (no voice to voice).
@@ -161,37 +163,30 @@ default_voice_isolator_model = dict(repo='Etherll/voice-isolator-GGUF', revision
 default_speaker = os.path.join(voices_dir, 'eng', 'adult', 'male', 'KumarDahl.wav')
 
 tts_engines_from_coqui = [TTS_ENGINES['XTTS'], TTS_ENGINES['BARK'], TTS_ENGINES['TORTOISE'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['GLOWTTS'], TTS_ENGINES['TACOTRON'], TTS_ENGINES['YOURTTS']]
-tts_engines_with_inner_speaker = [TTS_ENGINES['PIPER'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['GLOWTTS'], TTS_ENGINES['TACOTRON'], TTS_ENGINES['YOURTTS'], TTS_ENGINES['ORPHEUS'], TTS_ENGINES['OPENVOICE'], TTS_ENGINES['MELOTTS'], TTS_ENGINES['PHONON'], TTS_ENGINES['KITTENTTS']]
+tts_engines_with_inner_speaker = [TTS_ENGINES['PIPER'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['GLOWTTS'], TTS_ENGINES['TACOTRON'], TTS_ENGINES['YOURTTS'], TTS_ENGINES['ORPHEUS'], TTS_ENGINES['OPENVOICE'], TTS_ENGINES['MELOTTS'], TTS_ENGINES['PHONON'], TTS_ENGINES['KITTEN_TTS']]
 tts_engines_with_custom_model = (TTS_ENGINES['PIPER'], TTS_ENGINES['XTTS'], TTS_ENGINES['VITS'], TTS_ENGINES['FAIRSEQ'], TTS_ENGINES['OMNIVOICE'], TTS_ENGINES['F5TTS'], TTS_ENGINES['ORPHEUS'], TTS_ENGINES['OPENVOICE'], TTS_ENGINES['MELOTTS'])
 
 # audio.cpp engines (0xShug0/audio.cpp): one native audiocpp_server package per platform, shared by every audio.cpp
 # engine, plus the GGUF weights of each engine's fine_tuned preset (presets/audiocpp_presets.py), driven by
 # workers/audiocpp_worker.py. No torch, no venv (as ZONOS2).
 # Release pinned for the official packages: asset names carry the tag and releases/latest points at side releases
-# (v0.9.2-drama3-base-small). Bumping it re-downloads them once (a package whose install record names other urls)
-audiocpp_version = '0.9.6'
+audiocpp_version = '0.9.7'
 audiocpp_release = f'https://github.com/0xShug0/audio.cpp/releases/download/v{audiocpp_version}/audio-v{audiocpp_version}'
 audiocpp_packages = {
-    # official release assets. Linux ones of v0.9.5 and v0.9.6 are built on Ubuntu 26.04 (GCC 15.2): glibc 2.43 (log10f, sqrtf...)
-    # / GLIBCXX_3.4.32 / libgomp.so.1 floor, so never on the trixie Docker image (glibc 2.41), which failed with
-    # "GLIBC_2.43 not found" (a host missing the last two fails to start them and falls through to the next package);
-    # portable = runtime CPU dispatch (libggml-cpu-<arch> picked at start, sse42 up to zen4 / sapphirerapids)
-    "linux-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-vulkan-portable.tar.gz"], "gpu": True, "backend": "vulkan", "glibc_min": "2.43"},
-    "linux-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-cpu-portable.tar.gz"], "gpu": False, "glibc_min": "2.43"},
-    "windows-x64-cuda13-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda13.3.zip", f"{audiocpp_release}-cudart-windows-x64-cuda13.3.zip"], "gpu": True, "backend": "cuda"},
+    # sm_min (CUDA builds, here and in the zonos2 / zonos3 "packages"): the oldest NVIDIA GPU the build has kernels for,
+    # compute capability major * 10 + minor. Every GPU below it skips the package (VoiceConversion.packages()): it would
+    # abort at the first kernel, twice before being dropped. CUDA 13 builds: 75, the toolkit dropped Maxwell, Pascal and
+    # Volta (crash report 193ad03cba77121c: a GTX 1050 Ti, sm_61, on linux-x64-cuda13)
+    "linux-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-vulkan-portable.tar.gz"], "gpu": True, "backend": "vulkan", "glibc_min": "2.38"},
+    "linux-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-cpu-portable.tar.gz"], "gpu": False, "glibc_min": "2.38"},
+    "windows-x64-cuda13-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda13.3.zip", f"{audiocpp_release}-cudart-windows-x64-cuda13.3.zip"], "gpu": True, "backend": "cuda", "sm_min": 75},
     "windows-x64-cuda12-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda12.4.zip", f"{audiocpp_release}-cudart-windows-x64-cuda12.4.zip"], "gpu": True, "backend": "cuda"},
     "windows-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-vulkan-portable.zip"], "gpu": True, "backend": "vulkan"},
     "windows-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cpu-portable.zip"], "gpu": False},
     "macos-arm64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": True, "backend": "metal", "macos_min": "13.3"},
     "macos-arm64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
     "macos-x86_64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-x64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
-    # e2a's own builds (py-pkg release "audiocpp", made by py-pkg's audiocpp/build-audiocpp.sh, --tag
-    # matching audiocpp_version): old glibc, no libgomp, CUDA runtime bundled, macOS 11. Off until published.
-    # The published ones are v0.9.2 builds until rebuilt with build-audiocpp.sh (default v0.9.5): their urls carry no
-    # version, so an install that already has one keeps it after a rebuild uploaded under the same name
-    # published: linux-x64-cuda12 / -cuda13 with cudart, cuBLAS and cuFFT in lib/ (driver only), CPU part SSE4.2;
-    # linux-x64-vulkan and -cpu-*: glibc 2.27, only libc/libm/libdl
-    "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda"},
+    "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "sm_min": 75},
     "linux-x64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda12.tar.gz"], "gpu": True, "backend": "cuda"},
     "linux-x64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["avx2", "fma", "f16c"]},
     "linux-x64-cpu-avx2": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-avx2.tar.gz"], "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
@@ -209,7 +204,7 @@ audiocpp_packages = {
     "jetson7-sm87-sm110": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-jetson7-sm87-sm110.tar.gz"], "gpu": True, "backend": "cuda", "jetpack": 7, "sm": [87, 110]},
     # published (not linux-aarch64-cuda12, only built on request): ARM CUDA servers with cudart, cuBLAS and cuFFT in
     # lib/, CPU part ARMv8.2 + fp16; linux-aarch64(-v82, -vulkan): glibc 2.30, only libc/libm/libdl (+ libvulkan.so.1)
-    "linux-aarch64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "cpu_flags": ["asimdhp"]},
+    "linux-aarch64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "cpu_flags": ["asimdhp"], "sm_min": 75},
     "linux-aarch64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-cuda12.tar.gz"], "gpu": True, "backend": "cuda", "cpu_flags": ["asimdhp"], "enabled": False},
     # GPU through JetPack's own Vulkan driver where there is no CUDA package (Jetson Xavier, JetPack 5 Orin), and any
     # aarch64 Linux with a Vulkan driver; CPU part ARMv8.2 + fp16 (asimdhp), no dotprod (Xavier has none)
@@ -227,7 +222,7 @@ audiocpp_packages = {
 # that release) skips the older packages: audiocpp_version for the official ones, audiocpp_own_version for e2a's own
 # builds, whose urls carry no version. Bump audiocpp_own_version once they are republished from a newer tag: the
 # install record names the version, so the copies already installed are downloaded again
-audiocpp_own_version = '0.9.2'
+audiocpp_own_version = '0.9.7'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
 # reference transcripts for the engines whose cloning takes one (ref_text below): transcribed once per voice clip by this
@@ -248,14 +243,14 @@ default_engine_settings = {
     TTS_ENGINES['ZONOS2']: {
         "version": "0.5.2",
         "packages": {
-            "linux-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-x64-cuda13.tar.gz", "gpu": True},
+            "linux-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-x64-cuda13.tar.gz", "gpu": True, "sm_min": 75},
             "linux-x64-cuda12": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-x64-cuda12.tar.gz", "gpu": True},
             "linux-x64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-x64-vulkan.tar.gz", "gpu": True, "cpu_flags": ["avx2", "fma", "f16c"]},
             "linux-x64-vulkan-zyphra": {"url": "https://github.com/Zyphra/zonos2.cpp/releases/latest/download/zonos2-linux-x64-vulkan.tar.gz", "gpu": True, "cpu_flags": ["avx2", "fma", "f16c"], "glibc_min": "2.34"},
             "linux-x64-cpu-avx2": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-x64-cpu-avx2.tar.gz", "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
             "linux-x64-cpu-sse42": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-x64-cpu-sse42.tar.gz", "gpu": False, "cpu_flags": ["sse4_2"]},
             "linux-x64-cpu-zyphra": {"url": "https://github.com/Zyphra/zonos2.cpp/releases/latest/download/zonos2-linux-x64-cpu.tar.gz", "gpu": False, "cpu_flags": ["avx512f", "avx512bw", "avx512vl", "avx512_vnni"], "glibc_min": "2.34"},
-            "windows-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-x64-cuda13.zip", "gpu": True},
+            "windows-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-x64-cuda13.zip", "gpu": True, "sm_min": 75},
             "windows-x64-cuda12": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-x64-cuda12.zip", "gpu": True},
             "windows-x64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-x64-vulkan.zip", "gpu": True, "cpu_flags": ["sse4_2"]},
             "windows-x64-vulkan-zyphra": {"url": "https://github.com/Zyphra/zonos2.cpp/releases/latest/download/zonos2-windows-x64-vulkan.zip", "gpu": True, "cpu_flags": ["avx2", "fma", "f16c"]},
@@ -274,7 +269,7 @@ default_engine_settings = {
             "jetson5-sm72-sm87": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-jetson5-sm72-sm87.tar.gz", "gpu": True, "jetpack": 5, "sm": [72, 87]},
             "jetson6-sm87": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-jetson6-sm87.tar.gz", "gpu": True, "jetpack": 6, "sm": [87]},
             "jetson7-sm87-sm110": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-jetson7-sm87-sm110.tar.gz", "gpu": True, "jetpack": 7, "sm": [87, 110]},
-            "linux-aarch64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-aarch64-cuda13.tar.gz", "gpu": True},
+            "linux-aarch64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-aarch64-cuda13.tar.gz", "gpu": True, "sm_min": 75},
             "linux-aarch64-cuda12": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-aarch64-cuda12.tar.gz", "gpu": True},
             "linux-aarch64-v82": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-aarch64-v82.tar.gz", "gpu": False, "cpu_flags": ["asimddp", "asimdhp"]},
             "linux-aarch64": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-linux-aarch64.tar.gz", "gpu": False}
@@ -314,12 +309,12 @@ default_engine_settings = {
         "packages": {
             # glibc floors of the x64 CUDA builds (Ubuntu 22.04 / 20.04 CUDA images): an older system skips them instead of
             # failing to start them
-            "linux-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-x64-cuda13.tar.gz", "gpu": True, "glibc_min": "2.34"},
+            "linux-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-x64-cuda13.tar.gz", "gpu": True, "glibc_min": "2.34", "sm_min": 75},
             "linux-x64-cuda12": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-x64-cuda12.tar.gz", "gpu": True, "glibc_min": "2.30"},
             "linux-x64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-x64-vulkan.tar.gz", "gpu": True, "cpu_flags": ["avx2", "fma", "f16c"]},
             "linux-x64-cpu-avx2": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-x64-cpu-avx2.tar.gz", "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
             "linux-x64-cpu-sse42": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-x64-cpu-sse42.tar.gz", "gpu": False, "cpu_flags": ["sse4_2"]},
-            "windows-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-cuda13.zip", "gpu": True},
+            "windows-x64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-cuda13.zip", "gpu": True, "sm_min": 75},
             "windows-x64-cuda12": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-cuda12.zip", "gpu": True},
             "windows-x64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-vulkan.zip", "gpu": True, "cpu_flags": ["sse4_2"]},
             "windows-x64-cpu-avx2": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-cpu-avx2.zip", "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
@@ -337,7 +332,7 @@ default_engine_settings = {
             "jetson6-sm87": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-jetson6-sm87.tar.gz", "gpu": True, "jetpack": 6, "sm": [87]},
             "jetson7-sm87-sm110": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-jetson7-sm87-sm110.tar.gz", "gpu": True, "jetpack": 7, "sm": [87, 110]},
             # glibc floors of the aarch64 CUDA builds (Ubuntu 22.04 CUDA images): an older system skips them
-            "linux-aarch64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-aarch64-cuda13.tar.gz", "gpu": True, "glibc_min": "2.34"},
+            "linux-aarch64-cuda13": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-aarch64-cuda13.tar.gz", "gpu": True, "glibc_min": "2.34", "sm_min": 75},
             "linux-aarch64-cuda12": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-aarch64-cuda12.tar.gz", "gpu": True, "glibc_min": "2.34"},
             "linux-aarch64-v82": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-aarch64-v82.tar.gz", "gpu": False, "cpu_flags": ["asimddp", "asimdhp"]},
             "linux-aarch64": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-linux-aarch64.tar.gz", "gpu": False}
@@ -874,15 +869,15 @@ default_engine_settings = {
         "devices": torch_devices,
         "rating": {"VRAM": 4, "CPU": 1, "RAM": 8, "Realism": 4}
     },
-    TTS_ENGINES['KITTENTTS']: {
-        # runs in its own uv venv (lib/classes/tts_engines/venvs/kittentts) behind a persistent worker, from the pinned
+    TTS_ENGINES['KITTEN_TTS']: {
+        # runs in its own uv venv (lib/classes/tts_engines/venvs/kitten_tts) behind a persistent worker, from the pinned
         # source tree (the kittenml package). Two KittenTTS 2 families, through upstream's own classes:
         #   kitten-tts-2: 1.7B ternary speech LM writing S3 codec tokens, decoded by chatterbox-turbo's s3gen (vendored in
         #     kittenml). Built-in voices, and a voice file is cloned natively (its speaker embedding + its codec tokens and
         #     Whisper transcript in the prompt)
         #   kitten-tts-2-mini / nano / pico: 82M / 17M / 7M multilingual models (voice style vectors, iSTFTNet decoder), ONNX
         #     int8 on CPU or their fp32 weights in torch on CUDA. Built-in voices only: a voice file converts their output with default_vc_model
-        # presets/kittentts_presets.py picks the model and its built-in voice per language
+        # presets/kitten_tts_presets.py picks the model and its built-in voice per language
         # repo: KittenTTS 2
         "repo": "KittenML/kitten-tts-2",
         "source": "https://github.com/KittenML/KittenTTS/archive/5802f6b956844919ecf210f4e55f4750a6ad7c6f.tar.gz",
@@ -908,7 +903,7 @@ default_engine_settings = {
         # token embedding); decoder: "default" (s3gen's own flow) or "student_w4" (smaller distilled flow)
         "weights": "packed",
         "decoder": "default",
-        # s3gen weights kittenml fetches at load (vocoder.py), downloaded instead as a plain file under models/tts/kittentts
+        # s3gen weights kittenml fetches at load (vocoder.py), downloaded instead as a plain file under models/tts/kitten_tts
         "s3gen": {"repo": "ResembleAI/chatterbox-turbo", "file": "s3gen_meanflow.safetensors"},
         # mini / nano / pico ONNX weights: "int8" (upstream default) or "int4" (half the size)
         "tiny_weights": "int8",
@@ -917,7 +912,7 @@ default_engine_settings = {
         "asr_model": "openai/whisper-large-v3-turbo",
         # the worker cuts a reference clip of at most ref_max seconds (upstream: 5-30 s, its built-in clips are 8-18 s)
         "ref_max": 15.0,
-        # languages a model with a built-in voice exists for (presets/kittentts_presets.py) -> two-letter code (the tiny
+        # languages a model with a built-in voice exists for (presets/kitten_tts_presets.py) -> two-letter code (the tiny
         # models' language argument). kitten-tts-2 also speaks Swedish, Danish, Finnish, Swahili with no built-in voice for
         # them: mini serves those; Greek and Hebrew have neither, so they are not listed
         "languages": {"eng": "en", "ara": "ar", "zho": "zh", "nld": "nl", "fra": "fr", "deu": "de", "hin": "hi", "ind": "id", "ita": "it", "jpn": "ja", "kor": "ko", "pol": "pl", "por": "pt", "rus": "ru", "spa": "es", "tur": "tr", "dan": "da", "fin": "fi", "swe": "sv", "swh": "sw"},
@@ -1198,8 +1193,6 @@ default_engine_settings = {
         "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 2}
     }
 }
-# audio.cpp engines, values from audio.cpp v0.9.2, v0.9.6 for m5_tts, tiny_voca and voxmel_tts (model_specs/<family>.json and
-# the family's session code).
 # languages: e2a iso-639-3 -> what the family reads as the text language ("" = the model detects it);
 # language_option: also sent as the "language" request option (the family ignores the text language);
 # clone: True = clones the voice file picked in e2a, False = built-in voice (voice_ids) converted by Seed-VC when a
@@ -1207,7 +1200,9 @@ default_engine_settings = {
 # ref_text: None, "optional" (sent when the ASR finds one) or "required" (the clone needs it); ref_fallback: request
 # options sent instead when a required transcript is empty; load / session / request: the server config's load_options /
 # session_options / default_request_options; load_by_language: load options per language (one package per language);
-# speaker_label: VibeVoice reads only "Speaker N:" script lines; espeak: Kokoro phonemizes through e2a's eSpeak-ng;
+# speaker_label: VibeVoice reads only "Speaker N:" script lines; espeak: the family phonemizes through e2a's eSpeak-ng,
+# given as "env" (Kokoro: AUDIOCPP_ESPEAK_LIBRARY / AUDIOCPP_ESPEAK_DATA) or "session" (its <family>.espeak_library_path /
+# <family>.espeak_data_path session options);
 # devices: the e2a devices it runs on (native_devices when absent); min_version: the oldest audio.cpp release with the
 # family (audiocpp_packages "version");
 # samplerate: initial value only, the first reply sets the real one; rating: estimates from the model sizes
@@ -1234,8 +1229,18 @@ audiocpp_families = {
     # reads its language from the request options only (else zh on Han text, en otherwise); v2 presets: zh, en
     TTS_ENGINES['INDEX_TTS2']: {"family": "index_tts2", "languages": {"zho": "zh", "eng": "en", "jpn": "ja", "spa": "es", "ara": "ar"}, "language_option": True, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 22050, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 5}},
     TTS_ENGINES['IRODORI_TTS']: {"family": "irodori_tts", "languages": {"jpn": "ja"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 48000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 4, "Realism": 4}},
+    # kale-tts-1 (nano 7.5M, tiny 45.7M), distilled from a Kokoro-82M fine-tune: English only, eight US voices, amy and jack
+    # British. Words from its own word list, eSpeak-ng only for numbers and words missing from it. The text side runs on the
+    # CPU, the decoder on the backend: audio.cpp tested CPU and Metal only
+    TTS_ENGINES['KALE_TTS']: {"family": "kale_tts", "languages": {"eng": "en-us"}, "clone": False, "voice_ids": {"*": "kenzie"}, "espeak": "session", "devices": [devices['CPU']['proc'], devices['MPS']['proc']], "min_version": "0.9.7", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 3}},
+    # KittenTTS Mini (82M, iSTFTNet) on audio.cpp's kitten_tts family (its kitten_tts2 family is the 1.7B KittenTTS 2 of the
+    # kitten_tts engine, in its own venv here). internal: TTS2 Mini, in each language
+    # its GGUF's default voice (no voice_id sent); mini_0_8: Mini 0.8, English only (expr-voice-5-m). Left out: Japanese, read
+    # only from phonemes of an external G2P, and French, for which v0.9.7 selects the eSpeak-ng voice "fr-fr" by name, which
+    # stock eSpeak-ng (voice file roa/fr) does not have ("no voice matching 'fr-fr'"; its Kokoro code maps it to "fr")
+    TTS_ENGINES['KITTEN_TTS2']: {"family": "kitten_tts", "languages": {"eng": "en", "deu": "de", "spa": "es", "ita": "it", "por": "pt", "rus": "ru", "hin": "hi", "dan": "da", "fin": "fi", "kor": "ko", "nld": "nl", "swe": "sv", "swh": "sw", "tur": "tr"}, "clone": False, "espeak": "session", "min_version": "0.9.7", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 3, "RAM": 2, "Realism": 3}},
     # the voice prefix decides the language; Japanese needs UniDic, missing from the release GGUF
-    TTS_ENGINES['KOKORO_TTS']: {"family": "kokoro_tts", "languages": {"eng": "en-us", "spa": "es", "fra": "fr-fr", "hin": "hi", "ita": "it", "por": "pt-br", "zho": "zh"}, "clone": False, "voice_ids": {"eng": "af_heart", "spa": "ef_dora", "fra": "ff_siwis", "hin": "hf_alpha", "ita": "if_sara", "por": "pf_dora", "zho": "zf_xiaobei"}, "espeak": True, "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
+    TTS_ENGINES['KOKORO_TTS']: {"family": "kokoro_tts", "languages": {"eng": "en-us", "spa": "es", "fra": "fr-fr", "hin": "hi", "ita": "it", "por": "pt-br", "zho": "zh"}, "clone": False, "voice_ids": {"eng": "af_heart", "spa": "ef_dora", "fra": "ff_siwis", "hin": "hf_alpha", "ita": "if_sara", "por": "pf_dora", "zho": "zf_xiaobei"}, "espeak": "env", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
     # the model reads the language from the text; "default" is a German voice, english_female a British one
     TTS_ENGINES['KUGELAUDIO']: {"family": "kugelaudio", "languages": {"eng": "", "deu": "", "fra": "", "spa": "", "ita": "", "por": "", "nld": "", "pol": "", "rus": "", "ukr": "", "ces": "", "ron": "", "hun": "", "swe": "", "dan": "", "fin": "", "nob": "", "nor": "", "ell": "", "bul": "", "slk": "", "hrv": "", "srp": "", "tur": ""}, "clone": False, "voice_ids": {"eng": "english_female", "*": "default"}, "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 4}},
     # VoiceClone packages only (CustomVoice speaks its one trained speaker): the clone needs the transcript; yue = Cantonese.
