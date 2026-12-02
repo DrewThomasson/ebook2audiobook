@@ -418,7 +418,7 @@ if engine_wanted(TTS_ENGINES['GPTSOVITS']):
     add('gptsovits', f"{gsv['repo']} pretrained_models", lambda: hf_folder(gsv['repo'], os.path.join(gsv_dir, 'pretrained_models'), gsv_weights))
     add('gptsovits', 'fast_langdetect lid.176.bin', lambda: url_file('https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.bin', os.path.join(gsv_dir, 'pretrained_models', 'fast_langdetect', 'lid.176.bin')))
     add('gptsovits', 'G2PWModel', lambda: g2pw(os.path.join(gsv_dir, 'G2PWModel')), (os.path.join(gsv_dir, 'G2PWModel_1.1'),))
-    add('gptsovits', 'nltk_data', lambda: nltk_data(os.path.join(gsv_dir, 'nltk_data')))
+    add('gptsovits', 'gptsovits nltk_data', lambda: nltk_data(os.path.join(gsv_dir, 'nltk_data')))
     add('gptsovits', f"faster-whisper-{gsv['asr_model']}", lambda: hf_folder(gsv_asr_repo, os.path.join(tts_dir, f"faster-whisper-{gsv['asr_model']}"), ['config.json', 'preprocessor_config.json', 'model.bin', 'tokenizer.json', 'vocabulary.*']))
 f5 = default_engine_settings[TTS_ENGINES['F5TTS']]
 f5_checkpoints = [ckpt for cfg in load_presets('f5tts').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)]
@@ -488,38 +488,41 @@ if any(ckpt['family'] == 'kitten2' for lang, ckpt in kt_checkpoints):
     add('kitten_tts', f"whisper {kt['asr_model']}", lambda: hf_folder(kt['asr_model'], os.path.join(tts_dir, kt['asr_model'].replace('/', '--')), None, True))
 for repo, code in dict.fromkeys((ckpt['repo'], kt['languages'][lang]) for lang, ckpt in kt_checkpoints if ckpt['family'] == 'tiny'):
     add('kitten_tts', f'kitten_tts {repo} {code}', lambda repo=repo, code=code: kitten_tts_tiny(repo, os.path.join(tts_dir, 'kitten_tts', repo.replace('/', '--')), code, kt['tiny_weights']))
+# openvoice and melotts read the same MeloTTS checkpoints and BERT repos, and nltk_data (gptsovits too), each from its own
+# folder: those labels name the folder. A shared label kept the first job only (add()), melotts got none of them and
+# openvoice no nltk_data, and one ledger entry stood for every folder
 ov = default_engine_settings[TTS_ENGINES['OPENVOICE']]
 ov_languages = [lang for lang in ov['languages'] if wanted(lang)]
 ov_repos = list(dict.fromkeys(ckpt['repo'] for cfg in load_presets('openvoice').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)))
 for repo in ov_repos:
-    add('openvoice', repo, lambda repo=repo: hf_folder(repo, os.path.join(tts_dir, 'openvoice', repo.replace('/', '--')), ['config.json', 'checkpoint.pth'], True))
+    add('openvoice', f'openvoice {repo}', lambda repo=repo: hf_folder(repo, os.path.join(tts_dir, 'openvoice', repo.replace('/', '--')), ['config.json', 'checkpoint.pth'], True))
 if ov_repos:
     from huggingface_hub import HfApi
     add('openvoice', ov['repo'], lambda: hf_folder(ov['repo'], os.path.join(tts_dir, 'openvoice', ov['repo'].replace('/', '--')), ['converter/*', 'base_speakers/ses/*'], True))
-    add('openvoice', 'nltk_data', lambda: nltk_data(os.path.join(tts_dir, 'openvoice', 'nltk_data')))
+    add('openvoice', 'openvoice nltk_data', lambda: nltk_data(os.path.join(tts_dir, 'openvoice', 'nltk_data')))
     if ov['watermark']:
         add('openvoice', f"{ov['wavmark']['repo']}/{ov['wavmark']['file']}", lambda: hf_file(ov['wavmark']['repo'], ov['wavmark']['file'], os.path.join(tts_dir, 'openvoice', ov['wavmark']['repo'].replace('/', '--'))))
     # melo loads every frontend's tokenizer at import: all of them (their marker is the worker's "tokenizer complete"),
     # plus the BERT weights of the wanted languages as their own job (as the worker: safetensors when the repo has them)
     for melo_lang, repo in ov['berts'].items():
         bert_path = os.path.join(tts_dir, 'openvoice', repo.replace('/', '--'))
-        add('openvoice', f'{repo} tokenizer', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['*.json', '*.txt'], True))
+        add('openvoice', f'openvoice {repo} tokenizer', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['*.json', '*.txt'], True))
         if melo_lang in (ov['languages'][lang] for lang in ov_languages):
-            add('openvoice', f'{repo} weights', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['model.safetensors'] if 'model.safetensors' in HfApi().list_repo_files(repo) else ['pytorch_model.bin']))
+            add('openvoice', f'openvoice {repo} weights', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['model.safetensors'] if 'model.safetensors' in HfApi().list_repo_files(repo) else ['pytorch_model.bin']))
 melo = default_engine_settings[TTS_ENGINES['MELOTTS']]
 melo_languages = [lang for lang in melo['languages'] if wanted(lang)]
 melo_repos = list(dict.fromkeys(ckpt['repo'] for cfg in load_presets('melotts').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)))
 for repo in melo_repos:
-    add('melotts', repo, lambda repo=repo: hf_folder(repo, os.path.join(tts_dir, 'melotts', repo.replace('/', '--')), ['config.json', 'checkpoint.pth'], True))
+    add('melotts', f'melotts {repo}', lambda repo=repo: hf_folder(repo, os.path.join(tts_dir, 'melotts', repo.replace('/', '--')), ['config.json', 'checkpoint.pth'], True))
 if melo_repos:
     from huggingface_hub import HfApi
-    add('melotts', 'nltk_data', lambda: nltk_data(os.path.join(tts_dir, 'melotts', 'nltk_data')))
+    add('melotts', 'melotts nltk_data', lambda: nltk_data(os.path.join(tts_dir, 'melotts', 'nltk_data')))
     # as for openvoice: every frontend's tokenizer, plus the BERT weights of the wanted languages as their own job
     for melo_lang, repo in melo['berts'].items():
         bert_path = os.path.join(tts_dir, 'melotts', repo.replace('/', '--'))
-        add('melotts', f'{repo} tokenizer', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['*.json', '*.txt'], True))
+        add('melotts', f'melotts {repo} tokenizer', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['*.json', '*.txt'], True))
         if melo_lang in (melo['languages'][lang] for lang in melo_languages):
-            add('melotts', f'{repo} weights', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['model.safetensors'] if 'model.safetensors' in HfApi().list_repo_files(repo) else ['pytorch_model.bin']))
+            add('melotts', f'melotts {repo} weights', lambda repo=repo, bert_path=bert_path: hf_folder(repo, bert_path, ['model.safetensors'] if 'model.safetensors' in HfApi().list_repo_files(repo) else ['pytorch_model.bin']))
 # phonon: the checkpoint folders and catalog voices the engine reads (same folders, same .e2a_complete marker)
 ph = default_engine_settings[TTS_ENGINES['PHONON']]
 for lang, ckpt in load_presets('phonon')['internal']['checkpoints'].items():
