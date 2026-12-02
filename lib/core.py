@@ -267,6 +267,7 @@ class SessionContext:
             "ebook_mode": ebook_modes['SINGLE'],
             "blocks_preview": False,
             "interlude_enabled": False,
+            "auto_emotion_enabled": False,
             "device": default_device,
             "tts_engine": default_tts_engine,
             "fine_tuned": default_fine_tuned,
@@ -1802,6 +1803,12 @@ def remove_nav_lists(soup:BeautifulSoup)->int:
             removed += 1
     return removed
 
+def auto_emotion_active(session:Any)->bool:
+    # Auto Emotion asked, for an engine that reads [emotion:...] and a book language the classifier knows (the book's own
+    # language: the tags are added before any translation)
+    from lib.conf_emotion import emotion_tag_engines, emotion_classifier_languages
+    return bool(session.get('auto_emotion_enabled', False)) and session.get('tts_engine') in emotion_tag_engines and (session.get('language_iso1') or '') in emotion_classifier_languages
+
 def get_blocks(session_id:str, epubBook:EpubBook)->list:
     try:
         msg = legends['msg_vocab_warning']
@@ -1887,18 +1894,29 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                     return []
             is_num2words_compat = get_num2words_compat(session['language_iso1'])
             non_text_filter = NonTextFilter(sml_pattern=SML_TAG_PATTERN, lang=session['language'])
+            emotion_tagger = None
+            if auto_emotion_active(session):
+                from lib.classes.emotion_tagger import EmotionTagger
+                progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
+                emotion_tagger = EmotionTagger(session['tts_engine'], session['device'], progress_bar if session['is_gui_process'] else None)
             try:
                 with zipfile.ZipFile(session['epub_path'], 'r') as zf:
                     zip_names = set(zf.namelist())
                     zip_basenames = {os.path.basename(n): n for n in zip_names}
                     for doc_idx, doc in enumerate(all_docs):
-                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans)
+                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, emotion_tagger)
                         if text is None:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
                             return []
                         blocks.append((text, toc_titles.get(posixpath.normpath(doc.get_name()))))
             finally:
+                if emotion_tagger is not None:
+                    if not emotion_tagger.failed:
+                        msg = emotion_tagger.summary()
+                        show_alert(session_id, {'type': 'info', 'msg': msg})
+                    emotion_tagger.unload()
+                    emotion_tagger = None
                 if stanza_nlp:
                     import gc, torch
                     try:
@@ -1924,7 +1942,7 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
         DependencyError(error)
         return []
 
-def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None)->str|None:
+def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, emotion_tagger:Any=None)->str|None:
 
     def _tuple_row(node:Any, last_text_char:str|None=None, in_heading:bool=False)->Generator[tuple[str, Any], None, None]|None:
         try:
@@ -2159,6 +2177,16 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
                     continue
                 clean_list.append(current)
                 i += 1
+            # Auto Emotion: here each paragraph still has its quote marks and its "he said" (normalize_text() drops the
+            # quotes). A classifier that fails is reported once and the book goes on without tags
+            if emotion_tagger is not None and not emotion_tagger.failed:
+                try:
+                    clean_list = emotion_tagger.tag_paragraphs(clean_list)
+                except Exception as e:
+                    emotion_tagger.failed = True
+                    error = legends['error_auto_emotion'].format(e=e)
+                    print(error)
+                    show_alert(session_id, {'type': 'warning', 'msg': error})
             text = ' '.join(clean_list)
             if not re.search(r"[^\W_]", text):
                 error = legends['error_no_valid_text']
@@ -5213,6 +5241,14 @@ def convert_ebook(args:dict)->tuple:
             session['tts_engine'] = str(args['tts_engine'])
             session['custom_model'] =  args['custom_model']
             session['fine_tuned'] = str(args['fine_tuned'])
+            session['auto_emotion_enabled'] = bool(args.get('auto_emotion_enabled', session.get('auto_emotion_enabled', False)))
+            if session['auto_emotion_enabled'] and not auto_emotion_active(session):
+                from lib.conf_emotion import emotion_tag_engines
+                if session['tts_engine'] not in emotion_tag_engines:
+                    msg = legends['msg_auto_emotion_engine'].format(engine=session['tts_engine'], engines=', '.join(emotion_tag_engines))
+                else:
+                    msg = legends['msg_auto_emotion_unknown_lang'].format(lang=session['language'])
+                show_alert(session_id, {'type': 'warning', 'msg': msg})
             session['voice'] = args.get('voice', None)
             if session['voice'] is None:
                 # no voice given (headless without --voice): the engine's default one, set before the resume prompt
@@ -5443,6 +5479,11 @@ def convert_ebook(args:dict)->tuple:
                         session['blocks_current_db']   = os.path.join(session['process_dir'], f"{file_prefixes['current']}{session['filename_noext']}.db")
                         ok_checksum, error = compare_checksums(session_id)
                         blocks_orig_old = {}
+                        if ok_checksum and os.path.exists(session['blocks_orig_json']):
+                            # the Auto Emotion tags are written into the parsed text: switching it on or off parses the
+                            # book again, and realign_blocks() keeps the audio of every block it leaves unchanged
+                            if bool((load_json_blocks(session['blocks_orig_json']) or {}).get('auto_emotion', False)) != auto_emotion_active(session):
+                                ok_checksum = False
                         if not ok_checksum or not os.path.exists(session['epub_path']):
                             result_epub = convert2epub(session_id)
                             if result_epub:
@@ -5558,6 +5599,7 @@ def convert_ebook(args:dict)->tuple:
                                                     "voice": session['voice'],
                                                     "tts_engine": session['tts_engine'],
                                                     "fine_tuned": session['fine_tuned'],
+                                                    "auto_emotion": auto_emotion_active(session),
                                                     "blocks": [
                                                         {
                                                             "id": str(uuid.uuid4()),

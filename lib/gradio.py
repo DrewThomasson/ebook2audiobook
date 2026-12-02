@@ -400,6 +400,13 @@ def build_interface(args:dict)->gr.Blocks:
                                 elem_id='gr_zonos_emotion_enabled',
                                 info=legends['gr_zonos_emotion_enabled_info']
                             )
+                            # per dialogue line, on top of the mix above: the tags are added when the book is parsed
+                            gr_zonos_auto_emotion = gr.Checkbox(
+                                label=legends['gr_zonos_auto_emotion'],
+                                value=False,
+                                elem_id='gr_zonos_auto_emotion',
+                                info=legends['gr_zonos_auto_emotion_info']
+                            )
                         # ZONOS2: every slider at 0 is the plain cloned voice, each one moves away from it
                         with gr.Group(elem_id='gr_group_zonos_emotion_sliders', elem_classes=['gr-group'], visible=bool(default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_enabled'])) as gr_group_zonos_emotion_sliders:
                             gr_zonos_emotion_happy = gr.Slider(
@@ -1221,6 +1228,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(value=''),
                             gr.update(value=bool(session.get('zonos_emotion_enabled', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_enabled']))),
                             gr.update(visible=bool(session.get('zonos_emotion_enabled', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_enabled']))),
+                            gr.update(value=bool(session.get('auto_emotion_enabled', False))),
                         )
                 except Exception as e:
                     error = f'_restore_interface(): {e}'
@@ -1300,6 +1308,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(value=f"### {legends['gr_markdown_tab_zonos_params_title']}\n{legends['gr_markdown_tab_zonos_params_desc']}"),
                             gr.update(label=legends['gr_zonos_speaking_rate'], info=legends['gr_zonos_speaking_rate_info']),
                             gr.update(label=legends['gr_zonos_emotion_enabled'], info=legends['gr_zonos_emotion_enabled_info']),
+                            gr.update(label=legends['gr_zonos_auto_emotion'], info=legends['gr_zonos_auto_emotion_info']),
                             gr.update(label=legends['gr_zonos_emotion_happy']),
                             gr.update(label=legends['gr_zonos_emotion_sad']),
                             gr.update(label=legends['gr_zonos_emotion_angry']),
@@ -3266,11 +3275,11 @@ def build_interface(args:dict)->gr.Blocks:
                     session = context.get_session(session_id)
                     if session and session.get('id', False):
                         enabled = bool(session.get('zonos_emotion_enabled', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_enabled']))
-                        return (gr.update(value=enabled), gr.update(visible=enabled), gr.update(value=float(session.get('zonos_emotion_happy', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['happy']))), gr.update(value=float(session.get('zonos_emotion_sad', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['sad']))), gr.update(value=float(session.get('zonos_emotion_angry', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['angry']))), gr.update(value=float(session.get('zonos_emotion_surprised', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['surprised']))), gr.update(value=float(session.get('zonos_emotion_valence', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['valence']))), gr.update(value=float(session.get('zonos_emotion_arousal', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['arousal']))), gr.update(value=float(session.get('zonos_emotion_strength', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_strength']))), gr.update(value=float(session.get('zonos_emotion_cfg_scale', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_cfg_scale']))))
+                        return (gr.update(value=enabled), gr.update(visible=enabled), gr.update(value=float(session.get('zonos_emotion_happy', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['happy']))), gr.update(value=float(session.get('zonos_emotion_sad', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['sad']))), gr.update(value=float(session.get('zonos_emotion_angry', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['angry']))), gr.update(value=float(session.get('zonos_emotion_surprised', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['surprised']))), gr.update(value=float(session.get('zonos_emotion_valence', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['valence']))), gr.update(value=float(session.get('zonos_emotion_arousal', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['arousal']))), gr.update(value=float(session.get('zonos_emotion_strength', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_strength']))), gr.update(value=float(session.get('zonos_emotion_cfg_scale', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_cfg_scale']))), gr.update(value=bool(session.get('auto_emotion_enabled', False))))
                 except Exception as e:
                     error = f'_select_gr_tab_zonos_params(): {e}'
                     exception_alert(session_id, error)
-                return tuple(gr.update() for _ in range(10))
+                return tuple(gr.update() for _ in range(11))
                 return
 
             def _start_conversion(
@@ -3321,6 +3330,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 "bark_text_temp": float(bark_text_temp),
                                 "bark_waveform_temp": float(bark_waveform_temp),
                                 "zonos_emotion_enabled": bool(session.get('zonos_emotion_enabled', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_enabled'])),
+                                "auto_emotion_enabled": bool(session.get('auto_emotion_enabled', False)),
                                 "zonos_emotion_happy": float(session.get('zonos_emotion_happy', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['happy'])),
                                 "zonos_emotion_sad": float(session.get('zonos_emotion_sad', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['sad'])),
                                 "zonos_emotion_angry": float(session.get('zonos_emotion_angry', default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion']['angry'])),
@@ -4073,7 +4083,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_output_split, gr_output_split_hours, gr_row_output_split_hours, gr_audiobook_list, gr_group_custom_model, gr_convert_btn,
                 gr_voice_player_hidden, gr_voice_play, gr_voice_del_btn, gr_row_voice_player, gr_custom_model_file, gr_custom_model_del_btn,
                 gr_abs_url, gr_abs_api_token, gr_abs_library, gr_abs_upload_btn, gr_abs_audiobook,
-                gr_zonos_emotion_enabled, gr_group_zonos_emotion_sliders
+                gr_zonos_emotion_enabled, gr_group_zonos_emotion_sliders, gr_zonos_auto_emotion
             ]
             outputs_ui_language = [
                 gr_tab_main, gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_tab_abs_params, gr_import_markdown, gr_ebook_textarea,
@@ -4083,7 +4093,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_output_split_hours_markdown, gr_session_markdown, gr_progress_markdown, gr_audiobook_markdown, gr_audiobook_sentence,
                 gr_xtts_temperature, gr_xtts_length_penalty, gr_xtts_num_beams, gr_xtts_repetition_penalty, gr_xtts_top_k,
                 gr_xtts_top_p, gr_xtts_speed, gr_xtts_enable_text_splitting, gr_markdown_tab_bark_params, gr_bark_text_temp,
-                gr_bark_waveform_temp, gr_markdown_tab_zonos_params, gr_zonos_speaking_rate, gr_zonos_emotion_enabled,
+                gr_bark_waveform_temp, gr_markdown_tab_zonos_params, gr_zonos_speaking_rate, gr_zonos_emotion_enabled, gr_zonos_auto_emotion,
                 gr_zonos_emotion_happy, gr_zonos_emotion_sad, gr_zonos_emotion_angry, gr_zonos_emotion_surprised, gr_zonos_emotion_valence, gr_zonos_emotion_arousal, gr_zonos_emotion_strength, gr_zonos_emotion_cfg_scale,
                 gr_markdown_tab_gptsovits_params, gr_gptsovits_speed, gr_gptsovits_top_k, gr_gptsovits_top_p, gr_gptsovits_temperature, gr_gptsovits_repetition_penalty,
                 gr_markdown_tab_orpheus_params, gr_orpheus_temperature, gr_orpheus_top_p, gr_orpheus_repetition_penalty,
@@ -4248,7 +4258,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_abs_url, gr_abs_api_token, gr_abs_library, gr_abs_search_btn, gr_abs_upload_btn,
                 gr_xtts_temperature, gr_xtts_length_penalty, gr_xtts_num_beams, gr_xtts_repetition_penalty, gr_xtts_top_k, gr_xtts_top_p, gr_xtts_speed, gr_xtts_enable_text_splitting,
                 gr_bark_text_temp, gr_bark_waveform_temp,
-                gr_zonos_speaking_rate, gr_zonos_emotion_enabled,
+                gr_zonos_speaking_rate, gr_zonos_emotion_enabled, gr_zonos_auto_emotion,
                 gr_zonos_emotion_happy, gr_zonos_emotion_sad, gr_zonos_emotion_angry, gr_zonos_emotion_surprised, gr_zonos_emotion_valence, gr_zonos_emotion_arousal, gr_zonos_emotion_strength, gr_zonos_emotion_cfg_scale,
                 gr_gptsovits_speed, gr_gptsovits_top_k, gr_gptsovits_top_p, gr_gptsovits_temperature, gr_gptsovits_repetition_penalty,
                 gr_orpheus_temperature, gr_orpheus_top_p, gr_orpheus_repetition_penalty,
@@ -4999,13 +5009,18 @@ def build_interface(args:dict)->gr.Blocks:
                 inputs=[gr_session, gr_zonos_emotion_enabled],
                 outputs=[gr_group_zonos_emotion_sliders, gr_zonos_emotion_happy, gr_zonos_emotion_sad, gr_zonos_emotion_angry, gr_zonos_emotion_surprised, gr_zonos_emotion_valence, gr_zonos_emotion_arousal, gr_zonos_emotion_strength, gr_zonos_emotion_cfg_scale]
             )
+            gr_zonos_auto_emotion.input(
+                fn=lambda session_id, val: _change_param('auto_emotion_enabled', session_id, bool(val)),
+                inputs=[gr_session, gr_zonos_auto_emotion],
+                outputs=None
+            )
             # tabs render their children only when first opened (gr.Tab render_children=False), so
             # updates sent before that can be lost: re-apply checkbox, group and values from the
             # session every time the tab opens
             gr_tab_zonos_params.select(
                 fn=_select_gr_tab_zonos_params,
                 inputs=[gr_session],
-                outputs=[gr_zonos_emotion_enabled, gr_group_zonos_emotion_sliders, gr_zonos_emotion_happy, gr_zonos_emotion_sad, gr_zonos_emotion_angry, gr_zonos_emotion_surprised, gr_zonos_emotion_valence, gr_zonos_emotion_arousal, gr_zonos_emotion_strength, gr_zonos_emotion_cfg_scale]
+                outputs=[gr_zonos_emotion_enabled, gr_group_zonos_emotion_sliders, gr_zonos_emotion_happy, gr_zonos_emotion_sad, gr_zonos_emotion_angry, gr_zonos_emotion_surprised, gr_zonos_emotion_valence, gr_zonos_emotion_arousal, gr_zonos_emotion_strength, gr_zonos_emotion_cfg_scale, gr_zonos_auto_emotion]
             )
             gr_zonos_emotion_happy.change(
                 fn=lambda session_id, val: _change_param('zonos_emotion_happy', session_id, float(val)),

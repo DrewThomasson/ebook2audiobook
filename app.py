@@ -451,6 +451,8 @@ Default {default_engine_settings[TTS_ENGINES['ZONOS2']]['emotion_cfg_scale']}.""
     headless_optional_group.add_argument(cli_options[40], type=str, nargs='?', const=True, default=None, help=f"""(zonos2, zonos3 only, optional) Enable emotion. Alone, every emotion is at 0 (the plain cloned voice);
 followed by a mix like happy=0.5,sad=0.2 it uses that mix. Names: happy, sad, angry, surprised (0 to 1),
 valence, arousal (-1 to 1).""")
+    headless_optional_group.add_argument(cli_options[41], action='store_true', help="""(zonos2, zonos3 only, optional) Auto Emotion: a local multilingual classifier gives each quoted line of dialogue
+an [emotion:...] tag when the book is parsed, from its words and narration ("...," he said angrily). Settings are in ./lib/conf_emotion.py""")
     headless_optional_group.add_argument(cli_options[28], type=str, help='Path to the output directory. Default is set in ./lib/conf.py')
     headless_optional_group.add_argument(cli_options[29], type=str, default='', help='Audiobookshelf server URL (e.g. http://localhost:13378).')
     headless_optional_group.add_argument(cli_options[30], type=str, default='', help='Audiobookshelf API token.')
@@ -612,6 +614,7 @@ valence, arousal (-1 to 1).""")
             args['is_gui_process'] = False
             args['blocks_preview'] = False
             args['interlude_enabled'] = bool(args.get('enable_interlude'))
+            args['auto_emotion_enabled'] = bool(args.get('auto_emotion'))
             args['device'] = devices.get(args['device'].upper(), {}).get('proc') or devices['CPU']['proc']
             args['tts_engine'] = TTS_ENGINES[args['tts_engine']] if args['tts_engine'] in TTS_ENGINES.keys() else args['tts_engine'] if args['tts_engine'] in TTS_ENGINES.values() else None
             args['output_split'] = default_output_split
