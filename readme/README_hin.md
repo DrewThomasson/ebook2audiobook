@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## विशेषताएं
-- 🔧 **समर्थित TTS इंजन**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
+- 🔧 **समर्थित TTS इंजन**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kale TTS, Kitten TTS2, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), Kitten TTS`
 - 📚 **अनेक फ़ाइल प्रारूप परिवर्तित करें**: , , , , , , , , , , , , , , , , , , , , , , `.epub` `.mobi` `.azw3` `.fb2` `.lrf` `.rb` `.snb` `.tcr` `.pdf` `.txt` `.rtf` `.doc` `.docx` `.html` `.odt` `.azw` `.tiff` `.tif` `.png` `.jpg` `.jpeg` `.bmp` `.zip`
 - 💻 छोटे पाठ को सीधे ऑडियो में बदलने के लिए **पाठ क्षेत्र**
 - 🔍 छवियों के रूप में पाठ पृष्ठों वाली फ़ाइलों के लिए **OCR स्कैनिंग**
@@ -525,7 +525,7 @@ Podman Compose (i.e. cuda 12.8:
                DEVICE_TAG=cu128 podman-compose -f podman-compose.yml --profile cuda run --rm ebook2audiobook-cuda --headless --ebook "/app/ebooks/myfile.pdf" --voice /app/voices/eng/adult/female/some_voice.wav etc..
 ```
 - ध्यान दें: Docker में MPS उपलब्ध नहीं है, इसलिए CPU का उपयोग करना होगा
-- नोट: नाम दिया गया वॉल्यूम `e2a_venvs` TTS इंजन को उनके अपने venv (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, KittenTTS वगैरह) में इंस्टॉल रखता है।
+- नोट: नाम दिया गया वॉल्यूम `e2a_venvs` TTS इंजन को उनके अपने venv (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, Kitten TTS वगैरह) में इंस्टॉल रखता है।
   कंटेनर के अलग-अलग रन के बीच सुरक्षित रखता है, इसलिए उन्हें हर बार दोबारा इंस्टॉल नहीं करना पड़ता। उन्हें रीसेट करने के लिए: `docker volume rm e2a_venvs`
 
 <a id="tools"></a>
@@ -565,8 +565,8 @@ options:
   -h, --help            show this help message and exit
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
-                        e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
-                        mucs,voice_isolator,interlude,argos,tessdata,jieba,voices
+                        e,orpheus,sparktts,chattts,csm,kitten_tts,openvoice,melotts,phonon,stanza,pyannote,d
+                        emucs,voice_isolator,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -847,6 +847,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] VoxMel TTS (https://github.com/VoxDance-Lab/VoxMel)
 - [x] M5-TTS (https://github.com/ASLP-lab/M5-TTS)
 - [x] टिनी वोका (https://huggingface.co/n4ze3m/tiny-voca)
+- [x] केल TTS (https://huggingface.co/KaleComputer/kale-tts-1-tiny)
 - [x] Voxtral TTS (https://github.com/voxtral/voxtral-tts)[cite: 1]
 - [x] चैटरबॉक्स (https://github.com/resemble-ai/chatterbox)[cite: 1]
 - [x] CosyVoice / CosyVoice3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1]
@@ -881,7 +882,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] ChatTTS (https://github.com/2noise/ChatTTS)
 - [x] स्पार्क - टीटीएस (https://github.com/sparkaudio/spark-tts)
 - [x] MeloTTS (https://github.com/myshell-ai/MeloTTS)
-- [x] KittenTTS (https://github.com/KittenML/KittenTTS)
+- [x] Kitten TTS (KittenTTS 2) / Kitten TTS2 (audio.cpp पर KittenTTS Mini) (https://github.com/KittenML/KittenTTS)
 - [x] CSM (https://github.com/SesameAILabs/csm)
 
 #### Readme अनुवाद
@@ -932,18 +933,13 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - Nvidia सपोर्टिंग cuda >= 11.8
 - XPU इंटेल कार्ड
 - ROCm AMD कार्ड ROCm को सपोर्ट करते हैं >=5.7
-
-@DrewThomasson यदि आप किसी भी तरह से मदद करना चाहते हैं! 😃
-<!--
-## क्या आपको हमारी सेवा को बढ़ावा देने के लिए GPU किराए पर लेने की आवश्यकता है?
-- यहां एक मतदान खुला है https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- लैपटॉप HP स्टूडियो/फ़्यूरी G10/G11
 
 ## क्रेडिट
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- टेक्स्ट-टू-स्पीच के लिए एक डीप लर्निंग टूलकिट, जिसका रिसर्च और प्रोडक्शन में खूब परीक्षण किया गया है।
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- तेज़ और लोकल न्यूरल टेक्स्ट-टू-स्पीच इंजन।
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- Zonos2 के लिए ggml अनुमान कोड।
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ZONOS3-Mini के लिए ggml इंफ़रेंस कोड।
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- Zonos3-Mini के लिए ggml इंफ़रेंस कोड।
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- ggml द्वारा संचालित, ऑडियो मॉडल के लिए एक ऑल - इन - वन, शुद्ध C++ अनुमान इंजन।
 
 <a id="special-thanks"></a>

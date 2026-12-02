@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## Značajke
-- 🔧 **Podržani TTS motori**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), KittenTTS`
+- 🔧 **Podržani TTS motori**: `XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, Higgs Audio TTS, Index TTS2, Irodori TTS, Kale TTS, Kitten TTS2, Kokoro TTS, KugelAudio, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), Kitten TTS`
 - 📚 **Pretvaranje više formata datoteka**: `.epub`, `.mobi`, `.azw3`, `.fb2`, `.lrf`, `.rb`, `.snb`, `.tcr`, `.pdf`, `.txt`, `.rtf`, `.doc`, `.docx`, `.html`, `.odt`, `.azw`, `.tiff`, `.tif`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.zip`
 - 💻 **Tekstno polje** za izravno pretvaranje kratkog teksta u zvuk
 - 🔍 **OCR skeniranje** za datoteke s tekstualnim stranicama u obliku slika
@@ -525,7 +525,7 @@ Podman Compose (i.e. cuda 12.8:
                DEVICE_TAG=cu128 podman-compose -f podman-compose.yml --profile cuda run --rm ebook2audiobook-cuda --headless --ebook "/app/ebooks/myfile.pdf" --voice /app/voices/eng/adult/female/some_voice.wav etc..
 ```
 - NAPOMENA: MPS nije dostupan u Dockeru pa se mora koristiti CPU
-- NAPOMENA: navedeni volumen `e2a_venvs` zadržava mehanizme za pretvaranje teksta u govor instalirane u vlastitom virtualnom okruženju (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, KittenTTS itd.)
+- NAPOMENA: navedena jedinica `e2a_venvs` zadržava mehanizme za pretvaranje teksta u govor instalirane u vlastitom virtualnom okruženju (GPT-SoVITS, Zonos2, Zonos3, OmniVoice, F5-TTS, ZipVoice, Orpheus, Spark-TTS, ChatTTS, OpenVoice, MeloTTS, CSM, Kitten TTS itd.)
   između pokretanja kontejnera, pa se ne instaliraju iznova svaki put. Za njihovo resetiranje: `docker volume rm e2a_venvs`
 
 <a id="tools"></a>
@@ -565,8 +565,8 @@ options:
   -h, --help            show this help message and exit
   --only ONLY           Comma list of categories: common,xtts,bark,tortoise,vits,fairseq,glowtts,tacotron,yo
                         urtts,piper,zonos2,zonos3,audiocpp,audiocpp_server,gptsovits,f5tts,zipvoice,omnivoic
-                        e,orpheus,sparktts,chattts,csm,kittentts,openvoice,melotts,phonon,stanza,pyannote,de
-                        mucs,voice_isolator,interlude,argos,tessdata,jieba,voices
+                        e,orpheus,sparktts,chattts,csm,kitten_tts,openvoice,melotts,phonon,stanza,pyannote,d
+                        emucs,voice_isolator,interlude,argos,tessdata,jieba,voices
   --skip SKIP           Comma list of categories to leave out
   --languages LANGUAGES
                         Comma list of e2a ISO-639-3 codes (eng,fra,ita...): single-language models and fine-
@@ -847,6 +847,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] VoxMel TTS (https://github.com/VoxDance-Lab/VoxMel)
 - [x] M5-TTS (https://github.com/ASLP-lab/M5-TTS)
 - [x] Tiny Voca (https://huggingface.co/n4ze3m/tiny-voca)
+- [x] Kale TTS (https://huggingface.co/KaleComputer/kale-tts-1-tiny)
 - [x] Voxtral TTS (https://github.com/voxtral/voxtral-tts)[cite: 1]
 - [x] Brbljavac (https://github.com/resemble-ai/chatterbox)[cite: 1]
 - [x] CosyVoice / CosyVoice3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1]
@@ -881,7 +882,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] ChatTTS (https://github.com/2noise/ChatTTS)
 - [x] Spark-TTS (https://github.com/sparkaudio/spark-tts)
 - [x] MeloTTS (https://github.com/myshell-ai/MeloTTS)
-- [x] KittenTTS (https://github.com/KittenML/KittenTTS)
+- [x] Kitten TTS (KittenTTS 2) / Kitten TTS2 (KittenTTS Mini na audio.cpp) (https://github.com/KittenML/KittenTTS)
 - [x] CSM (https://github.com/SesameAILabs/csm)
 
 #### Prijevod datoteke Readme
@@ -929,21 +930,16 @@ tijek rada zahtjeva za grananje i povlačenje, legende grafičkog sučelja i pri
 
 ## Tražimo donaciju hardvera za beta testiranje
 Prihvaćamo bilo koju vrstu hardvera za testiranje našeg razvoja, kao što su:
-- Nvidia supporting cuda >= 11.8
-- XPU intel cards
-- ROCm AMD cards supporting ROCm >=5.7
-
-@DrewThomasson ako želite pomoći na bilo koji način! 😃
-<!--
-## Trebate li unajmiti GPU za pojačanje naše usluge?
-- Anketa je otvorena ovdje https://github.com/DrewThomasson/ebook2audiobook/discussions/889
--->
+- Nvidia s podrškom za CUDA >= 11.8
+- XPU kartice Intel
+- ROCm AMD kartice koje podržavaju ROCm >=5.7
+- Prijenosno računalo HP Studio/Fury G10/G11
 
 ## Credits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Alat za duboko učenje za pretvaranje teksta u govor, testiran u istraživanju i proizvodnji.
 - [Piper-tts](https://github.com/OHF-Voice/piper1-gpl) -- Brzi lokalni neuronski mehanizam za pretvaranje teksta u govor.
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- ggml zaključni kod za Zonos2.
-- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ggml kod za zaključivanje za ZONOS3-Mini.
+- [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- ggml kod za inferenciju za Zonos3-Mini.
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) -- Višenamjenski, čisti C++ mehanizam za zaključivanje za audio modele, koji pokreće ggml.
 
 <a id="special-thanks"></a>
