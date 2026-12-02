@@ -82,6 +82,16 @@ def _run_on_cpu(call:Callable, module:'torch.nn.Module|None')->Callable:
     call_on_cpu._e2a_mps_cpu_routed = True
     return call_on_cpu
 
+# waveform stages known by class: Tortoise's vocoder, Bark's encodec (transformers) encoder and decoder
+coqui_waveform_classes = ('UnivNetGenerator', 'EncodecEncoder', 'EncodecDecoder')
+
+def _is_waveform_stage(module:'torch.nn.Module')->bool:
+    return (
+        (hasattr(module, 'resblocks') and hasattr(module, 'ups'))    # HiFi-GAN generators
+        or getattr(module, 'torch_spec', None) is not None           # speaker encoders computing their spectrogram
+        or type(module).__name__ in coqui_waveform_classes
+    )
+
 def _route_to_cpu(owner:Any, name:str, module:'torch.nn.Module|None'=None)->int:
     call = getattr(owner, name, None)
     if call is None or getattr(call, '_e2a_mps_cpu_routed', False):
@@ -97,7 +107,11 @@ def patch_coqui_convs_for_mps(engine:Any)->Any:
     - speaker encoders computing their own spectrogram (torch_spec): its PreEmphasis is a conv1d over the reference
       clip, which XTTS feeds whole
     - XTTS get_speaker_embedding(): its resample to 16 kHz, a conv1d over the clip too, runs before that encoder
+    - Tortoise's UnivNet vocoder: its output is the waveform
+    - Bark's encodec decoder (every sentence) and encoder (voice cloning, the clip at 24 kHz). Its HuBERT is built at
+      each cloning, bark.py _generate_voice_cpu_safe() puts it on CPU itself
     - a Synthesizer's separate vocoder (GlowTTS, Tacotron2), whatever its kind
+    The engine's device (its first parameter: XTTS / Bark / Tortoise GPT, VITS text encoder) stays on MPS.
     Per call, from where the tensors are: an engine on CPU runs as before. Idempotent: safe at every engine load.
     Remove it once macOS < 15.1 is no longer supported"""
     if not mps_conv_limited():
@@ -109,7 +123,7 @@ def patch_coqui_convs_for_mps(engine:Any)->Any:
         if not isinstance(root, nn.Module):
             continue
         for _, module in root.named_modules():
-            if (hasattr(module, 'resblocks') and hasattr(module, 'ups')) or getattr(module, 'torch_spec', None) is not None:
+            if _is_waveform_stage(module):
                 routed += _route_to_cpu(module, 'forward', module)
     vocoder = getattr(syn, 'vocoder_model', None)
     if isinstance(vocoder, nn.Module):
