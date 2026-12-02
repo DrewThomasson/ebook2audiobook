@@ -521,21 +521,55 @@ def has_vulkan_gpu()->bool:
     return gpu_probe['vulkan']
 
 def get_cuda_compute_caps()->list:
-    # the compute capability of each NVIDIA GPU as major * 10 + minor (61: sm_61, 120: sm_120), from nvidia-smi: no
-    # CUDA context opened in e2a for it. Read once. [] without nvidia-smi or on a driver without the compute_cap field
-    # (before R510): nothing is skipped for it then
-    if 'cuda_caps' not in gpu_probe:
-        caps = []
+    # the compute capability of each NVIDIA GPU the native workers see as major * 10 + minor (61: sm_61, 120: sm_120),
+    # from nvidia-smi: no CUDA context opened in e2a for it. nvidia-smi lists every physical GPU whatever
+    # CUDA_VISIBLE_DEVICES says, while the workers inherit that mask from os.environ (DeviceInstaller keeps it to the
+    # usable GPUs): physical [61, 86] with only the sm_61 one visible gives [61], not a max() of 86 keeping the CUDA 13
+    # packages it cannot run. The GPUs are read once, the mask on every call. [] where it cannot be told: no nvidia-smi,
+    # a driver without the compute_cap field (before R510), a visible GPU without one, a MIG instance in the mask (its
+    # GPU is not in the query), no GPU visible. Nothing is skipped for it then
+    if 'cuda_gpus' not in gpu_probe:
+        gpus = []
         exe = shutil.which('nvidia-smi')
         if exe:
             try:
-                res = subprocess.run([exe, '--query-gpu=compute_cap', '--format=csv,noheader'], capture_output=True, text=True, errors='replace', timeout=15)
+                res = subprocess.run([exe, '--query-gpu=pci.bus_id,uuid,compute_cap', '--format=csv,noheader'], capture_output=True, text=True, errors='replace', timeout=15)
                 if res.returncode == 0:
-                    caps = [int(m.group(1)) * 10 + int(m.group(2)) for m in re.finditer(r'^\s*(\d+)\.(\d)\s*$', res.stdout, re.M)]
+                    rows = []
+                    for line in res.stdout.splitlines():
+                        fields = [field.strip() for field in line.split(',')]
+                        if len(fields) == 3:
+                            m = re.fullmatch(r'(\d+)\.(\d)', fields[2])
+                            rows.append((fields[0], fields[1].lower(), int(m.group(1)) * 10 + int(m.group(2)) if m else None))
+                    # CUDA's ordinals under CUDA_DEVICE_ORDER=PCI_BUS_ID (set above): ascending PCI bus id
+                    gpus = [(uuid, cap) for _, uuid, cap in sorted(rows, key=lambda row: row[0])]
             except Exception:
-                caps = []
-        gpu_probe['cuda_caps'] = caps
-    return gpu_probe['cuda_caps']
+                gpus = []
+        gpu_probe['cuda_gpus'] = gpus
+    gpus = gpu_probe['cuda_gpus']
+    visible = os.environ.get('CUDA_VISIBLE_DEVICES')
+    if visible is None:
+        seen = list(range(len(gpus)))
+    else:
+        # CUDA's own reading: ordinals or GPU UUIDs (a unique prefix is enough), the list ending at the first entry
+        # naming no GPU ('0,2,-1,1': GPUs 0 and 2, '' or '-1': none)
+        seen = []
+        for entry in visible.split(','):
+            entry = entry.strip().lower()
+            if entry.startswith('mig-'):
+                return []
+            if entry.isdigit():
+                match = [int(entry)] if int(entry) < len(gpus) else []
+            elif entry.startswith('gpu-'):
+                match = [i for i, (uuid, _) in enumerate(gpus) if uuid.startswith(entry)]
+            else:
+                match = []
+            if len(match) != 1:
+                break
+            if match[0] not in seen:
+                seen.append(match[0])
+    caps = [gpus[i][1] for i in seen]
+    return [] if None in caps else caps
 
 # ---------------------------------------------------------------------
 # TLS trust
