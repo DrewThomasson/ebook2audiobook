@@ -631,6 +631,9 @@ class TTSUtils:
                 from lib.classes.tts_engines.common.xpu_workarounds import patch_coqui_hifigan_for_xpu
                 engine = patch_coqui_hifigan_for_xpu(engine)
                 # ----------------------------------
+                # MPS on macOS < 15.1: no convolution output over 65536 samples, the waveform stages run on CPU
+                from lib.classes.tts_engines.common.mps_workarounds import patch_coqui_convs_for_mps
+                engine = patch_coqui_convs_for_mps(engine)
                 # coqui-tts' GPT inference (Tortoise here) on transformers >= 5.24: the cache under its new name
                 from lib.classes.tts_engines.common.transformers_workarounds import patch_coqui_gpt_cache
                 patch_coqui_gpt_cache()
@@ -775,6 +778,9 @@ class TTSUtils:
                     from lib.classes.tts_engines.common.xpu_workarounds import patch_coqui_hifigan_for_xpu
                     engine = patch_coqui_hifigan_for_xpu(engine)
                     # ----------------------------------
+                    # MPS on macOS < 15.1: no convolution output over 65536 samples, the waveform stages run on CPU
+                    from lib.classes.tts_engines.common.mps_workarounds import patch_coqui_convs_for_mps
+                    engine = patch_coqui_convs_for_mps(engine)
                     # coqui-tts' GPT inference (XTTS here) on transformers >= 5.24: the cache under its new name
                     from lib.classes.tts_engines.common.transformers_workarounds import patch_coqui_gpt_cache
                     patch_coqui_gpt_cache()

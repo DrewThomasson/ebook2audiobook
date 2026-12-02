@@ -1,5 +1,6 @@
 # lib/classes/tts_engines/common/mps_workarounds.py
-import sys, functools
+import sys, functools, platform
+from typing import Any, Callable
 
 # coqui-tts' tortoise diffusion module and its numpy schedule lookup
 coqui_tortoise_diffusion = ('TTS.tts.layers.tortoise.diffusion', '_extract_into_tensor')
@@ -32,3 +33,90 @@ def patch_coqui_diffusion_float64()->int:
         return 0
     setattr(module, func_name, _extract_as_float32(extract))
     return 1
+
+def mps_conv_limited()->bool:
+    # torch's MPS convolution (aten/src/ATen/native/mps/operations/Convolution.mm) refuses any output dimension over
+    # 65536 on macOS < 15.1, not only the channels: NotImplementedError "Output channels > 65536 not supported at the
+    # MPS device", raised inside the MPS kernel, so PYTORCH_ENABLE_MPS_FALLBACK never sees it. A convolution over more
+    # than 65536 samples of waveform hits it: 4.1 s at 16 kHz, 2.7 s at 24 kHz. torch 2.15 lets the forward conv1d
+    # through, conv_transpose1d (HiFi-GAN's upsampling) still not
+    if sys.platform != 'darwin':
+        return False
+    try:
+        version = tuple(int(n) for n in platform.mac_ver()[0].split('.')[:2])
+    except ValueError:
+        return False
+    return version < (15, 1)
+
+def _on_mps(value:Any)->bool:
+    import torch
+    return torch.is_tensor(value) and value.device.type == 'mps'
+
+def _to(value:Any, device:'torch.device')->Any:
+    import torch
+    if torch.is_tensor(value):
+        return value.to(device)
+    if isinstance(value, (tuple, list)):
+        return type(value)(_to(v, device) for v in value)
+    return value
+
+def _run_on_cpu(call:Callable, module:'torch.nn.Module|None')->Callable:
+    # call() runs on CPU whenever one of its inputs, or the module it belongs to, is on MPS. The module moves to CPU at
+    # that call, not at the patch: _check_xtts_builtin_speakers() loads XTTS on CPU and moves it to MPS afterwards,
+    # and that engine.to() takes the module along. The result goes back to the device of the first input
+    @functools.wraps(call)
+    def call_on_cpu(*args:Any, **kwargs:Any)->Any:
+        import torch
+        inputs = [v for v in (*args, *kwargs.values()) if torch.is_tensor(v)]
+        param = next(module.parameters(), None) if module is not None else None
+        if not any(_on_mps(t) for t in inputs) and not _on_mps(param):
+            return call(*args, **kwargs)
+        if param is not None and param.device.type != 'cpu':
+            # outside inference mode: weights moved inside it are inference tensors, which a later forward outside
+            # inference mode refuses
+            with torch.inference_mode(False):
+                module.cpu()
+        cpu = torch.device('cpu')
+        result = call(*_to(args, cpu), **{k: _to(v, cpu) for k, v in kwargs.items()})
+        return _to(result, inputs[0].device if inputs else cpu)
+    call_on_cpu._e2a_mps_cpu_routed = True
+    return call_on_cpu
+
+def _route_to_cpu(owner:Any, name:str, module:'torch.nn.Module|None'=None)->int:
+    call = getattr(owner, name, None)
+    if call is None or getattr(call, '_e2a_mps_cpu_routed', False):
+        return 0
+    setattr(owner, name, _run_on_cpu(call, module))
+    return 1
+
+def patch_coqui_convs_for_mps(engine:Any)->Any:
+    """macOS < 15.1 (mps_conv_limited()): the Coqui stages convolving over a waveform run on CPU, the rest of the engine
+    stays on MPS (XTTS's GPT among them). Crash report a2e4e39435f25528: XTTS get_conditioning_latents() on macOS 14.8.5
+    - HiFi-GAN generators (XTTS hifigan_decoder, VITS / YourTTS / fairseq waveform_decoder): their output is the
+      waveform, so every sentence longer than 2.7 s
+    - speaker encoders computing their own spectrogram (torch_spec): its PreEmphasis is a conv1d over the reference
+      clip, which XTTS feeds whole
+    - XTTS get_speaker_embedding(): its resample to 16 kHz, a conv1d over the clip too, runs before that encoder
+    - a Synthesizer's separate vocoder (GlowTTS, Tacotron2), whatever its kind
+    Per call, from where the tensors are: an engine on CPU runs as before. Idempotent: safe at every engine load.
+    Remove it once macOS < 15.1 is no longer supported"""
+    if not mps_conv_limited():
+        return engine
+    import torch.nn as nn
+    routed = 0
+    syn = getattr(engine, 'synthesizer', None)
+    for root in (engine, syn):
+        if not isinstance(root, nn.Module):
+            continue
+        for _, module in root.named_modules():
+            if (hasattr(module, 'resblocks') and hasattr(module, 'ups')) or getattr(module, 'torch_spec', None) is not None:
+                routed += _route_to_cpu(module, 'forward', module)
+    vocoder = getattr(syn, 'vocoder_model', None)
+    if isinstance(vocoder, nn.Module):
+        routed += _route_to_cpu(vocoder, 'inference', vocoder)
+    if isinstance(engine, nn.Module) and hasattr(engine, 'hifigan_decoder'):
+        routed += _route_to_cpu(engine, 'get_speaker_embedding')
+    if routed:
+        msg = f'[MPS Workaround] macOS {platform.mac_ver()[0]} < 15.1: {routed} Coqui waveform stage(s) run on CPU'
+        print(msg)
+    return engine
