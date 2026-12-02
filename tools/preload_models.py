@@ -477,15 +477,17 @@ if engine_wanted(TTS_ENGINES['CSM']):
         add('csm', csm['silentcipher']['repo'], lambda: hf_folder(csm['silentcipher']['repo'], os.path.join(tts_dir, 'csm', csm['silentcipher']['repo'].replace('/', '--')), [f"{csm['silentcipher']['ckpt']}/*"], True))
     add('csm', f"whisper {csm['asr_model']}", lambda: hf_folder(csm['asr_model'], os.path.join(tts_dir, csm['asr_model'].replace('/', '--')), None, True))
 # kitten_tts: kitten-tts-2 (its s3gen vocoder weights, the reference Whisper) and each wanted mini / nano / pico language,
-# in the folders and under the markers the worker uses
+# in the folders and under the markers the worker uses. The labels of the jobs in tts/kitten_tts name that folder: a key
+# filled when the engine was kittentts or kitten_tts2 has the plain repo labels marked done for files in those old folders
+# (left as they are, no compat), which would skip every download tts/kitten_tts needs. Whisper never moved (tts/<repo>)
 kt = default_engine_settings[TTS_ENGINES['KITTEN_TTS']]
 kt_checkpoints = [(lang, ckpt) for cfg in load_presets('kitten_tts').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)]
 if any(ckpt['family'] == 'kitten2' for lang, ckpt in kt_checkpoints):
-    add('kitten_tts', kt['repo'], lambda: kitten_tts_kitten2(kt['repo'], os.path.join(tts_dir, 'kitten_tts', kt['repo'].replace('/', '--')), kt['weights'], kt['decoder']))
-    add('kitten_tts', f"{kt['s3gen']['repo']}/{kt['s3gen']['file']}", lambda: hf_file(kt['s3gen']['repo'], kt['s3gen']['file'], os.path.join(tts_dir, 'kitten_tts', kt['s3gen']['repo'].replace('/', '--'))))
+    add('kitten_tts', f"kitten_tts {kt['repo']}", lambda: kitten_tts_kitten2(kt['repo'], os.path.join(tts_dir, 'kitten_tts', kt['repo'].replace('/', '--')), kt['weights'], kt['decoder']))
+    add('kitten_tts', f"kitten_tts {kt['s3gen']['repo']}/{kt['s3gen']['file']}", lambda: hf_file(kt['s3gen']['repo'], kt['s3gen']['file'], os.path.join(tts_dir, 'kitten_tts', kt['s3gen']['repo'].replace('/', '--'))))
     add('kitten_tts', f"whisper {kt['asr_model']}", lambda: hf_folder(kt['asr_model'], os.path.join(tts_dir, kt['asr_model'].replace('/', '--')), None, True))
 for repo, code in dict.fromkeys((ckpt['repo'], kt['languages'][lang]) for lang, ckpt in kt_checkpoints if ckpt['family'] == 'tiny'):
-    add('kitten_tts', f'{repo} {code}', lambda repo=repo, code=code: kitten_tts_tiny(repo, os.path.join(tts_dir, 'kitten_tts', repo.replace('/', '--')), code, kt['tiny_weights']))
+    add('kitten_tts', f'kitten_tts {repo} {code}', lambda repo=repo, code=code: kitten_tts_tiny(repo, os.path.join(tts_dir, 'kitten_tts', repo.replace('/', '--')), code, kt['tiny_weights']))
 ov = default_engine_settings[TTS_ENGINES['OPENVOICE']]
 ov_languages = [lang for lang in ov['languages'] if wanted(lang)]
 ov_repos = list(dict.fromkeys(ckpt['repo'] for cfg in load_presets('openvoice').values() for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)))
