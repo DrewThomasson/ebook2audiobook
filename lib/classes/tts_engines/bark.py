@@ -99,6 +99,7 @@ class Bark(TTSUtils, TTSRegistry, name='bark'):
             from TTS.tts.layers.bark.hubert.hubert_manager import HubertManager
             from TTS.tts.layers.bark.hubert.kmeans_hubert import CustomHubert
             from TTS.tts.layers.bark.hubert.tokenizer import HubertTokenizer
+            from lib.classes.tts_engines.common.mps_workarounds import mps_conv_limited
             audio, sr = torchaudio.load(speaker_wav)
             audio = torchaudio.transforms.Resample(sr, bark_model.config.sample_rate)(audio).to(bark_model.device)
             inputs = bark_model.processor(
@@ -111,17 +112,20 @@ class Bark(TTSUtils, TTSRegistry, name='bark'):
             codes = bark_model.encodec.encode(input_values, padding_mask, bark_model.encodec_bandwidth)[0][0, 0]
             hubert_manager = HubertManager()
             hubert_manager.make_sure_tokenizer_installed(model_path=bark_model.config.LOCAL_MODEL_PATHS['hubert_tokenizer'])
-            hubert_model = CustomHubert().to(bark_model.device)
+            # MPS on macOS < 15.1 refuses a convolution output over 65536 samples (mps_workarounds.py): HuBERT's resample
+            # to 16 kHz and its feature extractor convolve over the whole clip, so it runs on CPU there
+            hubert_device = torch.device('cpu') if bark_model.device.type == 'mps' and mps_conv_limited() else bark_model.device
+            hubert_model = CustomHubert().to(hubert_device)
             tokenizer = HubertTokenizer.load_from_checkpoint(
                 bark_model.config.LOCAL_MODEL_PATHS['hubert_tokenizer'],
-                map_location=bark_model.device
+                map_location=hubert_device
             )
             # Both are created fresh per call and default to train mode.
             hubert_model.eval()
             tokenizer.eval()
             with torch.inference_mode():
-                semantic_vectors = hubert_model.forward(audio, input_sample_hz=bark_model.config.sample_rate)
-            semantic_tokens = tokenizer.get_token(semantic_vectors)
+                semantic_vectors = hubert_model.forward(audio.to(hubert_device), input_sample_hz=bark_model.config.sample_rate)
+            semantic_tokens = tokenizer.get_token(semantic_vectors).to(bark_model.device)
             return {
                 'semantic_prompt': semantic_tokens,
                 'coarse_prompt': codes[:2, :],
