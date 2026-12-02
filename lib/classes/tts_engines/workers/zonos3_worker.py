@@ -13,6 +13,12 @@
 import os, sys, re, json, uuid, wave, math, array, base64, signal, argparse, threading, subprocess, unicodedata
 import urllib.request, urllib.error
 
+# a native abort prints its cause first, then a backtrace: glibc's "<binary>(+0x2b72dc) [0x61b9153e82dc]" frames, or gdb's
+# ("#3  0x... in ...", "[New LWP ...]") when ggml finds gdb. Frames go to e2a's log only: the error tail kept the last
+# 5 lines, all of them frames, and the CUDA error or GGML_ASSERT before them was lost (crash reports 193ad03cba77121c,
+# 3548dba2432446c8, 0d14b6a31d71a603)
+backtrace_line = re.compile(r'\((?:[^()\s]*\+0x[0-9a-fA-F]+)?\)\s*\[0x[0-9a-fA-F]+\]$|^\[0x[0-9a-fA-F]+\]$|^#\d+\s|^0x[0-9a-fA-F]+ in |^\d+\t|^\[New LWP |^\[New Thread |^\[Thread debugging |^\[Inferior \d|^Using host libthread_db ')
+
 def exit_label(code:int|None)->str:
     # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
     # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex (0xc0000005 access violation, 0xc0000409 abort)
@@ -137,7 +143,8 @@ def main()->int:
         for raw in iter(server.stderr.readline, b''):
             line = raw.decode('utf-8', errors='replace').rstrip()
             sys.stderr.write(line + '\n')
-            state['tail'] = (state['tail'] + [line])[-15:]
+            if not backtrace_line.search(line):
+                state['tail'] = (state['tail'] + [line])[-15:]
             m = re.search(r'listening on http://[^:\s]+:(\d+)', line)
             if m and not port_found.is_set():
                 state['port'] = int(m.group(1))

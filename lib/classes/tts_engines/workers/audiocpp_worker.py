@@ -19,8 +19,14 @@
 #             {"ok": false, "error": "...", "oom": bool, "server_exited": bool, "runaway": bool}
 #             runaway: the model never reached its end on that text, every try (e2a splits the text then)
 #   EOF on stdin -> the server is stopped, exit 0
-import os, sys, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
+import os, sys, re, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
 import urllib.request, urllib.error
+
+# a native abort prints its cause first, then a backtrace: glibc's "<binary>(+0x2b72dc) [0x61b9153e82dc]" frames, or gdb's
+# ("#3  0x... in ...", "[New LWP ...]") when ggml finds gdb. Frames go to e2a's log only: the error tail kept the last
+# 5 lines, all of them frames, and the CUDA error or GGML_ASSERT before them was lost (crash reports 193ad03cba77121c,
+# 3548dba2432446c8, 0d14b6a31d71a603)
+backtrace_line = re.compile(r'\((?:[^()\s]*\+0x[0-9a-fA-F]+)?\)\s*\[0x[0-9a-fA-F]+\]$|^\[0x[0-9a-fA-F]+\]$|^#\d+\s|^0x[0-9a-fA-F]+ in |^\d+\t|^\[New LWP |^\[New Thread |^\[Thread debugging |^\[Inferior \d|^Using host libthread_db ')
 
 def exit_label(code:int|None)->str:
     # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
@@ -150,8 +156,8 @@ def main()->int:
         for raw in iter(stream.readline, b''):
             line = raw.decode('utf-8', errors='replace').rstrip()
             sys.stderr.write(line + '\n')
-            # the CPU-backend notice printed at every start is no cause: keep it out of the error tail
-            if not line.startswith('audio.cpp is optimized for CUDA'):
+            # the CPU-backend notice printed at every start and backtrace frames are no cause: keep them out of the error tail
+            if not line.startswith('audio.cpp is optimized for CUDA') and not backtrace_line.search(line):
                 state['tail'] = (state['tail'] + [line])[-15:]
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy: HTTP_PROXY would catch 127.0.0.1
     server = None

@@ -1,4 +1,4 @@
-# Runs inside lib/classes/tts_engines/venvs/kittentts, never inside e2a's python_env:
+# Runs inside lib/classes/tts_engines/venvs/kitten_tts, never inside e2a's python_env:
 # it must not import anything from e2a. Driven by SubprocessPipe(keep_alive=True).
 #
 # protocol (one JSON object per line):
@@ -230,7 +230,7 @@ def main()->int:
                             ref_languages = {LANGUAGES.get(code, code) for code in args.ref_languages.split(',') if code}
                         # upstream: the voice carries the language (accent, phonotactics)
                         if ref_language is not None and ref_language not in ref_languages:
-                            print(f'kittentts_worker: the voice reference {voice} speaks {ref_language}, not {sorted(ref_languages)}: KittenTTS 2 may carry its accent or language over', file=sys.stderr)
+                            print(f'kitten_tts_worker: the voice reference {voice} speaks {ref_language}, not {sorted(ref_languages)}: KittenTTS 2 may carry its accent or language over', file=sys.stderr)
                         refs[voice_key] = (clip, ref_text)
                     clip, ref_text = refs[voice_key]
                     speaker = {'reference': clip, 'reference_text': ref_text}

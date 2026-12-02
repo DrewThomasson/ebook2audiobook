@@ -5,7 +5,7 @@ from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.conf import systems, torch_matrix, transformers_caps, default_pytorch_url, default_pytorch_nightly_url
 from lib.lang import legends
 
-class KittenTTS(TTSUtils, TTSRegistry, name='kittentts'):
+class KittenTTS(TTSUtils, TTSRegistry, name='kitten_tts'):
 
     def __init__(self, session:DictProxy):
         try:
@@ -62,14 +62,14 @@ class KittenTTS(TTSUtils, TTSRegistry, name='kittentts'):
             self.device = devices['CUDA']['proc'] if self.session['device'] in [devices['CUDA']['proc'], devices['ROCM']['proc'], devices['JETSON']['proc']] else self.session['device']
             self.worker_device = self.device
             self.fine_tuned_params = {
-                key.removeprefix('kittentts_'): cast_type(self.session[key]) if self.session.get(key) is not None else cast_type(settings[key.removeprefix('kittentts_')])
+                key.removeprefix('kitten_tts_'): cast_type(self.session[key]) if self.session.get(key) is not None else cast_type(settings[key.removeprefix('kitten_tts_')])
                 for key, cast_type in {
-                    'kittentts_preset': str,
-                    'kittentts_max_new_tokens': int,
-                    'kittentts_speed': float
+                    'kitten_tts_preset': str,
+                    'kitten_tts_max_new_tokens': int,
+                    'kitten_tts_speed': float
                 }.items()
             }
-            # --- own uv venv: lib/classes/tts_engines/venvs/kittentts ---
+            # --- own uv venv: lib/classes/tts_engines/venvs/kitten_tts ---
             # every package follows upstream's requirements.txt, torch included: e2a's device detection
             # only tells which PyTorch index (or fallback) serves this machine
             progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
@@ -127,7 +127,7 @@ class KittenTTS(TTSUtils, TTSRegistry, name='kittentts'):
                 uv_bin = device_installer.uv_bin
                 uv_pip = [uv_bin, 'pip', 'install', '--python', self.venv_python]
                 # the pinned source first, without the venv: its requirements.txt carries upstream's torch line, so a
-                # device that cannot run kittentts stops before any venv is created (python_env's interpreter, stdlib
+                # device that cannot run kitten_tts stops before any venv is created (python_env's interpreter, stdlib
                 # only). The tree is extracted beside its folder, then renamed to it
                 extract_script = '\n'.join([
                     'import os, sys, shutil, tarfile, urllib.request',
@@ -188,7 +188,7 @@ class KittenTTS(TTSUtils, TTSRegistry, name='kittentts'):
                 # alert, before any venv exists
                 if matrix_entry.get('last') and any(spec.operator in ('>=', '>', '~=') and not SpecifierSet(str(spec)).contains(Version(matrix_entry['last']), prereleases=True) for spec in torch_spec):
                     error = legends['error_venv_torch_unsupported'].format(engine=tts_engine, min=torch_floor, version=matrix_entry['last'])
-                    # this device cannot run kittentts: leave nothing behind
+                    # this device cannot run kitten_tts: leave nothing behind
                     import shutil
                     shutil.rmtree(self.venv_dir, ignore_errors=True)
                     raise ValueError(error)
@@ -248,7 +248,7 @@ class KittenTTS(TTSUtils, TTSRegistry, name='kittentts'):
                         env_torch = None
                     if env_torch and torch_spec and not torch_spec.contains(Version(env_torch), prereleases=True):
                         error = legends['error_venv_torch_unsupported'].format(engine=tts_engine, min=torch_floor, version=env_torch)
-                        # this device cannot run kittentts: leave no unusable venv behind
+                        # this device cannot run kitten_tts: leave no unusable venv behind
                         import shutil
                         shutil.rmtree(self.venv_dir, ignore_errors=True)
                         raise ValueError(error)
@@ -284,7 +284,7 @@ class KittenTTS(TTSUtils, TTSRegistry, name='kittentts'):
                     fallback_torch = pins_info.get('versions', {}).get('torch')
                     if fallback_torch and torch_spec and not torch_spec.contains(Version(fallback_torch), prereleases=True):
                         error = legends['error_venv_torch_unsupported'].format(engine=tts_engine, min=torch_floor, version=fallback_torch)
-                        # this device cannot run kittentts: leave no unusable venv behind
+                        # this device cannot run kitten_tts: leave no unusable venv behind
                         import shutil
                         shutil.rmtree(self.venv_dir, ignore_errors=True)
                         raise ValueError(error)
