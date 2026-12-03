@@ -14,6 +14,8 @@ class BugReporter:
     redact_keys = ['ebook', 'ebook_src', 'filename_noext', 'final_name', 'audiobook', 'output_dir', 'custom_model', 'voice', 'abs_url', 'abs_api_token']
     # GPU runtime libraries torch / onnxruntime load, listed when installed (their pins drift independently of torch)
     native_re = re.compile(r'^(?:nvidia-(?:cudnn|cublas|cuda-runtime|cuda-nvrtc|nvjitlink)(?:-cu\d+)?|rocm-sdk-core|intel-sycl-rt)$')
+    # a full commit id, sha1 or sha256 repository (see build_id())
+    commit_re = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
     env_keys = ['CUDA_VISIBLE_DEVICES', 'NVIDIA_VISIBLE_DEVICES', 'NVIDIA_DRIVER_CAPABILITIES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'HSA_OVERRIDE_GFX_VERSION', 'ZE_AFFINITY_MASK', 'ONEAPI_DEVICE_SELECTOR', 'LD_LIBRARY_PATH', 'LD_PRELOAD', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE']
     # GPU stack errors worth a self-test in a fresh process (plain "CUDA out of memory" is not: VRAM state says it all)
     gpu_error_re = re.compile(r'CUDNN_STATUS|CUBLAS_STATUS|CUFFT_|CUSOLVER_STATUS|CUDA error|CUDA driver|cuda runtime error|no kernel image|HIP error|hipError|MIOpen|miopenStatus|UR_RESULT_ERROR|PI_ERROR', re.IGNORECASE)
@@ -330,6 +332,62 @@ print(json.dumps(out))
         except Exception:
             return {}
 
+    def build_id(self)->str|None:
+        # the commit this app runs, short as in the docker image tags: VERSION.txt moves with releases only, every
+        # commit pushed in between carries the same version, and a report of an already fixed bug could not tell a
+        # build without the fix from one where the fix failed (bug 976b42dd9492ac2a: gradio http_server ImportError
+        # from 26.12.1 builds with and without it). A git clone: read from .git without the git binary (often missing
+        # on Windows). Otherwise from .git_archival.txt, which git archive fills in (export-subst: GitHub's zip and
+        # tarball downloads) and the docker workflow writes (the docker context leaves .git out)
+        try:
+            git_dir = os.path.join(self.app_root, '.git')
+            if os.path.isfile(git_dir):
+                # a worktree or a submodule: .git is a file naming the real git dir
+                with open(git_dir, 'r', encoding='utf-8') as f:
+                    gitdir = f.read().strip()
+                git_dir = os.path.join(self.app_root, gitdir[len('gitdir:'):].strip()) if gitdir.startswith('gitdir:') else None
+            if git_dir and os.path.isfile(os.path.join(git_dir, 'HEAD')):
+                with open(os.path.join(git_dir, 'HEAD'), 'r', encoding='utf-8') as f:
+                    head = f.read().strip()
+                if not head.startswith('ref:'):
+                    # detached HEAD
+                    return head[:9] if self.commit_re.match(head) else None
+                ref = head[len('ref:'):].strip()
+                branch = ref[len('refs/heads/'):] if ref.startswith('refs/heads/') else ref
+                # a worktree keeps the branches in the git dir its commondir names
+                common_dir = git_dir
+                if os.path.isfile(os.path.join(git_dir, 'commondir')):
+                    with open(os.path.join(git_dir, 'commondir'), 'r', encoding='utf-8') as f:
+                        common_dir = os.path.join(git_dir, f.read().strip())
+                sha = None
+                ref_file = os.path.join(common_dir, *ref.split('/'))
+                if os.path.isfile(ref_file):
+                    with open(ref_file, 'r', encoding='utf-8') as f:
+                        sha = f.read().strip()
+                elif os.path.isfile(os.path.join(common_dir, 'packed-refs')):
+                    # the refs git gc packed: '<sha> <ref>' lines
+                    with open(os.path.join(common_dir, 'packed-refs'), 'r', encoding='utf-8') as f:
+                        for line in f:
+                            parts = line.split()
+                            if len(parts) == 2 and parts[1] == ref:
+                                sha = parts[0]
+                                break
+                # none on a branch without a commit yet
+                return f'{branch}@{sha[:9]}' if sha and self.commit_re.match(sha) else None
+        except Exception:
+            pass
+        try:
+            with open(os.path.join(self.app_root, '.git_archival.txt'), 'r', encoding='utf-8') as f:
+                for line in f:
+                    key, _, value = line.partition(':')
+                    if key.strip() == 'node':
+                        value = value.strip()
+                        # still $Format:%H$ when the files did not come through git archive (a pip install)
+                        return value[:9] if self.commit_re.match(value) else None
+        except Exception:
+            pass
+        return None
+
     def package_versions(self)->dict:
         packages = {}
         for name in self.packages:
@@ -356,7 +414,7 @@ print(json.dumps(out))
                 pass
             self.system = dict(
                 platform=platform.platform(), machine=platform.machine(), python=platform.python_version(),
-                script_mode=self.script_mode, in_docker=os.environ.get('IN_DOCKER') == '1' or os.path.exists('/.dockerenv'),
+                build=self.build_id(), script_mode=self.script_mode, in_docker=os.environ.get('IN_DOCKER') == '1' or os.path.exists('/.dockerenv'),
                 cpu_count=os.cpu_count(), ram_gb=ram_gb, device_info={}, gpus=self.gpu_list(),
                 env={k: os.environ[k] for k in self.env_keys if os.environ.get(k)}, packages={}
             )

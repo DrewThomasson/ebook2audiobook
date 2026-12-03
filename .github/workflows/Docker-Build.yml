@@ -97,6 +97,10 @@ jobs:
           git status
           git log -1 --oneline
 
+          # the docker context leaves .git out: the image reads its commit from here (lib/classes/bug_reporter.py build_id()),
+          # the next run's git reset --hard puts the tracked file back
+          printf 'node: %s\n' "$(git rev-parse HEAD)" > .git_archival.txt
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
         with:
