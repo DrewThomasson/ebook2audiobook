@@ -1654,7 +1654,12 @@ def get_epub_series(epubBook:EpubBook)->tuple[str|None, str|None]:
         print(error)
     return None, None
 
-def get_cover(epubBook:EpubBook, session_id:str)->bool|str:
+def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
+    # the cover saved as jpg, None when the epub has no cover PIL can read, False when cancelled or failed. A cover
+    # that does not decode is skipped for the next one and none is no reason to stop: an svg cover-image (ebooklib
+    # lists image/svg+xml with the images) or a broken file failed every conversion of the book with "get_cover()
+    # failed!" (bug 87f941fe0b57c941: UnidentifiedImageError). None, not True as before: finalize_audiobook() opened
+    # session['cover'] True as file descriptor 1 for the cover of an epub without one
     try:
         session = context.get_session(session_id)
         if session and session.get('id', False):
@@ -1662,25 +1667,29 @@ def get_cover(epubBook:EpubBook, session_id:str)->bool|str:
                 return False
             if not session['process_dir'] or not session['filename_noext']:
                 return False
-            cover_image = None
             cover_path = os.path.join(session['process_dir'], session['filename_noext'] + '.jpg')
-            for item in epubBook.get_items_of_type(ebooklib.ITEM_COVER):
+            candidates = list(epubBook.get_items_of_type(ebooklib.ITEM_COVER))
+            candidates += [item for item in epubBook.get_items_of_type(ebooklib.ITEM_IMAGE) if 'cover' in item.file_name.lower() or 'cover' in item.get_id().lower()]
+            for item in candidates:
                 cover_image = item.get_content()
-                break
-            if not cover_image:
-                for item in epubBook.get_items_of_type(ebooklib.ITEM_IMAGE):
-                    if 'cover' in item.file_name.lower() or 'cover' in item.get_id().lower():
-                        cover_image = item.get_content()
-                        break
-            if cover_image:
-                # Open the image from bytes
-                image = Image.open(io.BytesIO(cover_image))
-                # Convert to RGB if needed (JPEG doesn't support alpha)
-                if image.mode in ('RGBA', 'P'):
-                    image = image.convert('RGB')
-                image.save(cover_path, format = 'JPEG')
-                return cover_path
-            return True
+                if not cover_image:
+                    continue
+                try:
+                    image = Image.open(io.BytesIO(cover_image))
+                    # open() reads the header only: a truncated file fails at load()
+                    image.load()
+                    # JPEG has no alpha nor palette (RGBA, LA, P) and players handle CMYK poorly
+                    if image.mode not in ('RGB', 'L'):
+                        image = image.convert('RGB')
+                    image.save(cover_path, format='JPEG')
+                    return cover_path
+                except Exception as e:
+                    print(f'get_cover() skipped {item.file_name}: {e}')
+                    # no half-written jpg left: a session loaded again takes cover_path when it exists
+                    if os.path.exists(cover_path):
+                        os.remove(cover_path)
+            return None
+        return False
     except Exception as e:
         DependencyError(e)
         return False
@@ -4299,7 +4308,9 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 error = legends['error_file_corrupted'].format(name=Path(final_file).name)
                 print(error)
                 return False
-            if session['cover'] is not None:
+            # a path only: a session kept from before get_cover() returned None holds True for no cover, which open()
+            # took for file descriptor 1
+            if isinstance(session['cover'], str) and os.path.exists(session['cover']):
                 cover_path = session['cover']
                 msg = legends['msg_adding_cover'].format(path=cover_path)
                 print(msg)
@@ -5543,7 +5554,8 @@ def convert_ebook(args:dict)->tuple:
                                 )
                                 if is_lang_in_tts_engine:
                                     session['cover'] = get_cover(epubBook, session_id)
-                                    if session.get('cover', False):
+                                    # None: no cover, the audiobook goes without
+                                    if session['cover'] is not False:
                                         if missing_orig_json:
                                             raw_blocks = get_blocks(session_id, epubBook)
                                             if raw_blocks and session.get('translate_enabled'):
