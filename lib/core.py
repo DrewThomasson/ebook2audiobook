@@ -1658,8 +1658,9 @@ def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
     # the cover saved as jpg, None when the epub has no cover PIL can read, False when cancelled or failed. A cover
     # that does not decode is skipped for the next one and none is no reason to stop: an svg cover-image (ebooklib
     # lists image/svg+xml with the images) or a broken file failed every conversion of the book with "get_cover()
-    # failed!" (bug 87f941fe0b57c941: UnidentifiedImageError). None, not True as before: finalize_audiobook() opened
-    # session['cover'] True as file descriptor 1 for the cover of an epub without one
+    # failed!" (bug 87f941fe0b57c941: UnidentifiedImageError). A jpg that cannot be written is False, not None: a full
+    # disk is no missing cover. None, not True as before: finalize_audiobook() opened session['cover'] True as file
+    # descriptor 1 for the cover of an epub without one
     try:
         session = context.get_session(session_id)
         if session and session.get('id', False):
@@ -1674,6 +1675,8 @@ def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
                 cover_image = item.get_content()
                 if not cover_image:
                     continue
+                # encoded in memory: a cover PIL cannot decode, convert or encode is skipped, but a write failure on
+                # cover_path (ENOSPC, EACCES, EROFS...) is the storage, not the cover, and stops the conversion
                 try:
                     image = Image.open(io.BytesIO(cover_image))
                     # open() reads the header only: a truncated file fails at load()
@@ -1681,13 +1684,20 @@ def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
                     # JPEG has no alpha nor palette (RGBA, LA, P) and players handle CMYK poorly
                     if image.mode not in ('RGB', 'L'):
                         image = image.convert('RGB')
-                    image.save(cover_path, format='JPEG')
-                    return cover_path
+                    jpeg = io.BytesIO()
+                    image.save(jpeg, format='JPEG')
                 except Exception as e:
                     print(f'get_cover() skipped {item.file_name}: {e}')
+                    continue
+                try:
+                    with open(cover_path, 'wb') as f:
+                        f.write(jpeg.getvalue())
+                except Exception:
                     # no half-written jpg left: a session loaded again takes cover_path when it exists
                     if os.path.exists(cover_path):
                         os.remove(cover_path)
+                    raise
+                return cover_path
             return None
         return False
     except Exception as e:
