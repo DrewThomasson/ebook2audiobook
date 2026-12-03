@@ -1,0 +1,2 @@
+# git archive (GitHub zip and tarball downloads) writes the commit into it, read by lib/classes/bug_reporter.py build_id()
+.git_archival.txt export-subst
