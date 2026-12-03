@@ -1669,8 +1669,22 @@ def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
             if not session['process_dir'] or not session['filename_noext']:
                 return False
             cover_path = os.path.join(session['process_dir'], session['filename_noext'] + '.jpg')
+            # EPUB3 marks its cover with the cover-image property, the only one ebooklib reads (ITEM_COVER). EPUB2 names it
+            # in <meta name="cover" content="<id>"/> (an href in some books), which ebooklib leaves in the metadata, under
+            # "cover" or "meta" depending on its version: convert2epub() always gives calibre's EPUB2 output, so ITEM_COVER
+            # was empty for every book and only the images named cover were found (no cover for images/00001.jpeg, a
+            # backcover.jpeg listed first taken for the front one). The images named cover come last
             candidates = list(epubBook.get_items_of_type(ebooklib.ITEM_COVER))
+            for tags in epubBook.metadata.values():
+                for entries in tags.values():
+                    for _, attrs in entries:
+                        if isinstance(attrs, dict) and str(attrs.get('name', '')).lower() == 'cover' and attrs.get('content'):
+                            item = epubBook.get_item_with_id(attrs['content']) or epubBook.get_item_with_href(attrs['content'])
+                            if item is not None and (item.media_type or '').startswith('image/'):
+                                candidates.append(item)
             candidates += [item for item in epubBook.get_items_of_type(ebooklib.ITEM_IMAGE) if 'cover' in item.file_name.lower() or 'cover' in item.get_id().lower()]
+            # one try per item, in the order above: the meta cover is often the cover-image or named cover too
+            candidates = list({id(item): item for item in candidates}.values())
             for item in candidates:
                 cover_image = item.get_content()
                 if not cover_image:
