@@ -1186,7 +1186,8 @@ class DeviceInstaller():
                 name = devices['CUDA']['proc'] if tag_letters == 'cu' else devices['ROCM']['proc'] if tag_letters == devices['ROCM']['proc'] else devices['JETSON']['proc'] if tag_letters == devices['JETSON']['proc'] else devices['XPU']['proc'] if tag_letters == devices['XPU']['proc'] else devices['MPS']['proc'] if tag_letters == devices['MPS']['proc'] else devices['VULKAN']['proc'] if tag_letters == devices['VULKAN']['proc'] else devices['CPU']['proc']
                 devices[name.upper()]['found'] = True
                 tag = forced_tag
-                if forced_tag in ['cu128', 'cu129', 'rocm7.2.1'] and self.system == systems['WINDOWS']:
+                # the Windows rows kept apart from the Linux ones of their name (win-cu128, win-rocm7.2.1, win-rocm7.14.1)
+                if self.system == systems['WINDOWS'] and f'win-{forced_tag}' in torch_matrix:
                     tag = f'win-{forced_tag}'
                 msg = legends['msg_hardware_forced'].format(tag=tag)
             else:
@@ -1324,6 +1325,13 @@ class DeviceInstaller():
                                 m = re.search(r'HIP version:\s*([\d.]+)', out, re.IGNORECASE)
                                 if m:
                                     version = _normalize_version(m.group(1))
+                # a HIP version (1, 2) names the ROCm release it comes with: ROCm 10 reports HIP 7.15+ (rocm_hip_versions),
+                # the rows are named after the ROCm release. A HIP newer than the last one listed is a ROCm as much newer
+                # (HIP 7.18 -> 10.3, above the tested max). The install dir (3) has the ROCm one already
+                hip_first, hip_last = min(rocm_hip_versions), max(rocm_hip_versions)
+                if version and version[0] == hip_first[0] and version[1] >= hip_first[1]:
+                    rocm_major, rocm_minor = rocm_hip_versions.get(version[:2]) or rocm_hip_versions[hip_last]
+                    version = (rocm_major, rocm_minor + max(0, version[1] - hip_last[1]), 0)
                 # 3) ROCm install dir fallback
                 if not version:
                     if os.name == 'posix':
@@ -1370,8 +1378,18 @@ class DeviceInstaller():
                     # min_ver / max_ver: strip trailing .0 for display (range tuples are major.minor)
                     min_ver = f'{min_tuple[0]}.{min_tuple[1]}'
                     max_ver = f'{max_tuple[0]}.{max_tuple[1]}'
-                    if self.system == systems['WINDOWS'] and version < max_tuple:
-                        msg = legends['msg_rocm_windows_upgrade'].format(version=version_str, max=max_ver)
+                    # the ROCm rows of this OS by their key's version (rocm7.14, win-rocm7.2.1, rocm10.2.0): the key is
+                    # the tag, whatever its form. The 'win-rocm' ones were skipped before ('rocm' prefix only), Windows
+                    # never got one from detection
+                    rows = []
+                    for t, entry in torch_matrix.items():
+                        m = re.fullmatch(r'(?:win-)?rocm([\d.]+)', t)
+                        if m and self.system in entry['os'] and (tag_ver := _normalize_version(m.group(1))):
+                            rows.append((tag_ver, t))
+                    # Windows has no torch below its oldest row (win-rocm7.2.1): an older ROCm is to be upgraded to it
+                    oldest = min(rows)[0] if rows else max_tuple
+                    if self.system == systems['WINDOWS'] and version[:2] < oldest[:2]:
+                        msg = legends['msg_rocm_windows_upgrade'].format(version=version_str, max=f'{oldest[0]}.{oldest[1]}')
                     elif cmp == -1:
                         msg = legends['msg_rocm_too_old'].format(version=version_str, min=min_ver)
                     elif cmp is None:
@@ -1379,24 +1397,10 @@ class DeviceInstaller():
                     else:
                         devices['ROCM']['found'] = True
                         name = devices['ROCM']['proc']
-                        compat_versions = []
-                        for t, entry in torch_matrix.items():
-                            if self.system not in entry['os'] or not t.startswith('rocm'):
-                                continue
-                            ver_str = t[len('win-rocm'):] if t.startswith('win-rocm') else t[len('rocm'):]
-                            tag_ver = _normalize_version(ver_str)
-                            if not tag_ver:
-                                continue
-                            compat_versions.append(tag_ver)
-                        tag = None
-                        if compat_versions:
-                            le_versions = [v for v in compat_versions if v <= version]
-                            if le_versions:
-                                matched = max(le_versions)
-                                if self.system == systems['WINDOWS']:
-                                    tag = f'win-rocm{matched[0]}.{matched[1]}.{matched[2]}' if matched[2] else f'win-rocm{matched[0]}.{matched[1]}'
-                                else:
-                                    tag = f'rocm{matched[0]}.{matched[1]}.{matched[2]}' if matched[2] else f'rocm{matched[0]}.{matched[1]}'
+                        # the newest row at or below the runtime's major.minor: its patch is a build number (HIP 7.14.52345)
+                        # or none at all (an install dir 'ROCm\7.14'), a row's ('win-rocm7.14.1') its release's
+                        compat_rows = [row for row in rows if row[0][:2] <= version[:2]]
+                        tag = max(compat_rows)[1] if compat_rows else None
                         if cmp == 1:
                             msg = legends['msg_rocm_tested_max'].format(version=version_str, max=max_ver, tag=tag) if tag else legends['msg_rocm_torch_not_ready'].format(version=version_str)
                         elif not tag:
@@ -2942,6 +2946,51 @@ class DeviceInstaller():
             return None
         return dict(native=', '.join(natives), native_family=', '.join(sorted({module.gfx_family(native) for native in natives})), override=override, target=target, target_family=module.gfx_family(target))
 
+    @cached_property
+    def rocm_gfx_targets(self)->list:
+        # the gfx targets AMD's split ROCm wheels (torch_matrix rows with an 'index') install GPU code for here
+        # ('gfx1201', ...): torch[device-<target>] brings amd-torch-device-<target> (torch/.kpack/torch_<target>.kpack)
+        # and rocm-sdk-device-<target>, 100-500 MB a target where device-all takes several GB (gfx942 alone 2 GB).
+        # [] when nothing tells: the install takes device-all. ROCM_BOOTSTRAP_FORCE_GFX_ARCH, AMD's own variable
+        # (rocm-bootstrap), names them (an image for one GPU). A docker image build takes them all, the image runs on
+        # whatever AMD GPU its host has. Else the user's HSA_OVERRIDE_GFX_VERSION, the target the runtime asks every
+        # GPU's code for, or each GPU's own (detect_gpu.gpu_targets)
+        forced = os.environ.get('ROCM_BOOTSTRAP_FORCE_GFX_ARCH', '')
+        if forced.strip():
+            return sorted({target.strip().split(':', 1)[0].lower() for target in forced.split(',') if target.strip()})
+        if os.environ.get('IN_DOCKER') == '1':
+            return []
+        try:
+            module = self.detect_gpu_module
+            target = module.override_target(os.environ.get('HSA_OVERRIDE_GFX_VERSION'))
+            return [target] if target else module.gpu_targets()
+        except Exception:
+            return []
+
+    def rocm_kpacks_missing(self, targets:list)->list:
+        # the gfx targets whose GPU code the installed torch lacks (torch/.kpack/torch_<target>.kpack, from
+        # amd-torch-device-<target>): among targets, or among all it offers when targets is [] (device-all). Only the
+        # ones its device-<target> extras offer: a GPU AMD builds no code for has nothing to install, the probe judges it.
+        # [] for a torch of another build, its tag tells it apart
+        try:
+            dist = distribution('torch')
+            offered = {extra[len('device-'):] for extra in dist.metadata.get_all('Provides-Extra') or [] if extra.startswith('device-') and extra != 'device-all'}
+            kpack_dir = str(dist.locate_file(os.path.join('torch', '.kpack')))
+            installed = {f[len('torch_'):-len('.kpack')] for f in os.listdir(kpack_dir) if f.startswith('torch_') and f.endswith('.kpack')} if os.path.isdir(kpack_dir) else set()
+        except Exception:
+            return []
+        wanted = offered & set(targets) if targets else offered
+        return sorted(wanted - installed)
+
+    def torch_pin_index(self, pin:str)->str:
+        # the index an installed torch family wheel ('torch==2.15.0+rocm10.2.0') comes from, by its local tag: the row's
+        # own for AMD's split ROCm wheels, PyTorch's for the others (its nightly tree for a dev build)
+        local_tag = pin.split('+', 1)[1]
+        for tag, entry in torch_matrix.items():
+            if entry.get('index') and tag.replace('win-', '') == local_tag:
+                return entry['index']
+        return f"{default_pytorch_nightly_url if '.dev' in pin else default_pytorch_url}/{local_tag}"
+
     def vulkan_vendor_ok(self, backend:str)->bool:
         # Vulkan can run the GPU of this backend's vendor here without its runtime (Mesa's RADV / ANV / NVK, NVIDIA's
         # own driver): its loader sees one and the +vulkan torch applies, the conditions gpu_candidates() takes Vulkan
@@ -3451,6 +3500,7 @@ class DeviceInstaller():
             # ROCm Windows (TheRock): matrix key is 'win-rocmX.Y.Z' (kept distinct from
             # the linux 'rocmX.Y' keys) but the wheel's local version drops 'win-',
             # e.g. tag='win-rocm7.2.1' -> '+rocm7.2.1' (optionally with a build suffix).
+            # AMD's split rows serving both OSes ('rocm10.2.0') are their tag already.
             elif device_info['name'] == devices['ROCM']['proc'] and self.system == systems['WINDOWS']:
                 wheel_tag = tag.replace('win-', '')
                 return installed_tag == wheel_tag or (installed_tag is not None and installed_tag.startswith(f'{wheel_tag}-'))
@@ -3494,11 +3544,17 @@ class DeviceInstaller():
             if not torchaudio_full:
                 return True
             torchaudio_base = torchaudio_full.split('+', 1)[0]
-            if not self.torchaudio_ok(torchaudio_base, torch_version_matrix):
+            # AMD's split rows pin it ('audio'): the release they install, exactly
+            torchaudio_ok = torchaudio_base == matrix_entry['audio'] if matrix_entry.get('audio') else self.torchaudio_ok(torchaudio_base, torch_version_matrix)
+            if not torchaudio_ok:
                 return True
             m_ta = re.search(r'\+(.+)$', torchaudio_full)
             torchaudio_tag = m_ta.group(1) if m_ta else None
             if not _tag_ok(torchaudio_tag):
+                return True
+            # AMD's split rows: the GPU code of each target here (rocm_gfx_targets()), a GPU added or swapped since, or
+            # HSA_OVERRIDE_GFX_VERSION set to another target, gets its own
+            if matrix_entry.get('index') and self.rocm_kpacks_missing(self.rocm_gfx_targets):
                 return True
             # torchcodec: presence (when torch >= 2.9 needs it), and on Linux the CPU build where this step installs it:
             # PyPI's is the CUDA build, which a torch without CUDA cannot load. Native XPU installs took it from PyPI
@@ -3635,14 +3691,29 @@ class DeviceInstaller():
                                 torchaudio_pkg = f"{url}/torchaudio/torchaudio-{torchaudio_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torch_pkg, torchaudio_pkg))
                                 self.save_vulkan_libomp_try()
+                            elif matrix_entry.get('index'):
+                                # AMD's split ROCm wheels, Linux and Windows, all from the row's index (it mirrors their
+                                # dependencies): the generic torch, the GPU code of each target here from its
+                                # device-<target> extra (device-all when nothing tells, a target AMD builds no code for
+                                # only warns), ROCm itself as wheels (rocm[libraries], rocm-bootstrap, triton on Linux).
+                                # torchaudio pinned with the row's tag: the index carries its release for every ROCm
+                                wheel_tag = tag.replace('win-', '')
+                                targets = self.rocm_gfx_targets
+                                extras = ','.join(f'device-{target}' for target in targets) or 'device-all'
+                                # the GPU code too: a kpack gone leaves its amd-torch-device-<target> installed
+                                reinstall_pkgs = ['torch', 'torchaudio'] + [f'amd-torch-device-{target}' for target in sorted(set(targets) | set(self.rocm_kpacks_missing(targets)))]
+                                reinstall = [arg for pkg in reinstall_pkgs for arg in ('--reinstall-package', pkg)]
+                                torch_pkg = f'torch[{extras}]=={torch_version_matrix}+{wheel_tag}'
+                                torchaudio_pkg = f"torchaudio=={matrix_entry['audio']}+{wheel_tag}"
+                                subprocess.check_call(self._uv_pip('install', '--no-cache', *reinstall, torch_pkg, torchaudio_pkg, '--index-url', matrix_entry['index']))
                             elif device_info['name'] == devices['ROCM']['proc'] and self.system == systems['WINDOWS']:
                                 url = default_pytorch_amd_url
                                 real_tag = tag.replace('win-', '')
                                 url_tag = tag.replace('win-rocm', 'rocm-rel-')
-                                # rocm_sdk is required by torch ROCm wheels on Windows; install it first if missing
-                                import importlib.util
-                                if importlib.util.find_spec('rocm_sdk') is None:
-                                    rocm_ver = tag[len('win-rocm'):] if tag.startswith('win-rocm') else tag
+                                # rocm_sdk is required by torch ROCm wheels on Windows; install it first if missing, or
+                                # of another ROCm (an AMD split row's, which pulls its own as a dependency)
+                                rocm_ver = tag[len('win-rocm'):] if tag.startswith('win-rocm') else tag
+                                if self.get_package_version('rocm') != rocm_ver:
                                     sdk_pkgs = [
                                         f'{url}/{url_tag}/rocm_sdk_core-{rocm_ver}-py3-none-{os_env}_{arch}.whl',
                                         f'{url}/{url_tag}/rocm_sdk_devel-{rocm_ver}-py3-none-{os_env}_{arch}.whl',
