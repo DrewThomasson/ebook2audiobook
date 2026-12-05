@@ -3743,9 +3743,13 @@ class DeviceInstaller():
                             #### torch/torchaudio installation
                             subprocess.check_call(self._uv_pip('install', '--no-cache', 'filelock', 'typing-extensions', 'jinja2', 'fsspec', 'networkx', 'sympy'))
                             if device_info['name'] == devices['JETSON']['proc']:
+                                # torch / torchaudio from py-pkg (build-torch-jetson.sh). torchaudio named for its Python or
+                                # py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none found or no
+                                # answer: the Python's name, uv's error then says what is missing
                                 url = default_jetson_url
                                 torch_pkg = f"{url}/torch/torch-{torch_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
-                                torchaudio_pkg = f"{url}/torchaudio/torchaudio-{self.torchaudio_version(torchaudio_version_matrix)}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+                                torchaudio_release = self.torchaudio_version(torchaudio_version_matrix)
+                                torchaudio_pkg = self.py_pkg_wheel_url('torchaudio', torchaudio_release, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{url}/torchaudio/torchaudio-{torchaudio_release}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torch_pkg))
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchaudio_pkg))
                                 subprocess.check_call(self._uv_pip('install', '--no-cache', 'scikit-learn'))
