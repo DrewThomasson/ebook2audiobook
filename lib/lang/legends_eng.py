@@ -178,7 +178,7 @@ legends = {
     'msg_edited_sentence_converted': 'Edited sentence converted, listen and validate with ✔',
     'error_interlude_generate_first': 'Generate the interlude first (◉).',
     'error_interlude_prompt_changed': 'The prompt changed since the last generation, generate it again (◉).',
-    'msg_interlude_replaced': 'Interlude replaced. Click ⇄ to rebuild the audiobook.',
+    'msg_interlude_replaced': 'Interlude replaced. The new interlude will be part of the final audiobook file once exported again, click ⇄ to rebuild it.',
     'error_sentence_convert_first': 'Convert the sentence first (◉).',
     'error_sentence_text_changed': 'The text changed since the last conversion, convert it again (◉).',
     'msg_replacing_sentence': 'Replacing sentence {sentence} of block {block}…',
