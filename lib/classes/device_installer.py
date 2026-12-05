@@ -3393,20 +3393,31 @@ class DeviceInstaller():
         except OSError:
             pass
 
-    def dev_marker_record(self, tag:str, stable:dict)->None:
+    def dev_marker_record(self, tag:str, stable:dict, merge:bool=False)->None:
         # after an install pass into sys.prefix. stable: {pkg: (stable requirement, stable index url)} for the packages it
         # installed from the PyTorch indexes; only the ones that came out as nightly builds are kept. 'checked' starts
-        # now: the pass just resolved the newest builds, the stable tree is asked again in dev_check_interval
+        # now: the pass just resolved the newest builds, the stable tree is asked again in dev_check_interval.
+        # merge: a pass that installed part of the torch family (torchcodec alone), the marker's entries for the others
+        # stay, and so does its 'checked': their stable builds are not asked any later for it
         importlib.invalidate_caches()
         packages = {}
+        checked = time.time()
+        if merge:
+            marker = self.dev_marker_load(sys.prefix)
+            if marker.get('tag') == tag:
+                packages = {pkg: entry for pkg, entry in marker['packages'].items() if pkg not in stable}
+                if packages:
+                    checked = marker.get('checked') or checked
+        recorded = {}
         for pkg, (requirement, index_url) in stable.items():
             installed = self.get_package_version(pkg)
             if self.is_dev_version(installed):
-                packages[pkg] = {'installed': installed, 'stable': requirement, 'index_url': index_url}
-        if packages:
-            msg = legends['msg_dev_build_installed'].format(pkgs=', '.join(f"{pkg} {entry['installed']}" for pkg, entry in packages.items()), tag=tag)
+                recorded[pkg] = {'installed': installed, 'stable': requirement, 'index_url': index_url}
+        if recorded:
+            msg = legends['msg_dev_build_installed'].format(pkgs=', '.join(f"{pkg} {entry['installed']}" for pkg, entry in recorded.items()), tag=tag)
             print(msg)
-        self.dev_marker_write(sys.prefix, {'tag': tag, 'packages': packages, 'checked': time.time()})
+        packages.update(recorded)
+        self.dev_marker_write(sys.prefix, {'tag': tag, 'packages': packages, 'checked': checked})
 
     def dist_versions(self, prefix:str)->dict:
         # {name: version} from the dist-info folders of the env at prefix ('torch-2.16.0.dev20261121+cu135.dist-info'),
@@ -3524,6 +3535,63 @@ class DeviceInstaller():
             if name == devices['VULKAN']['proc']:
                 return self.system != systems['MACOS']
             return name in [devices['ROCM']['proc'], devices['XPU']['proc']] or (name == devices['CUDA']['proc'] and self.system == systems['WINDOWS'])
+
+        def _torchcodec_stale()->bool:
+            # torchcodec of another release than the row's 'codec' while torch and torchaudio are the row's: a 'codec'
+            # change alone (cu134 / cu135 pinned 0.18.0, published as 1.0.0) reaches the installed envs, torchcodec is
+            # reinstalled by itself. A nightly build of the row's release (1.1.0.devYYYYMMDD for 1.1.0) is that release:
+            # dev_switch_due() replaces it once its stable build is out
+            if not torchcodec_version_matrix or self.version_tuple(torch_version_matrix, 2) < (2, 9):
+                return False
+            torchcodec_full = self.get_package_version('torchcodec')
+            return bool(torchcodec_full) and self.version_tuple(self.release_version(torchcodec_full), 3) != self.version_tuple(torchcodec_version_matrix, 3)
+
+        def _install_torchcodec(stable_index:dict)->int:
+            # the row's 'codec' release, after torch / torchaudio in an install pass or alone (_torchcodec_stale()).
+            # stable_index gets its stable requirement when it comes from the PyTorch indexes, for dev_marker_record().
+            # subprocess.CalledProcessError is the caller's
+            os_env = device_info['os']
+            arch = device_info['arch']
+            tag_dir = 'cpu' if device_info['name'] == devices['MPS']['proc'] else tag
+            py_major, py_minor = device_info['pyvenv']
+            tag_py = f'cp{py_major}{py_minor}'
+            is_cpu_aarch64_linux = (
+                tag == devices['CPU']['proc']
+                and os_env in ('manylinux_2_28', 'linux')
+                and arch == archs['AARCH64']
+            )
+            if device_info['name'] == devices['JETSON']['proc']:
+                # jetson7 (torch >= 2.9): no aarch64 torchcodec on PyPI, built like torch/torchaudio
+                torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+                rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
+            elif device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['MACOS']:
+                torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+                rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
+            elif is_cpu_aarch64_linux:
+                torchcodec_wheel_url = f"{default_torchcodec_arm_url}/{tag}/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-manylinux_2_27_{arch}.{os_env}_{arch}.whl"
+                rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
+            else:
+                torchcodec_url_tag = 'cpu' if _cpu_torchcodec() else tag_dir.replace('win-', '')
+                if device_info['name'] == devices['XPU']['proc']:
+                    msg = legends['msg_installing_torchcodec_xpu'] if self.system == systems['LINUX'] else legends['msg_installing_torchcodec_xpu_no_plugin']
+                    print(msg)
+                # the nightly tree too, like torch: a 'codec' release not published yet (1.1.0)
+                # comes from its nightly build until the stable one is out
+                rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', self.release_range('torchcodec', torchcodec_version_matrix), '--index-url', f'{default_pytorch_url}/{torchcodec_url_tag}', '--extra-index-url', f'{default_pytorch_nightly_url}/{torchcodec_url_tag}', '--index-strategy', 'unsafe-best-match'))
+                stable_index['torchcodec'] = (f'torchcodec=={torchcodec_version_matrix}', f'{default_pytorch_url}/{torchcodec_url_tag}')
+                if device_info['name'] == devices['XPU']['proc'] and self.system == systems['LINUX']:
+                    # Intel's plugin (torchcodec-xpu, with torchlib-xpu) on top, from PyPI: Linux only, it
+                    # follows torchcodec's versions so it takes the same pin. It links the CPU build's
+                    # libtorchcodec_coreN.so, every symbol it needs is there
+                    rc = subprocess.call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', f'torchcodec-xpu=={torchcodec_version_matrix}', 'torchlib-xpu'))
+            if rc == 0:
+                if not self.torchcodec_import_ok():
+                    return 1
+            else:
+                error = legends['error_torchcodec_missing']
+                print(error)
+                return 1
+            return 0
 
         def _needs_reinstall():
             # torch: base version + local tag must match what we'd install for this device. A nightly build of the
@@ -3666,11 +3734,6 @@ class DeviceInstaller():
                             py_major, py_minor = device_info['pyvenv']
                             tag_py = f'cp{py_major}{py_minor}'
                             torchaudio_version_matrix = self.torchaudio_version(torch_version_matrix)
-                            is_cpu_aarch64_linux = (
-                                tag == devices['CPU']['proc']
-                                and device_info['os'] in ('manylinux_2_28', 'linux')
-                                and device_info['arch'] == archs['AARCH64']
-                            )
                             # {pkg: (stable requirement, stable index url)} for what comes from the PyTorch indexes below,
                             # handed to dev_marker_record() once the pass succeeded
                             stable_index = {}
@@ -3746,36 +3809,7 @@ class DeviceInstaller():
                                 return 1
                             #### torchcodec installation
                             if self.version_tuple(torch_version_matrix, 2) >= (2, 9) and torchcodec_version_matrix:
-                                if device_info['name'] == devices['JETSON']['proc']:
-                                    # jetson7 (torch >= 2.9): no aarch64 torchcodec on PyPI, built like torch/torchaudio
-                                    torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
-                                elif device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['MACOS']:
-                                    torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
-                                elif is_cpu_aarch64_linux:
-                                    torchcodec_wheel_url = f"{default_torchcodec_arm_url}/{tag}/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-manylinux_2_27_{arch}.{os_env}_{arch}.whl"
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
-                                else:
-                                    torchcodec_url_tag = 'cpu' if _cpu_torchcodec() else tag_dir.replace('win-', '')
-                                    if device_info['name'] == devices['XPU']['proc']:
-                                        msg = legends['msg_installing_torchcodec_xpu'] if self.system == systems['LINUX'] else legends['msg_installing_torchcodec_xpu_no_plugin']
-                                        print(msg)
-                                    # the nightly tree too, like torch: a 'codec' release not published yet (1.1.0)
-                                    # comes from its nightly build until the stable one is out
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', self.release_range('torchcodec', torchcodec_version_matrix), '--index-url', f'{default_pytorch_url}/{torchcodec_url_tag}', '--extra-index-url', f'{default_pytorch_nightly_url}/{torchcodec_url_tag}', '--index-strategy', 'unsafe-best-match'))
-                                    stable_index['torchcodec'] = (f'torchcodec=={torchcodec_version_matrix}', f'{default_pytorch_url}/{torchcodec_url_tag}')
-                                    if device_info['name'] == devices['XPU']['proc'] and self.system == systems['LINUX']:
-                                        # Intel's plugin (torchcodec-xpu, with torchlib-xpu) on top, from PyPI: Linux only, it
-                                        # follows torchcodec's versions so it takes the same pin. It links the CPU build's
-                                        # libtorchcodec_coreN.so, every symbol it needs is there
-                                        rc = subprocess.call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', f'torchcodec-xpu=={torchcodec_version_matrix}', 'torchlib-xpu'))
-                                if rc == 0:
-                                    if not self.torchcodec_import_ok():
-                                        return 1
-                                else:
-                                    error = legends['error_torchcodec_missing']
-                                    print(error)
+                                if _install_torchcodec(stable_index) == 1:
                                     return 1
                             # nightly builds this pass took, if any (none: an older marker goes away)
                             self.dev_marker_record(tag, stable_index)
@@ -3783,6 +3817,31 @@ class DeviceInstaller():
                             error = legends['error_torch_install_failed'].format(e=e)
                             print(error)
                             return 1
+                        except Exception as e:
+                            error = legends['error_torch_install'].format(e=e)
+                            print(error)
+                            return 1
+                    elif _torchcodec_stale():
+                        # torch and torchaudio stay: no multi-GB download for a torchcodec release change
+                        torchcodec_installed = self.get_package_version('torchcodec')
+                        msg = legends['msg_reinstalling_torchcodec'].format(installed=torchcodec_installed, tag=tag, version=torchcodec_version_matrix)
+                        print(msg)
+                        try:
+                            stable_index = {}
+                            if _install_torchcodec(stable_index) == 1:
+                                return 1
+                            # the torch / torchaudio nightly builds the marker lists stay in it, torchcodec's entry is this pass's
+                            self.dev_marker_record(tag, stable_index, merge=True)
+                        except subprocess.CalledProcessError as e:
+                            # uv resolves and downloads before it removes anything: an offline start keeps the torchcodec
+                            # that ran so far and asks again at the next one. Gone all the same: nothing to run with
+                            importlib.invalidate_caches()
+                            if not self.get_package_version('torchcodec'):
+                                error = legends['error_torch_install_failed'].format(e=e)
+                                print(error)
+                                return 1
+                            msg = legends['msg_torchcodec_reinstall_failed'].format(version=torchcodec_version_matrix, installed=torchcodec_installed, e=e)
+                            print(msg)
                         except Exception as e:
                             error = legends['error_torch_install'].format(e=e)
                             print(error)
