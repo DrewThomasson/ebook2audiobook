@@ -5461,7 +5461,9 @@ def convert_ebook(args:dict)->tuple:
                             import torch
                             torch_base, _, torch_tag = torch.__version__.partition('+')
                             torch_version = tuple(int(x) for x in re.findall(r'\d+', torch_base)[:3])
-                            torch_index_ok = torch_tag in ('', 'cpu', 'xpu') or bool(re.fullmatch(r'cu\d+', torch_tag)) or (bool(re.fullmatch(r'rocm[\d.]+', torch_tag)) and sys.platform == systems['LINUX']) or bool(re.fullmatch(r'jetson\d+', torch_tag))
+                            # AMD's split ROCm wheels (+rocm10.2.0) come from an index on Windows too (torch_matrix 'index')
+                            amd_index_tags = {tag.replace('win-', '') for tag, entry in torch_matrix.items() if entry.get('index')}
+                            torch_index_ok = torch_tag in ('', 'cpu', 'xpu') or bool(re.fullmatch(r'cu\d+', torch_tag)) or (bool(re.fullmatch(r'rocm[\d.]+', torch_tag)) and sys.platform == systems['LINUX']) or bool(re.fullmatch(r'jetson\d+', torch_tag)) or torch_tag in amd_index_tags
                             if torch_version < tuple(int(x) for x in torch_min.split('.')) or not torch_index_ok:
                                 device_error = legends['error_venv_torch_unsupported'].format(engine=session['tts_engine'], min=torch_min, version=torch.__version__)
                     if device_error is not None:

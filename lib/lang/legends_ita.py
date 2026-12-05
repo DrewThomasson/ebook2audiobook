@@ -526,6 +526,8 @@ legends = {
     'msg_dev_stable_switch': 'Build stabile ora pubblicata per {tag}: {pkgs}. Sostituzione della build notturna in corso…',
     'msg_dev_stable_docker': 'Questa immagine esegue una build notturna per {tag} e quella stabile è ora pubblicata: {pkgs}. Esegui il pull dell\'immagine aggiornata o rigenerala per ottenerla.',
     'msg_reinstalling_incomplete': 'Reinstallazione dei pacchetti con file mancanti: {pkgs}',
+    'msg_reinstalling_torchcodec': 'torchcodec {installed} è installato, {tag} ora utilizza {version}: reinstallazione di solo torchcodec, torch rimane invariato…',
+    'msg_torchcodec_reinstall_failed': 'Impossibile installare torchcodec {version} ({e}): mantenimento di torchcodec {installed}, il prossimo avvio riproverà.',
     'msg_incomplete_after_reinstall': 'ATTENZIONE: a {pkg} {version} mancano ancora dei file dopo un nuovo download: {files}. Qualcosa su questo computer li elimina mentre vengono scritti, di solito un antivirus: ripristinali dalla sua quarantena oppure consenti {path} e {cache} al suo interno, quindi avvia di nuovo ebook2audiobook.',
     'msg_install_lock_wait': 'Un altro ebook2audiobook sta installando pacchetti in {env}, in attesa che finisca…',
     'msg_import_missing_repair': 'Il modulo {module} è scomparso dopo il controllo dei pacchetti: nuovo controllo dei pacchetti…',

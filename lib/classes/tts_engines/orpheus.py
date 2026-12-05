@@ -2,7 +2,7 @@ import json
 from lib.classes.tts_engines.common.headers import *
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 from lib.classes.subprocess_pipe import SubprocessPipe
-from lib.conf import systems, torch_matrix, transformers_caps, default_pytorch_url, default_pytorch_nightly_url
+from lib.conf import systems, torch_matrix, transformers_caps
 from lib.lang import legends
 
 class Orpheus(TTSUtils, TTSRegistry, name='orpheus'):
@@ -311,8 +311,8 @@ class Orpheus(TTSUtils, TTSRegistry, name='orpheus'):
                     index_args = []
                     for pin in torch_pins:
                         if '==' in pin and '+' in pin:
-                            local_tag = pin.split('+', 1)[1]
-                            index_args += ['--extra-index-url', f"{default_pytorch_nightly_url if '.dev' in pin else default_pytorch_url}/{local_tag}"]
+                            # PyTorch's index of the wheel's local tag, AMD's for its split ROCm wheels (+rocm10.2.0)
+                            index_args += ['--extra-index-url', device_installer.torch_pin_index(pin)]
                     if index_args:
                         index_args += ['--index-strategy', 'unsafe-best-match']
                     msg = legends['msg_venv_installing'].format(engine=tts_engine, pkgs=f'{tts_engine} requirements')
