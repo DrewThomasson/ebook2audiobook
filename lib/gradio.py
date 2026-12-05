@@ -711,6 +711,15 @@ def build_interface(args:dict)->gr.Blocks:
                                     scale=0,
                                     min_width=20
                                 )
+                                acc_voice_play_btn = gr.Button(
+                                    '▶',
+                                    elem_id=f'block_voice_play_{i}',
+                                    elem_classes=['accordion-block-voice-play'],
+                                    variant='secondary',
+                                    interactive=True,
+                                    scale=0,
+                                    min_width=40
+                                )
                                 acc_voice_list = gr.Dropdown(
                                     show_label=False,
                                     elem_id=f'block_voice_{i}',
@@ -720,15 +729,6 @@ def build_interface(args:dict)->gr.Blocks:
                                     interactive=True,
                                     scale=3,
                                     min_width=100
-                                )
-                                acc_voice_play_btn = gr.Button(
-                                    '▶',
-                                    elem_id=f'block_voice_play_{i}',
-                                    elem_classes=['accordion-block-voice-play'],
-                                    variant='secondary',
-                                    interactive=True,
-                                    scale=0,
-                                    min_width=40
                                 )
                                 acc_reset_btn = gr.Button(
                                     '↺',
