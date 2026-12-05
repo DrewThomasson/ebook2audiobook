@@ -98,6 +98,10 @@ default_py_minor = sys.version_info.minor
 default_pytorch_url = 'https://download.pytorch.org/whl'
 default_pytorch_nightly_url = 'https://download.pytorch.org/whl/nightly'
 default_pytorch_amd_url = 'https://repo.radeon.com/rocm/windows'
+# AMD's split ROCm wheels, Linux and Windows (the torch_matrix rows with an 'index'): ROCm 10 on whl-next, ROCm 7.14 on
+# whl-multi-arch. The full indexes: their pytorch/ sub-index alone lacks rocm, rocm-sdk-* and rocm-bootstrap
+default_pytorch_amd_next_url = 'https://stable.repo.amd.com/rocm/whl-next'
+default_pytorch_amd_multiarch_url = 'https://repo.amd.com/rocm/whl-multi-arch'
 default_torchcodec_arm_url = 'https://download.pytorch.org/whl'
 default_jetson_url = 'https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download'
 
@@ -131,7 +135,15 @@ torch_matrix = {
     "rocm7.1":   {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.13.0", "codec": "0.17.0"},
     "rocm7.2":   {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.14.1", "codec": "0.17.0"},
     "rocm7.14":  {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.14.1", "codec": "0.17.0"},
+    # AMD's split wheels, from the row's 'index': torch without GPU code, which comes per gfx target from its
+    # device-<target> extras (DeviceInstaller.rocm_gfx_targets), ROCm itself as wheels (rocm[libraries]). The key is the
+    # wheels' local tag, 'audio' the torchaudio release AMD pairs with 'last' (one index carries it for every ROCm).
+    # Without 'win-' one row serves Linux and Windows: same releases, same '+rocmX.Y.Z' tag
+    "rocm10.0.0": {"os": [systems['LINUX'], systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.13.0", "audio": "2.11.0.2", "codec": "0.17.0", "index": default_pytorch_amd_next_url},
+    "rocm10.1.0": {"os": [systems['LINUX'], systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.14.0", "audio": "2.11.0.3", "codec": "0.17.0", "index": default_pytorch_amd_next_url},
+    "rocm10.2.0": {"os": [systems['LINUX'], systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.15.0", "audio": "2.11.1", "codec": "0.17.0", "index": default_pytorch_amd_next_url},
     "win-rocm7.2.1": {"os": [systems['WINDOWS']], "arch": [archs['AMD64']], "last": "2.9.1",  "codec": "0.9.1"},
+    "win-rocm7.14.1": {"os": [systems['WINDOWS']], "arch": [archs['AMD64']], "last": "2.12.0", "audio": "2.11.0", "codec": "0.17.0", "index": default_pytorch_amd_multiarch_url},
     # MPS
     "mps":       {"os": [systems['MACOS']], "arch": [archs['ARM64']], "last": "2.14.1", "codec": "0.17.0"},
     # XPU
@@ -147,7 +159,10 @@ torch_matrix = {
 torchaudio_max = '2.11.0'
 transformers_caps = {'2.4': '5.1', '2.5': '5.8', '2.6': '5.19'}
 cuda_version_range = {"min": (11,8), "max": (13,5)}
-rocm_version_range = {"min": (5,7), "max": (7,2)}
+rocm_version_range = {"min": (5,7), "max": (10,2)}
+# ROCm 10 kept HIP 7 (libamdhip64.so.7, amdhip64_7.dll): its HIP runtime and hipcc report HIP 7.15 for ROCm 10.0, 7.16
+# for 10.1, 7.17 for 10.2 (hip_version.h of AMD's rocm-sdk-core wheels), ROCm 7.x its own version. A line per ROCm release
+rocm_hip_versions = {(7,15): (10,0), (7,16): (10,1), (7,17): (10,2)}
 mps_version_range = {"min": (0,0), "max": (0,0)}
 xpu_version_range = {"min": (0,0), "max": (0,0)}
 jetson_version_range = {"min": (5,1), "max": (7,0)}
