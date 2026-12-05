@@ -526,6 +526,8 @@ legends = {
     'msg_dev_stable_switch': 'تم الآن نشر الإصدار المستقر لـ {tag}: {pkgs}. جارٍ استبدال الإصدار الليلي...',
     'msg_dev_stable_docker': 'تعمل هذه الصورة على إصدار ليلي لـ {tag}، وتم الآن نشر الإصدار المستقر: {pkgs}. اسحب الصورة المحدثة أو أعد بنائها للحصول عليها.',
     'msg_reinstalling_incomplete': 'إعادة تثبيت الحزم التي تحتوي على ملفات مفقودة: {pkgs}',
+    'msg_reinstalling_torchcodec': 'تم تثبيت torchcodec {installed}، ويستخدم {tag} الآن {version}: إعادة تثبيت torchcodec فقط، ويظل torch كما هو…',
+    'msg_torchcodec_reinstall_failed': 'تعذّر تثبيت torchcodec {version} ({e}): الاحتفاظ بـ torchcodec {installed}، ستتم إعادة المحاولة عند بدء التشغيل التالي.',
     'msg_incomplete_after_reinstall': 'تحذير: لا تزال ملفات {pkg} {version} مفقودة بعد تنزيل جديد: {files}. هناك شيء على هذا الكمبيوتر يحذفها أثناء كتابتها، غالبًا برنامج مكافحة الفيروسات: استعدها من الحجر الصحي أو اسمح بـ {path} و{cache} فيه، ثم شغّل ebook2audiobook مرة أخرى.',
     'msg_install_lock_wait': 'يقوم ebook2audiobook آخر بتثبيت الحزم في {env}، جارٍ الانتظار حتى ينتهي…',
     'msg_import_missing_repair': 'الوحدة {module} مفقودة بعد فحص الحزم: جارٍ فحص الحزم مرة أخرى…',
