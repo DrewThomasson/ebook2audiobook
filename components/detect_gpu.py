@@ -1,6 +1,7 @@
 import json
 import sys
 import os
+import re
 import glob
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +19,11 @@ GFX_FAMILIES = {
     'gfx11-generic': {'gfx1100', 'gfx1101', 'gfx1102', 'gfx1103', 'gfx1150', 'gfx1151', 'gfx1152', 'gfx1153'},
     'gfx12-generic': {'gfx1200', 'gfx1201'},
 }
+
+def concrete_target(target:str|None)->str|None:
+    """target when it names one GPU's own code ('gfx1201', 'gfx90a'), None for anything else: rocmfix's 'unknown' for
+    an entry without one, AMD's family wheels ('gfx110x', no kpack), LLVM's generic ones ('gfx11-generic')"""
+    return target if isinstance(target, str) and re.fullmatch(r'gfx[0-9a-f]+', target) else None
 
 def gfx_family(target:str|None)->str|None:
     return next((family for family, members in GFX_FAMILIES.items() if target in members), None)
@@ -69,30 +75,54 @@ def rocm_arch_list()->set[str]|None:
     # 'gfx90a:xnack-' -> 'gfx90a'
     return {flag.split(':', 1)[0] for flag in str(flags).split()}
 
-def gpu_targets()->list[str]:
-    """Each AMD GPU's own gfx target ('gfx1201', ...), the GPU code AMD's split ROCm torch is installed with
-    (DeviceInstaller.rocm_gfx_targets): the kernel's (kfd_gpu_targets()), else the rocmfix DB by PCI id (Windows, no
-    KFD), downloaded again for a GPU it lacks. [] when a GPU is unknown to both: the install takes every target.
-    Imports no torch, starts no runtime"""
-    if (kfd := kfd_gpu_targets()):
-        return sorted(set(kfd.values()))
-    try:
-        if SCRIPT_DIR not in sys.path:
-            sys.path.insert(0, SCRIPT_DIR)
-        import rocmfix
-        gpus = rocmfix.detect_gpus()
-        if not gpus:
-            return []
+def rocmfix_gpus()->tuple:
+    """(rocmfix, the AMD GPUs it detects) with its DB as the offline lookup has it: the bundled fallback DB, then the
+    last downloaded cache, no network. Raises when rocmfix cannot be imported"""
+    if SCRIPT_DIR not in sys.path:
+        sys.path.insert(0, SCRIPT_DIR)
+    import rocmfix
+    gpus = rocmfix.detect_gpus()
+    if gpus:
         try:
             rocmfix.GPU_DATABASE.update(rocmfix._validate_db(json.loads(rocmfix.DB_CACHE_FILE.read_text(encoding='utf-8'))))
         except Exception:
             pass  # no cache yet or corrupt cache: keep the fallback DB
+    return rocmfix, gpus
+
+def gpu_targets()->list[str]:
+    """Each AMD GPU's own gfx target ('gfx1201', ...), the GPU code AMD's split ROCm torch is installed with
+    (DeviceInstaller.rocm_gfx_targets): the kernel's (kfd_gpu_targets()), else the rocmfix DB by PCI id (Windows, no
+    KFD), downloaded again for a GPU it lacks. [] when a GPU is unknown to both, or its entry has no target ('unknown',
+    which as device-unknown named no extra): the install takes every target. Imports no torch, starts no runtime"""
+    if (kfd := kfd_gpu_targets()):
+        return sorted(set(kfd.values()))
+    try:
+        rocmfix, gpus = rocmfix_gpus()
+        if not gpus:
+            return []
         if any(gpu['pci_id'] not in rocmfix.GPU_DATABASE for gpu in gpus):
             rocmfix.sync_gpu_database(force=True)
-        targets = {(rocmfix.GPU_DATABASE.get(gpu['pci_id']) or {}).get('gfx_target') for gpu in gpus}
+        targets = {concrete_target((rocmfix.GPU_DATABASE.get(gpu['pci_id']) or {}).get('gfx_target')) for gpu in gpus}
         return [] if None in targets else sorted(targets)
     except Exception:
         return []  # rocmfix missing, offline, or unwritable ~/.rocmfix: every target
+
+def gpu_fallback_targets()->dict[str, str]:
+    """Each AMD GPU's own gfx target -> the one its rocmfix DB override runs, inside its ISA family ('gfx1031' ->
+    'gfx1030'): the code handle_rocm_override() puts the GPU on when the installed torch lacks its own, so the code AMD's
+    split ROCm torch is installed with for a target it offers none of (DeviceInstaller.rocm_resolve_targets).
+    {} without rocmfix or a GPU it knows. No network"""
+    try:
+        rocmfix, gpus = rocmfix_gpus()
+    except Exception:
+        return {}
+    fallbacks:dict[str, str] = {}
+    for gpu in gpus:
+        info = rocmfix.GPU_DATABASE.get(gpu['pci_id']) or {}
+        native, target = concrete_target(info.get('gfx_target')), override_target(info.get('override'))
+        if native and target and target != native and not crosses_family(native, target):
+            fallbacks[native] = target
+    return fallbacks
 
 def handle_rocm_override(arch_list:set[str]|None=None)->str|None:
     """Sets HSA_OVERRIDE_GFX_VERSION in this process before torch touches the GPU.
@@ -101,17 +131,10 @@ def handle_rocm_override(arch_list:set[str]|None=None)->str|None:
     if (override := os.environ.get(HSA_OVERRIDE_ENV)):
         return override
     try:
-        if SCRIPT_DIR not in sys.path:
-            sys.path.insert(0, SCRIPT_DIR)
-        import rocmfix
-        gpus = rocmfix.detect_gpus()
+        # pass 0: offline lookup, bundled fallback DB + last downloaded cache, no network
+        rocmfix, gpus = rocmfix_gpus()
         if not gpus:
             return None
-        # pass 0: offline lookup, bundled fallback DB + last downloaded cache, no network
-        try:
-            rocmfix.GPU_DATABASE.update(rocmfix._validate_db(json.loads(rocmfix.DB_CACHE_FILE.read_text(encoding='utf-8'))))
-        except Exception:
-            pass  # no cache yet or corrupt cache: keep the fallback DB
         # a GPU whose own target the installed torch was built for runs as itself, whatever the DB says: its entries
         # follow the ROCm releases that lacked the target (the bundled RX 9060 XT, gfx1200 -> '12.0.1', native since
         # ROCm 6.4.2), and a card the DB knows never gets the downloaded update. Under that override the first tensor

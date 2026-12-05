@@ -2977,20 +2977,62 @@ class DeviceInstaller():
         except Exception:
             return []
 
+    @cached_property
+    def rocm_gfx_fallbacks(self)->dict:
+        # each GPU's own gfx target -> the one its DB override runs inside its ISA family ('gfx1031' -> 'gfx1030',
+        # detect_gpu.gpu_fallback_targets): the code detect_gpu.handle_rocm_override() puts it on when torch lacks its own
+        try:
+            return self.detect_gpu_module.gpu_fallback_targets()
+        except Exception:
+            return {}
+
+    def rocm_torch_targets(self)->Union[set, None]:
+        # the gfx targets the installed torch offers GPU code for, one device-<target> extra each. Concrete ones only
+        # (detect_gpu.concrete_target): AMD's family extras (device-gfx110x) bring aotriton images, never a
+        # torch/.kpack/torch_<target>.kpack, and counted as targets they were missing at every start. None for a torch
+        # of another build (no device-all extra) or none at all
+        try:
+            extras = distribution('torch').metadata.get_all('Provides-Extra') or []
+            concrete_target = self.detect_gpu_module.concrete_target
+        except Exception:
+            return None
+        if 'device-all' not in extras:
+            return None
+        return {extra[len('device-'):] for extra in extras if extra.startswith('device-') and concrete_target(extra[len('device-'):])}
+
+    def rocm_resolve_targets(self, targets:list, offered:Union[set, None])->list:
+        # targets as the installed torch offers them (rocm_torch_targets()): one it has no code for takes the target its
+        # GPU falls back to (rocm_gfx_fallbacks, an RX 6700 XT's gfx1031 -> gfx1030) when it offers that one, else stays
+        # (its extra only warns, the probe judges the GPU). Unchanged when offered is None: no AMD split torch to tell
+        if offered is None:
+            return targets
+        fallbacks = self.rocm_gfx_fallbacks
+        return sorted({fallbacks[target] if target not in offered and fallbacks.get(target) in offered else target for target in targets})
+
     def rocm_kpacks_missing(self, targets:list)->list:
         # the gfx targets whose GPU code the installed torch lacks (torch/.kpack/torch_<target>.kpack, from
-        # amd-torch-device-<target>): among targets, or among all it offers when targets is [] (device-all). Only the
-        # ones its device-<target> extras offer: a GPU AMD builds no code for has nothing to install, the probe judges it.
-        # [] for a torch of another build, its tag tells it apart
+        # amd-torch-device-<target>): among targets as it offers them (rocm_resolve_targets(): a GPU's own target it has
+        # no code for counts as the one the GPU falls back to), or among all it offers when targets is [] (device-all).
+        # A GPU AMD builds no code for has nothing to install, the probe judges it. [] for a torch of another build, its
+        # tag tells it apart
+        if (offered := self.rocm_torch_targets()) is None:
+            return []
         try:
-            dist = distribution('torch')
-            offered = {extra[len('device-'):] for extra in dist.metadata.get_all('Provides-Extra') or [] if extra.startswith('device-') and extra != 'device-all'}
-            kpack_dir = str(dist.locate_file(os.path.join('torch', '.kpack')))
+            kpack_dir = str(distribution('torch').locate_file(os.path.join('torch', '.kpack')))
             installed = {f[len('torch_'):-len('.kpack')] for f in os.listdir(kpack_dir) if f.startswith('torch_') and f.endswith('.kpack')} if os.path.isdir(kpack_dir) else set()
         except Exception:
             return []
-        wanted = offered & set(targets) if targets else offered
+        wanted = offered & set(self.rocm_resolve_targets(targets, offered)) if targets else offered
         return sorted(wanted - installed)
+
+    def rocm_sdk_missing(self, rocm_ver:str)->bool:
+        # the ROCm SDK TheRock's Windows torch (win-rocm rows without an 'index') loads its DLLs from, as wheels: rocm_sdk
+        # importable and each of them at the row's release. The 'rocm' version alone skipped a rocm_sdk or rocm-sdk-*
+        # removed or cut short and left it so; a 'rocm' of another release (an AMD split row's) takes them all again
+        importlib.invalidate_caches()
+        if importlib.util.find_spec('rocm_sdk') is None:
+            return True
+        return any(self.get_package_version(pkg) != rocm_ver for pkg in ('rocm', 'rocm-sdk-core', 'rocm-sdk-devel', 'rocm-sdk-libraries-custom'))
 
     def torch_pin_index(self, pin:str)->str:
         # the index an installed torch family wheel ('torch==2.15.0+rocm10.2.0') comes from, by its local tag: the row's
@@ -3627,6 +3669,9 @@ class DeviceInstaller():
             # HSA_OVERRIDE_GFX_VERSION set to another target, gets its own
             if matrix_entry.get('index') and self.rocm_kpacks_missing(self.rocm_gfx_targets):
                 return True
+            # TheRock's Windows torch fails its first import without its ROCm SDK: an absent one is put back by the pass
+            if device_info['name'] == devices['ROCM']['proc'] and self.system == systems['WINDOWS'] and not matrix_entry.get('index') and self.rocm_sdk_missing(tag[len('win-rocm'):] if tag.startswith('win-rocm') else tag):
+                return True
             # torchcodec: presence (when torch >= 2.9 needs it), and on Linux the CPU build where this step installs it:
             # PyPI's is the CUDA build, which a torch without CUDA cannot load. Native XPU installs took it from PyPI
             # until 26.11.25 and failed their torchcodec import, the presence check alone would keep it at every start
@@ -3770,7 +3815,8 @@ class DeviceInstaller():
                                 # only warns), ROCm itself as wheels (rocm[libraries], rocm-bootstrap, triton on Linux).
                                 # torchaudio pinned with the row's tag: the index carries its release for every ROCm
                                 wheel_tag = tag.replace('win-', '')
-                                targets = self.rocm_gfx_targets
+                                # as an AMD split torch installed already offers them (rocm_resolve_targets)
+                                targets = self.rocm_resolve_targets(self.rocm_gfx_targets, self.rocm_torch_targets())
                                 extras = ','.join(f'device-{target}' for target in targets) or 'device-all'
                                 # the GPU code too: a kpack gone leaves its amd-torch-device-<target> installed
                                 reinstall_pkgs = ['torch', 'torchaudio'] + [f'amd-torch-device-{target}' for target in sorted(set(targets) | set(self.rocm_kpacks_missing(targets)))]
@@ -3778,14 +3824,20 @@ class DeviceInstaller():
                                 torch_pkg = f'torch[{extras}]=={torch_version_matrix}+{wheel_tag}'
                                 torchaudio_pkg = f"torchaudio=={matrix_entry['audio']}+{wheel_tag}"
                                 subprocess.check_call(self._uv_pip('install', '--no-cache', *reinstall, torch_pkg, torchaudio_pkg, '--index-url', matrix_entry['index']))
+                                # the torch just installed tells which targets it offers: the code a GPU falls back to
+                                # when it has none of its own (gfx1031 -> gfx1030), which a first install could not know
+                                importlib.invalidate_caches()
+                                if (fallback := self.rocm_kpacks_missing(targets)):
+                                    fallback_pkg = f"torch[{','.join(f'device-{target}' for target in fallback)}]=={torch_version_matrix}+{wheel_tag}"
+                                    subprocess.check_call(self._uv_pip('install', '--no-cache', fallback_pkg, '--index-url', matrix_entry['index']))
                             elif device_info['name'] == devices['ROCM']['proc'] and self.system == systems['WINDOWS']:
                                 url = default_pytorch_amd_url
                                 real_tag = tag.replace('win-', '')
                                 url_tag = tag.replace('win-rocm', 'rocm-rel-')
-                                # rocm_sdk is required by torch ROCm wheels on Windows; install it first if missing, or
-                                # of another ROCm (an AMD split row's, which pulls its own as a dependency)
+                                # rocm_sdk is required by torch ROCm wheels on Windows; install it first if missing, cut
+                                # short, or of another ROCm (an AMD split row's, which pulls its own as a dependency)
                                 rocm_ver = tag[len('win-rocm'):] if tag.startswith('win-rocm') else tag
-                                if self.get_package_version('rocm') != rocm_ver:
+                                if self.rocm_sdk_missing(rocm_ver):
                                     sdk_pkgs = [
                                         f'{url}/{url_tag}/rocm_sdk_core-{rocm_ver}-py3-none-{os_env}_{arch}.whl',
                                         f'{url}/{url_tag}/rocm_sdk_devel-{rocm_ver}-py3-none-{os_env}_{arch}.whl',
