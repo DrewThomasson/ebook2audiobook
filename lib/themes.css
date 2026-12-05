@@ -153,7 +153,8 @@
 	html[data-e2a-mode] .confirm-buttons .btn,
 	html[data-e2a-mode] .confirm-buttons button,
 	html[data-e2a-mode] .gr-blocks-buttons button,
-	html[data-e2a-mode] .accordion-block-reset {
+	html[data-e2a-mode] .accordion-block-reset,
+	html[data-e2a-mode] .accordion-block-voice-play {
 		border-radius: var(--radius-sm) !important;
 	}
 	html[data-e2a-mode] .confirm-buttons .btn-red {

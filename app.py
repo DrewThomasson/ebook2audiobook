@@ -531,12 +531,18 @@ valence, arousal (-1 to 1).""")
         # torch is first imported by lib.core below: without the VC++ runtime it dies there with WinError 126 on
         # c10.dll, filed as a bug (crash report d5c773c53f18e682: MSVCP140.dll missing). The install step only warned
         # and the start went on into that crash. Installed from Microsoft here, behind a UAC prompt: still missing
-        # after it (offline, prompt declined), the start stops with where to get it
+        # after it (offline, prompt declined), the start stops with where to get it. Present but older than 14.40,
+        # msvcp140.dll fails c10.dll's initialization there instead (WinError 1114, same report): updated the same way
         vcredist_missing = manager.vcredist_missing()
-        if vcredist_missing:
-            vcredist_missing = manager.install_vcredist(vcredist_missing)
+        vcredist_outdated = [] if vcredist_missing else manager.vcredist_outdated()
+        if vcredist_missing or vcredist_outdated:
+            vcredist_missing, vcredist_outdated = manager.install_vcredist(vcredist_missing, vcredist_outdated)
         if vcredist_missing:
             error = legends['error_vcredist_missing'].format(dlls=', '.join(vcredist_missing), url=manager.vcredist_url)
+            print(error)
+            sys.exit(1)
+        if vcredist_outdated:
+            error = legends['error_vcredist_outdated'].format(dlls=', '.join(vcredist_outdated), version=manager.vcredist_min_label, url=manager.vcredist_url)
             print(error)
             sys.exit(1)
         if manager.check_voices() == 1:
