@@ -27,8 +27,8 @@ from .conf import (
     requirements_file, components_dir, root_dir, tmp_dir, run_dir, gradio_cache_dir, tmp_expire, max_ebook_textarea_length,
     tts_dir, voice_formats, voices_dir, default_output_split, default_output_split_hours, default_voice_separation_engine,
     default_abs_url, default_abs_api_token, default_abs_library,
-    default_py_major, default_py_minor, default_pytorch_url, default_pytorch_amd_url, default_pytorch_nightly_url, default_torchcodec_arm_url, default_jetson_url,
-    torch_matrix, torchaudio_max, transformers_caps, cuda_version_range, rocm_version_range, mps_version_range, xpu_version_range, jetson_version_range,
+    default_py_major, default_py_minor, default_pytorch_url, default_pytorch_amd_url, default_pytorch_amd_next_url, default_pytorch_amd_multiarch_url, default_pytorch_nightly_url, default_jetson_url,
+    torch_matrix, torchaudio_max, transformers_caps, cuda_version_range, rocm_version_range, rocm_hip_versions, mps_version_range, xpu_version_range, jetson_version_range,
     voices_url, detect_gpu_script, default_vram_flush_ratio
 )
 
@@ -70,8 +70,8 @@ __all__ = [
     "requirements_file", "components_dir", "root_dir", "tmp_dir", "run_dir", "gradio_cache_dir", "tmp_expire", "max_ebook_textarea_length", 
     "tts_dir", "voice_formats", "voices_dir", "default_output_split", "default_output_split_hours", "default_voice_separation_engine",
     "default_abs_url", "default_abs_api_token", "default_abs_library",
-    "default_py_major", "default_py_minor", "default_pytorch_url", "default_pytorch_nightly_url", "default_pytorch_amd_url", "default_torchcodec_arm_url", "default_jetson_url",
-    "torch_matrix", "torchaudio_max", "transformers_caps", "cuda_version_range", "rocm_version_range", "mps_version_range", "xpu_version_range", "jetson_version_range",
+    "default_py_major", "default_py_minor", "default_pytorch_url", "default_pytorch_nightly_url", "default_pytorch_amd_url", "default_pytorch_amd_next_url", "default_pytorch_amd_multiarch_url", "default_jetson_url",
+    "torch_matrix", "torchaudio_max", "transformers_caps", "cuda_version_range", "rocm_version_range", "rocm_hip_versions", "mps_version_range", "xpu_version_range", "jetson_version_range",
     "voices_url", "detect_gpu_script", "default_vram_flush_ratio",
 
     # from conf_lang

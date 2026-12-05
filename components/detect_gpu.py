@@ -36,11 +36,29 @@ def override_target(override:str|None)->str|None:
         return None
     return f'gfx{major}{minor}{step:x}'
 
+def rocm_kpack_targets()->set[str]|None:
+    """GPU targets of AMD's split ROCm torch ('rocm10.2.0' rows of lib/conf.py): the generic torch carries no GPU code,
+    each amd-torch-device-<target> wheel brings its own in torch/.kpack/torch_<target>.kpack. Its build string lists
+    every target AMD builds, installed or not. None for a torch of another build (no 'device-all' extra)"""
+    try:
+        from importlib.metadata import distribution
+        dist = distribution('torch')
+        if 'device-all' not in (dist.metadata.get_all('Provides-Extra') or []):
+            return None
+        kpack_dir = str(dist.locate_file(os.path.join('torch', '.kpack')))
+    except Exception:
+        return None
+    # the family wheels (amd-torch-device-gfx110x) bring aotriton images, no kpack
+    return {os.path.basename(path)[len('torch_'):-len('.kpack')] for path in glob.glob(os.path.join(kpack_dir, 'torch_gfx*.kpack'))}
+
 def rocm_arch_list()->set[str]|None:
     """GPU targets the installed ROCm torch was built for ('gfx1200', ...), read without starting the HIP runtime: HSA
     reads HSA_OVERRIDE_GFX_VERSION once, when torch first touches the GPU. torch.cuda.get_arch_list() would start it,
-    torch._C._cuda_getArchFlags() is the build's own string (what torch.utils.cpp_extension reads on ROCm).
+    torch._C._cuda_getArchFlags() is the build's own string (what torch.utils.cpp_extension reads on ROCm), AMD's split
+    torch the targets of its installed GPU code (rocm_kpack_targets()).
     None when torch cannot say: not a ROCm build, or no such string."""
+    if (kpacks := rocm_kpack_targets()) is not None:
+        return kpacks
     try:
         import torch
         flags = torch._C._cuda_getArchFlags() if getattr(torch.version, 'hip', None) else None
@@ -50,6 +68,31 @@ def rocm_arch_list()->set[str]|None:
         return None
     # 'gfx90a:xnack-' -> 'gfx90a'
     return {flag.split(':', 1)[0] for flag in str(flags).split()}
+
+def gpu_targets()->list[str]:
+    """Each AMD GPU's own gfx target ('gfx1201', ...), the GPU code AMD's split ROCm torch is installed with
+    (DeviceInstaller.rocm_gfx_targets): the kernel's (kfd_gpu_targets()), else the rocmfix DB by PCI id (Windows, no
+    KFD), downloaded again for a GPU it lacks. [] when a GPU is unknown to both: the install takes every target.
+    Imports no torch, starts no runtime"""
+    if (kfd := kfd_gpu_targets()):
+        return sorted(set(kfd.values()))
+    try:
+        if SCRIPT_DIR not in sys.path:
+            sys.path.insert(0, SCRIPT_DIR)
+        import rocmfix
+        gpus = rocmfix.detect_gpus()
+        if not gpus:
+            return []
+        try:
+            rocmfix.GPU_DATABASE.update(rocmfix._validate_db(json.loads(rocmfix.DB_CACHE_FILE.read_text(encoding='utf-8'))))
+        except Exception:
+            pass  # no cache yet or corrupt cache: keep the fallback DB
+        if any(gpu['pci_id'] not in rocmfix.GPU_DATABASE for gpu in gpus):
+            rocmfix.sync_gpu_database(force=True)
+        targets = {(rocmfix.GPU_DATABASE.get(gpu['pci_id']) or {}).get('gfx_target') for gpu in gpus}
+        return [] if None in targets else sorted(targets)
+    except Exception:
+        return []  # rocmfix missing, offline, or unwritable ~/.rocmfix: every target
 
 def handle_rocm_override(arch_list:set[str]|None=None)->str|None:
     """Sets HSA_OVERRIDE_GFX_VERSION in this process before torch touches the GPU.

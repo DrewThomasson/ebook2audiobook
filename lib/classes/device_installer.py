@@ -523,32 +523,42 @@ class DeviceInstaller():
             vk.vkDestroyInstance(inst, None)
         return found
 
-    def vulkan_wheels_ok(self, py:tuple, plat:str)->bool:
-        # the +vulkan torch / torchaudio (and torchcodec on macOS) wheels exist on py-pkg for this Python and platform
-        # (e.g. (3, 12), 'manylinux_2_28_x86_64'). A GitHub release asset answers 302 (redirect to its storage) when
-        # present, 404 when not: no redirect is followed, nothing is downloaded
+    def py_pkg_wheel_url(self, pkg:str, release:str, local:str, py:tuple, plat:str)->Union[str, bool, None]:
+        # the URL of a py-pkg wheel (pkg 'torchcodec', release '0.17.0', local 'vulkan', py (3, 12), plat
+        # 'macosx_14_0_arm64'). Its name carries its Python (cp312-cp312) up to torchcodec 0.17, py3-none from torchcodec
+        # 1.0 on (one build for every Python, torch's stable ABI): the exact Python's first, as pip ranks them. A GitHub
+        # release asset answers 302 (redirect to its storage) when present, 404 when not: no redirect is followed,
+        # nothing is downloaded. None: no such wheel, False: no answer
         import urllib.request, urllib.error
-        entry = torch_matrix.get(devices['VULKAN']['proc'])
-        if not entry:
-            return False
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *args, **kwargs):
                 return None
         opener = urllib.request.build_opener(NoRedirect)
-        torch_ver = entry['last']
         py_tag = f'cp{py[0]}{py[1]}'
-        wheel_end = f"{devices['VULKAN']['proc']}-{py_tag}-{py_tag}-{plat}.whl"
-        urls = [f'{default_jetson_url}/torch/torch-{torch_ver}%2B{wheel_end}', f'{default_jetson_url}/torchaudio/torchaudio-{self.torchaudio_version(torch_ver)}%2B{wheel_end}']
-        if plat.startswith('macosx') and entry.get('codec'):
-            urls.append(f"{default_jetson_url}/torchcodec/torchcodec-{entry['codec']}%2B{wheel_end}")
-        for url in urls:
+        for abi in (f'{py_tag}-{py_tag}', 'py3-none'):
+            url = f'{default_jetson_url}/{pkg}/{pkg}-{release}%2B{local}-{abi}-{plat}.whl'
             try:
                 code = opener.open(urllib.request.Request(url, method='HEAD'), timeout=15).status
             except urllib.error.HTTPError as e:
                 code = e.code
             except Exception:
                 return False
-            if code not in (200, 302):
+            if code in (200, 302):
+                return url
+        return None
+
+    def vulkan_wheels_ok(self, py:tuple, plat:str)->bool:
+        # the +vulkan torch / torchaudio (and torchcodec on macOS) wheels exist on py-pkg for this Python and platform
+        # (e.g. (3, 12), 'manylinux_2_28_x86_64'), whichever way they are named (py_pkg_wheel_url)
+        entry = torch_matrix.get(devices['VULKAN']['proc'])
+        if not entry:
+            return False
+        torch_ver = entry['last']
+        wheels = [('torch', torch_ver), ('torchaudio', self.torchaudio_version(torch_ver))]
+        if plat.startswith('macosx') and entry.get('codec'):
+            wheels.append(('torchcodec', entry['codec']))
+        for pkg, release in wheels:
+            if not self.py_pkg_wheel_url(pkg, release, devices['VULKAN']['proc'], py, plat):
                 return False
         return True
 
@@ -1186,7 +1196,8 @@ class DeviceInstaller():
                 name = devices['CUDA']['proc'] if tag_letters == 'cu' else devices['ROCM']['proc'] if tag_letters == devices['ROCM']['proc'] else devices['JETSON']['proc'] if tag_letters == devices['JETSON']['proc'] else devices['XPU']['proc'] if tag_letters == devices['XPU']['proc'] else devices['MPS']['proc'] if tag_letters == devices['MPS']['proc'] else devices['VULKAN']['proc'] if tag_letters == devices['VULKAN']['proc'] else devices['CPU']['proc']
                 devices[name.upper()]['found'] = True
                 tag = forced_tag
-                if forced_tag in ['cu128', 'cu129', 'rocm7.2.1'] and self.system == systems['WINDOWS']:
+                # the Windows rows kept apart from the Linux ones of their name (win-cu128, win-rocm7.2.1, win-rocm7.14.1)
+                if self.system == systems['WINDOWS'] and f'win-{forced_tag}' in torch_matrix:
                     tag = f'win-{forced_tag}'
                 msg = legends['msg_hardware_forced'].format(tag=tag)
             else:
@@ -1324,6 +1335,13 @@ class DeviceInstaller():
                                 m = re.search(r'HIP version:\s*([\d.]+)', out, re.IGNORECASE)
                                 if m:
                                     version = _normalize_version(m.group(1))
+                # a HIP version (1, 2) names the ROCm release it comes with: ROCm 10 reports HIP 7.15+ (rocm_hip_versions),
+                # the rows are named after the ROCm release. A HIP newer than the last one listed is a ROCm as much newer
+                # (HIP 7.18 -> 10.3, above the tested max). The install dir (3) has the ROCm one already
+                hip_first, hip_last = min(rocm_hip_versions), max(rocm_hip_versions)
+                if version and version[0] == hip_first[0] and version[1] >= hip_first[1]:
+                    rocm_major, rocm_minor = rocm_hip_versions.get(version[:2]) or rocm_hip_versions[hip_last]
+                    version = (rocm_major, rocm_minor + max(0, version[1] - hip_last[1]), 0)
                 # 3) ROCm install dir fallback
                 if not version:
                     if os.name == 'posix':
@@ -1370,8 +1388,18 @@ class DeviceInstaller():
                     # min_ver / max_ver: strip trailing .0 for display (range tuples are major.minor)
                     min_ver = f'{min_tuple[0]}.{min_tuple[1]}'
                     max_ver = f'{max_tuple[0]}.{max_tuple[1]}'
-                    if self.system == systems['WINDOWS'] and version < max_tuple:
-                        msg = legends['msg_rocm_windows_upgrade'].format(version=version_str, max=max_ver)
+                    # the ROCm rows of this OS by their key's version (rocm7.14, win-rocm7.2.1, rocm10.2.0): the key is
+                    # the tag, whatever its form. The 'win-rocm' ones were skipped before ('rocm' prefix only), Windows
+                    # never got one from detection
+                    rows = []
+                    for t, entry in torch_matrix.items():
+                        m = re.fullmatch(r'(?:win-)?rocm([\d.]+)', t)
+                        if m and self.system in entry['os'] and (tag_ver := _normalize_version(m.group(1))):
+                            rows.append((tag_ver, t))
+                    # Windows has no torch below its oldest row (win-rocm7.2.1): an older ROCm is to be upgraded to it
+                    oldest = min(rows)[0] if rows else max_tuple
+                    if self.system == systems['WINDOWS'] and version[:2] < oldest[:2]:
+                        msg = legends['msg_rocm_windows_upgrade'].format(version=version_str, max=f'{oldest[0]}.{oldest[1]}')
                     elif cmp == -1:
                         msg = legends['msg_rocm_too_old'].format(version=version_str, min=min_ver)
                     elif cmp is None:
@@ -1379,24 +1407,10 @@ class DeviceInstaller():
                     else:
                         devices['ROCM']['found'] = True
                         name = devices['ROCM']['proc']
-                        compat_versions = []
-                        for t, entry in torch_matrix.items():
-                            if self.system not in entry['os'] or not t.startswith('rocm'):
-                                continue
-                            ver_str = t[len('win-rocm'):] if t.startswith('win-rocm') else t[len('rocm'):]
-                            tag_ver = _normalize_version(ver_str)
-                            if not tag_ver:
-                                continue
-                            compat_versions.append(tag_ver)
-                        tag = None
-                        if compat_versions:
-                            le_versions = [v for v in compat_versions if v <= version]
-                            if le_versions:
-                                matched = max(le_versions)
-                                if self.system == systems['WINDOWS']:
-                                    tag = f'win-rocm{matched[0]}.{matched[1]}.{matched[2]}' if matched[2] else f'win-rocm{matched[0]}.{matched[1]}'
-                                else:
-                                    tag = f'rocm{matched[0]}.{matched[1]}.{matched[2]}' if matched[2] else f'rocm{matched[0]}.{matched[1]}'
+                        # the newest row at or below the runtime's major.minor: its patch is a build number (HIP 7.14.52345)
+                        # or none at all (an install dir 'ROCm\7.14'), a row's ('win-rocm7.14.1') its release's
+                        compat_rows = [row for row in rows if row[0][:2] <= version[:2]]
+                        tag = max(compat_rows)[1] if compat_rows else None
                         if cmp == 1:
                             msg = legends['msg_rocm_tested_max'].format(version=version_str, max=max_ver, tag=tag) if tag else legends['msg_rocm_torch_not_ready'].format(version=version_str)
                         elif not tag:
@@ -2942,6 +2956,51 @@ class DeviceInstaller():
             return None
         return dict(native=', '.join(natives), native_family=', '.join(sorted({module.gfx_family(native) for native in natives})), override=override, target=target, target_family=module.gfx_family(target))
 
+    @cached_property
+    def rocm_gfx_targets(self)->list:
+        # the gfx targets AMD's split ROCm wheels (torch_matrix rows with an 'index') install GPU code for here
+        # ('gfx1201', ...): torch[device-<target>] brings amd-torch-device-<target> (torch/.kpack/torch_<target>.kpack)
+        # and rocm-sdk-device-<target>, 100-500 MB a target where device-all takes several GB (gfx942 alone 2 GB).
+        # [] when nothing tells: the install takes device-all. ROCM_BOOTSTRAP_FORCE_GFX_ARCH, AMD's own variable
+        # (rocm-bootstrap), names them (an image for one GPU). A docker image build takes them all, the image runs on
+        # whatever AMD GPU its host has. Else the user's HSA_OVERRIDE_GFX_VERSION, the target the runtime asks every
+        # GPU's code for, or each GPU's own (detect_gpu.gpu_targets)
+        forced = os.environ.get('ROCM_BOOTSTRAP_FORCE_GFX_ARCH', '')
+        if forced.strip():
+            return sorted({target.strip().split(':', 1)[0].lower() for target in forced.split(',') if target.strip()})
+        if os.environ.get('IN_DOCKER') == '1':
+            return []
+        try:
+            module = self.detect_gpu_module
+            target = module.override_target(os.environ.get('HSA_OVERRIDE_GFX_VERSION'))
+            return [target] if target else module.gpu_targets()
+        except Exception:
+            return []
+
+    def rocm_kpacks_missing(self, targets:list)->list:
+        # the gfx targets whose GPU code the installed torch lacks (torch/.kpack/torch_<target>.kpack, from
+        # amd-torch-device-<target>): among targets, or among all it offers when targets is [] (device-all). Only the
+        # ones its device-<target> extras offer: a GPU AMD builds no code for has nothing to install, the probe judges it.
+        # [] for a torch of another build, its tag tells it apart
+        try:
+            dist = distribution('torch')
+            offered = {extra[len('device-'):] for extra in dist.metadata.get_all('Provides-Extra') or [] if extra.startswith('device-') and extra != 'device-all'}
+            kpack_dir = str(dist.locate_file(os.path.join('torch', '.kpack')))
+            installed = {f[len('torch_'):-len('.kpack')] for f in os.listdir(kpack_dir) if f.startswith('torch_') and f.endswith('.kpack')} if os.path.isdir(kpack_dir) else set()
+        except Exception:
+            return []
+        wanted = offered & set(targets) if targets else offered
+        return sorted(wanted - installed)
+
+    def torch_pin_index(self, pin:str)->str:
+        # the index an installed torch family wheel ('torch==2.15.0+rocm10.2.0') comes from, by its local tag: the row's
+        # own for AMD's split ROCm wheels, PyTorch's for the others (its nightly tree for a dev build)
+        local_tag = pin.split('+', 1)[1]
+        for tag, entry in torch_matrix.items():
+            if entry.get('index') and tag.replace('win-', '') == local_tag:
+                return entry['index']
+        return f"{default_pytorch_nightly_url if '.dev' in pin else default_pytorch_url}/{local_tag}"
+
     def vulkan_vendor_ok(self, backend:str)->bool:
         # Vulkan can run the GPU of this backend's vendor here without its runtime (Mesa's RADV / ANV / NVK, NVIDIA's
         # own driver): its loader sees one and the +vulkan torch applies, the conditions gpu_candidates() takes Vulkan
@@ -3315,7 +3374,7 @@ class DeviceInstaller():
             pass
 
     # nightly builds an install pass took because torch_matrix names a release not published yet (cu135: torch 2.16.0,
-    # torchaudio 2.11.x, torchcodec 0.18.0). Kept in the env they were installed into (python_env, an engine venv, the
+    # torchaudio 2.11.x, torchcodec 1.1.0). Kept in the env they were installed into (python_env, an engine venv, the
     # docker image's python), next to the install lock: it lives and dies with those packages. Per package the exact
     # build installed, the stable requirement replacing it and the stable index to ask, plus the time of the last check
     dev_pkgs_marker = '.e2a_dev_pkgs.json'
@@ -3344,20 +3403,31 @@ class DeviceInstaller():
         except OSError:
             pass
 
-    def dev_marker_record(self, tag:str, stable:dict)->None:
+    def dev_marker_record(self, tag:str, stable:dict, merge:bool=False)->None:
         # after an install pass into sys.prefix. stable: {pkg: (stable requirement, stable index url)} for the packages it
         # installed from the PyTorch indexes; only the ones that came out as nightly builds are kept. 'checked' starts
-        # now: the pass just resolved the newest builds, the stable tree is asked again in dev_check_interval
+        # now: the pass just resolved the newest builds, the stable tree is asked again in dev_check_interval.
+        # merge: a pass that installed part of the torch family (torchcodec alone), the marker's entries for the others
+        # stay, and so does its 'checked': their stable builds are not asked any later for it
         importlib.invalidate_caches()
         packages = {}
+        checked = time.time()
+        if merge:
+            marker = self.dev_marker_load(sys.prefix)
+            if marker.get('tag') == tag:
+                packages = {pkg: entry for pkg, entry in marker['packages'].items() if pkg not in stable}
+                if packages:
+                    checked = marker.get('checked') or checked
+        recorded = {}
         for pkg, (requirement, index_url) in stable.items():
             installed = self.get_package_version(pkg)
             if self.is_dev_version(installed):
-                packages[pkg] = {'installed': installed, 'stable': requirement, 'index_url': index_url}
-        if packages:
-            msg = legends['msg_dev_build_installed'].format(pkgs=', '.join(f"{pkg} {entry['installed']}" for pkg, entry in packages.items()), tag=tag)
+                recorded[pkg] = {'installed': installed, 'stable': requirement, 'index_url': index_url}
+        if recorded:
+            msg = legends['msg_dev_build_installed'].format(pkgs=', '.join(f"{pkg} {entry['installed']}" for pkg, entry in recorded.items()), tag=tag)
             print(msg)
-        self.dev_marker_write(sys.prefix, {'tag': tag, 'packages': packages, 'checked': time.time()})
+        packages.update(recorded)
+        self.dev_marker_write(sys.prefix, {'tag': tag, 'packages': packages, 'checked': checked})
 
     def dist_versions(self, prefix:str)->dict:
         # {name: version} from the dist-info folders of the env at prefix ('torch-2.16.0.dev20261121+cu135.dist-info'),
@@ -3451,6 +3521,7 @@ class DeviceInstaller():
             # ROCm Windows (TheRock): matrix key is 'win-rocmX.Y.Z' (kept distinct from
             # the linux 'rocmX.Y' keys) but the wheel's local version drops 'win-',
             # e.g. tag='win-rocm7.2.1' -> '+rocm7.2.1' (optionally with a build suffix).
+            # AMD's split rows serving both OSes ('rocm10.2.0') are their tag already.
             elif device_info['name'] == devices['ROCM']['proc'] and self.system == systems['WINDOWS']:
                 wheel_tag = tag.replace('win-', '')
                 return installed_tag == wheel_tag or (installed_tag is not None and installed_tag.startswith(f'{wheel_tag}-'))
@@ -3475,6 +3546,56 @@ class DeviceInstaller():
                 return self.system != systems['MACOS']
             return name in [devices['ROCM']['proc'], devices['XPU']['proc']] or (name == devices['CUDA']['proc'] and self.system == systems['WINDOWS'])
 
+        def _torchcodec_stale()->bool:
+            # torchcodec of another release than the row's 'codec' while torch and torchaudio are the row's: a 'codec'
+            # change alone (cu134 / cu135 pinned 0.18.0, published as 1.0.0) reaches the installed envs, torchcodec is
+            # reinstalled by itself. A nightly build of the row's release (1.1.0.devYYYYMMDD for 1.1.0) is that release:
+            # dev_switch_due() replaces it once its stable build is out
+            if not torchcodec_version_matrix or self.version_tuple(torch_version_matrix, 2) < (2, 9):
+                return False
+            torchcodec_full = self.get_package_version('torchcodec')
+            return bool(torchcodec_full) and self.version_tuple(self.release_version(torchcodec_full), 3) != self.version_tuple(torchcodec_version_matrix, 3)
+
+        def _install_torchcodec(stable_index:dict)->int:
+            # the row's 'codec' release, after torch / torchaudio in an install pass or alone (_torchcodec_stale()).
+            # stable_index gets its stable requirement when it comes from the PyTorch indexes, for dev_marker_record().
+            # subprocess.CalledProcessError is the caller's
+            os_env = device_info['os']
+            arch = device_info['arch']
+            tag_dir = 'cpu' if device_info['name'] == devices['MPS']['proc'] else tag
+            py_major, py_minor = device_info['pyvenv']
+            tag_py = f'cp{py_major}{py_minor}'
+            if device_info['name'] == devices['JETSON']['proc'] or (device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['MACOS']):
+                # py-pkg's own builds: jetson7 (torch >= 2.9, no aarch64 torchcodec on PyPI, built like torch/torchaudio)
+                # and macOS's +vulkan one. Named for its Python or py3-none (py_pkg_wheel_url); none found or no answer:
+                # the Python's name, uv's error then says what is missing
+                torchcodec_wheel_url = self.py_pkg_wheel_url('torchcodec', torchcodec_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+                rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
+            else:
+                # CPU on aarch64 Linux too: the cpu index carries its build ('+cpu'), resolved like the others. Its
+                # filename, once spelled out here, changed with torchcodec 1.0 (cp312-cp312 -> py3-none)
+                torchcodec_url_tag = 'cpu' if _cpu_torchcodec() else tag_dir.replace('win-', '')
+                if device_info['name'] == devices['XPU']['proc']:
+                    msg = legends['msg_installing_torchcodec_xpu'] if self.system == systems['LINUX'] else legends['msg_installing_torchcodec_xpu_no_plugin']
+                    print(msg)
+                # the nightly tree too, like torch: a 'codec' release not published yet (1.1.0)
+                # comes from its nightly build until the stable one is out
+                rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', self.release_range('torchcodec', torchcodec_version_matrix), '--index-url', f'{default_pytorch_url}/{torchcodec_url_tag}', '--extra-index-url', f'{default_pytorch_nightly_url}/{torchcodec_url_tag}', '--index-strategy', 'unsafe-best-match'))
+                stable_index['torchcodec'] = (f'torchcodec=={torchcodec_version_matrix}', f'{default_pytorch_url}/{torchcodec_url_tag}')
+                if device_info['name'] == devices['XPU']['proc'] and self.system == systems['LINUX']:
+                    # Intel's plugin (torchcodec-xpu, with torchlib-xpu) on top, from PyPI: Linux only, it
+                    # follows torchcodec's versions so it takes the same pin. It links the CPU build's
+                    # libtorchcodec_coreN.so, every symbol it needs is there
+                    rc = subprocess.call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', f'torchcodec-xpu=={torchcodec_version_matrix}', 'torchlib-xpu'))
+            if rc == 0:
+                if not self.torchcodec_import_ok():
+                    return 1
+            else:
+                error = legends['error_torchcodec_missing']
+                print(error)
+                return 1
+            return 0
+
         def _needs_reinstall():
             # torch: base version + local tag must match what we'd install for this device. A nightly build of the
             # matrix release (2.16.0.devYYYYMMDD for 'last' 2.16.0) is that release until its stable build is out:
@@ -3494,11 +3615,17 @@ class DeviceInstaller():
             if not torchaudio_full:
                 return True
             torchaudio_base = torchaudio_full.split('+', 1)[0]
-            if not self.torchaudio_ok(torchaudio_base, torch_version_matrix):
+            # AMD's split rows pin it ('audio'): the release they install, exactly
+            torchaudio_ok = torchaudio_base == matrix_entry['audio'] if matrix_entry.get('audio') else self.torchaudio_ok(torchaudio_base, torch_version_matrix)
+            if not torchaudio_ok:
                 return True
             m_ta = re.search(r'\+(.+)$', torchaudio_full)
             torchaudio_tag = m_ta.group(1) if m_ta else None
             if not _tag_ok(torchaudio_tag):
+                return True
+            # AMD's split rows: the GPU code of each target here (rocm_gfx_targets()), a GPU added or swapped since, or
+            # HSA_OVERRIDE_GFX_VERSION set to another target, gets its own
+            if matrix_entry.get('index') and self.rocm_kpacks_missing(self.rocm_gfx_targets):
                 return True
             # torchcodec: presence (when torch >= 2.9 needs it), and on Linux the CPU build where this step installs it:
             # PyPI's is the CUDA build, which a torch without CUDA cannot load. Native XPU installs took it from PyPI
@@ -3610,39 +3737,55 @@ class DeviceInstaller():
                             py_major, py_minor = device_info['pyvenv']
                             tag_py = f'cp{py_major}{py_minor}'
                             torchaudio_version_matrix = self.torchaudio_version(torch_version_matrix)
-                            is_cpu_aarch64_linux = (
-                                tag == devices['CPU']['proc']
-                                and device_info['os'] in ('manylinux_2_28', 'linux')
-                                and device_info['arch'] == archs['AARCH64']
-                            )
                             # {pkg: (stable requirement, stable index url)} for what comes from the PyTorch indexes below,
                             # handed to dev_marker_record() once the pass succeeded
                             stable_index = {}
                             #### torch/torchaudio installation
                             subprocess.check_call(self._uv_pip('install', '--no-cache', 'filelock', 'typing-extensions', 'jinja2', 'fsspec', 'networkx', 'sympy'))
                             if device_info['name'] == devices['JETSON']['proc']:
+                                # torch / torchaudio from py-pkg (build-torch-jetson.sh). torchaudio named for its Python or
+                                # py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none found or no
+                                # answer: the Python's name, uv's error then says what is missing
                                 url = default_jetson_url
                                 torch_pkg = f"{url}/torch/torch-{torch_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
-                                torchaudio_pkg = f"{url}/torchaudio/torchaudio-{self.torchaudio_version(torchaudio_version_matrix)}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+                                torchaudio_release = self.torchaudio_version(torchaudio_version_matrix)
+                                torchaudio_pkg = self.py_pkg_wheel_url('torchaudio', torchaudio_release, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{url}/torchaudio/torchaudio-{torchaudio_release}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torch_pkg))
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchaudio_pkg))
                                 subprocess.check_call(self._uv_pip('install', '--no-cache', 'scikit-learn'))
                                 subprocess.check_call(self._uv_pip('install', '--no-cache', 'scipy'))
                             elif device_info['name'] == devices['VULKAN']['proc']:
-                                # +vulkan torch / torchaudio from py-pkg (build-torch-vulkan.sh / .cmd)
+                                # +vulkan torch / torchaudio from py-pkg (build-torch-vulkan.sh / .cmd). torchaudio named for
+                                # its Python or py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none
+                                # found or no answer: the Python's name, uv's error then says what is missing
                                 url = default_jetson_url
                                 torch_pkg = f"{url}/torch/torch-{torch_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
-                                torchaudio_pkg = f"{url}/torchaudio/torchaudio-{torchaudio_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+                                torchaudio_pkg = self.py_pkg_wheel_url('torchaudio', torchaudio_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{url}/torchaudio/torchaudio-{torchaudio_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torch_pkg, torchaudio_pkg))
                                 self.save_vulkan_libomp_try()
+                            elif matrix_entry.get('index'):
+                                # AMD's split ROCm wheels, Linux and Windows, all from the row's index (it mirrors their
+                                # dependencies): the generic torch, the GPU code of each target here from its
+                                # device-<target> extra (device-all when nothing tells, a target AMD builds no code for
+                                # only warns), ROCm itself as wheels (rocm[libraries], rocm-bootstrap, triton on Linux).
+                                # torchaudio pinned with the row's tag: the index carries its release for every ROCm
+                                wheel_tag = tag.replace('win-', '')
+                                targets = self.rocm_gfx_targets
+                                extras = ','.join(f'device-{target}' for target in targets) or 'device-all'
+                                # the GPU code too: a kpack gone leaves its amd-torch-device-<target> installed
+                                reinstall_pkgs = ['torch', 'torchaudio'] + [f'amd-torch-device-{target}' for target in sorted(set(targets) | set(self.rocm_kpacks_missing(targets)))]
+                                reinstall = [arg for pkg in reinstall_pkgs for arg in ('--reinstall-package', pkg)]
+                                torch_pkg = f'torch[{extras}]=={torch_version_matrix}+{wheel_tag}'
+                                torchaudio_pkg = f"torchaudio=={matrix_entry['audio']}+{wheel_tag}"
+                                subprocess.check_call(self._uv_pip('install', '--no-cache', *reinstall, torch_pkg, torchaudio_pkg, '--index-url', matrix_entry['index']))
                             elif device_info['name'] == devices['ROCM']['proc'] and self.system == systems['WINDOWS']:
                                 url = default_pytorch_amd_url
                                 real_tag = tag.replace('win-', '')
                                 url_tag = tag.replace('win-rocm', 'rocm-rel-')
-                                # rocm_sdk is required by torch ROCm wheels on Windows; install it first if missing
-                                import importlib.util
-                                if importlib.util.find_spec('rocm_sdk') is None:
-                                    rocm_ver = tag[len('win-rocm'):] if tag.startswith('win-rocm') else tag
+                                # rocm_sdk is required by torch ROCm wheels on Windows; install it first if missing, or
+                                # of another ROCm (an AMD split row's, which pulls its own as a dependency)
+                                rocm_ver = tag[len('win-rocm'):] if tag.startswith('win-rocm') else tag
+                                if self.get_package_version('rocm') != rocm_ver:
                                     sdk_pkgs = [
                                         f'{url}/{url_tag}/rocm_sdk_core-{rocm_ver}-py3-none-{os_env}_{arch}.whl',
                                         f'{url}/{url_tag}/rocm_sdk_devel-{rocm_ver}-py3-none-{os_env}_{arch}.whl',
@@ -3675,36 +3818,7 @@ class DeviceInstaller():
                                 return 1
                             #### torchcodec installation
                             if self.version_tuple(torch_version_matrix, 2) >= (2, 9) and torchcodec_version_matrix:
-                                if device_info['name'] == devices['JETSON']['proc']:
-                                    # jetson7 (torch >= 2.9): no aarch64 torchcodec on PyPI, built like torch/torchaudio
-                                    torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
-                                elif device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['MACOS']:
-                                    torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
-                                elif is_cpu_aarch64_linux:
-                                    torchcodec_wheel_url = f"{default_torchcodec_arm_url}/{tag}/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-manylinux_2_27_{arch}.{os_env}_{arch}.whl"
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
-                                else:
-                                    torchcodec_url_tag = 'cpu' if _cpu_torchcodec() else tag_dir.replace('win-', '')
-                                    if device_info['name'] == devices['XPU']['proc']:
-                                        msg = legends['msg_installing_torchcodec_xpu'] if self.system == systems['LINUX'] else legends['msg_installing_torchcodec_xpu_no_plugin']
-                                        print(msg)
-                                    # the nightly tree too, like torch: a 'codec' release not published yet (0.18.0)
-                                    # comes from its nightly build until the stable one is out
-                                    rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', self.release_range('torchcodec', torchcodec_version_matrix), '--index-url', f'{default_pytorch_url}/{torchcodec_url_tag}', '--extra-index-url', f'{default_pytorch_nightly_url}/{torchcodec_url_tag}', '--index-strategy', 'unsafe-best-match'))
-                                    stable_index['torchcodec'] = (f'torchcodec=={torchcodec_version_matrix}', f'{default_pytorch_url}/{torchcodec_url_tag}')
-                                    if device_info['name'] == devices['XPU']['proc'] and self.system == systems['LINUX']:
-                                        # Intel's plugin (torchcodec-xpu, with torchlib-xpu) on top, from PyPI: Linux only, it
-                                        # follows torchcodec's versions so it takes the same pin. It links the CPU build's
-                                        # libtorchcodec_coreN.so, every symbol it needs is there
-                                        rc = subprocess.call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', f'torchcodec-xpu=={torchcodec_version_matrix}', 'torchlib-xpu'))
-                                if rc == 0:
-                                    if not self.torchcodec_import_ok():
-                                        return 1
-                                else:
-                                    error = legends['error_torchcodec_missing']
-                                    print(error)
+                                if _install_torchcodec(stable_index) == 1:
                                     return 1
                             # nightly builds this pass took, if any (none: an older marker goes away)
                             self.dev_marker_record(tag, stable_index)
@@ -3712,6 +3826,31 @@ class DeviceInstaller():
                             error = legends['error_torch_install_failed'].format(e=e)
                             print(error)
                             return 1
+                        except Exception as e:
+                            error = legends['error_torch_install'].format(e=e)
+                            print(error)
+                            return 1
+                    elif _torchcodec_stale():
+                        # torch and torchaudio stay: no multi-GB download for a torchcodec release change
+                        torchcodec_installed = self.get_package_version('torchcodec')
+                        msg = legends['msg_reinstalling_torchcodec'].format(installed=torchcodec_installed, tag=tag, version=torchcodec_version_matrix)
+                        print(msg)
+                        try:
+                            stable_index = {}
+                            if _install_torchcodec(stable_index) == 1:
+                                return 1
+                            # the torch / torchaudio nightly builds the marker lists stay in it, torchcodec's entry is this pass's
+                            self.dev_marker_record(tag, stable_index, merge=True)
+                        except subprocess.CalledProcessError as e:
+                            # uv resolves and downloads before it removes anything: an offline start keeps the torchcodec
+                            # that ran so far and asks again at the next one. Gone all the same: nothing to run with
+                            importlib.invalidate_caches()
+                            if not self.get_package_version('torchcodec'):
+                                error = legends['error_torch_install_failed'].format(e=e)
+                                print(error)
+                                return 1
+                            msg = legends['msg_torchcodec_reinstall_failed'].format(version=torchcodec_version_matrix, installed=torchcodec_installed, e=e)
+                            print(msg)
                         except Exception as e:
                             error = legends['error_torch_install'].format(e=e)
                             print(error)

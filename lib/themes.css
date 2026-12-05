@@ -131,6 +131,10 @@
 		background-color: var(--e2a-audio-bg) !important;
 		color: var(--body-text-color) !important;
 	}
+	html[data-e2a-mode] #gr_audiobook_edit_player audio,
+	html[data-e2a-mode] #gr_audiobook_edit_player audio::-webkit-media-controls-panel {
+		background-color: color-mix(in srgb, var(--e2a-audio-bg) 75%, var(--e2a-accent)) !important;
+	}
 	/* Modal */
 	html[data-e2a-mode] .gr-modal {
 		background-color: var(--e2a-mask) !important;

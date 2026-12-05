@@ -181,8 +181,8 @@ jobs:
             --push .
 
       # ==================== CUDA 13.4 Build (linux/amd64 only) ====================
-      # torch 2.15.0 stable, torchcodec 0.18.0 from the nightly tree until it is published: every rebuild takes the
-      # stable build once it is out. continue-on-error: a broken nightly day must not stop the stable images below
+      # torch 2.15.0 / torchaudio 2.11.1 / torchcodec 1.0.0, all stable. continue-on-error: a failure must not stop the
+      # stable images below
       - name: Build and Push CUDA 13.4 Docker Image
         continue-on-error: true
         run: |
@@ -199,7 +199,7 @@ jobs:
             --push .
 
       # ==================== CUDA 13.5 Build (linux/amd64 only) ====================
-      # torch 2.16.0 / torchaudio 2.11.x / torchcodec 0.18.0 from the nightly tree until they are published: every
+      # torch 2.16.0 / torchaudio 2.11.x / torchcodec 1.1.0 from the nightly tree until they are published: every
       # rebuild takes the stable builds once they are out. continue-on-error: a broken nightly day must not stop the
       # stable images below
       - name: Build and Push CUDA 13.5 Docker Image

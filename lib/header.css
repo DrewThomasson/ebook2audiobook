@@ -593,6 +593,10 @@ span[data-testid="block-info"] {
 	background-color: #ebedf0 !important;
 	color: #ffffff !important;
 }
+/* sentence edit player: tinted like its edit row so it is not taken for the audiobook player it replaces */
+#gr_audiobook_edit_player audio, #gr_audiobook_edit_player audio::-webkit-media-controls-panel {
+	background-color: color-mix(in srgb, #ebedf0 75%, #ff007f) !important;
+}
 /* Firefox only: :-moz-read-only is Firefox's alias of :read-only (always true on audio/div), Chrome/Safari drop these rules.
    No @supports here: Gradio's prefix_css() silently discards @supports blocks from css_paths. */
 #gr_audiobook_player audio:-moz-read-only,
@@ -602,6 +606,9 @@ audio:-moz-read-only {
 	border: none !important;
 	outline: none !important;
 	box-shadow: none !important;
+}
+#gr_audiobook_edit_player audio:-moz-read-only {
+	background-color: color-mix(in srgb, var(--block-background-fill, #1f2937) 75%, #ff007f) !important;
 }
 #gr_audiobook_player:-moz-read-only,
 #gr_audiobook_edit_player:-moz-read-only,
