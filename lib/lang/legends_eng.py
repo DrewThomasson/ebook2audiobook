@@ -182,7 +182,7 @@ legends = {
     'error_sentence_convert_first': 'Convert the sentence first (◉).',
     'error_sentence_text_changed': 'The text changed since the last conversion, convert it again (◉).',
     'msg_replacing_sentence': 'Replacing sentence {sentence} of block {block}…',
-    'msg_sentence_replaced': 'Sentence replaced. Click ⇄ to rebuild the audiobook.',
+    'msg_sentence_replaced': 'Sentence replaced. The edited sentence will be part of the final audiobook file once exported again, click ⇄ to rebuild it.',
     'error_output_format_unsupported': '{ext} is not a supported output format.',
     'error_nothing_to_export': 'Nothing to export.',
     'error_conversion_data_incomplete_export': 'Conversion data of {stem} is incomplete, export is not possible.',
