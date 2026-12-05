@@ -685,6 +685,8 @@ def build_interface(args:dict)->gr.Blocks:
                     gr_blocks_header = gr.Markdown('', elem_id='gr_blocks_header')
                     gr_blocks_next_btn = gr.Button('▶', elem_id='gr_blocks_next_btn', interactive=False, scale=1)
 
+                # one hidden player for the ▶ of every block voice list (header.js click_block_voice_play()): one sample at a time
+                gr_blocks_voice_player_hidden = gr.Audio(elem_id='gr_blocks_voice_player_hidden', type='filepath', interactive=False, waveform_options=gr.WaveformOptions(show_recording_waveform=False), container=False, visible=True, show_label=False)
                 block_components = []
                 with gr.Column(elem_id='gr_column_blocks', elem_classes=['gr-col']):
                     for i in range(page_size):
@@ -717,6 +719,15 @@ def build_interface(args:dict)->gr.Blocks:
                                     scale=3,
                                     min_width=100
                                 )
+                                acc_voice_play_btn = gr.Button(
+                                    '▶',
+                                    elem_id=f'block_voice_play_{i}',
+                                    elem_classes=['accordion-block-voice-play'],
+                                    variant='secondary',
+                                    interactive=True,
+                                    scale=0,
+                                    min_width=40
+                                )
                                 acc_reset_btn = gr.Button(
                                     '↺',
                                     elem_id=f'block_reset_{i}',
@@ -738,6 +749,21 @@ def build_interface(args:dict)->gr.Blocks:
                                 fn=lambda session, _i=i: _click_reset_block(session, _i),
                                 inputs=[gr_session],
                                 outputs=[acc_text]
+                            )
+                            # js= first: the voice already in the player plays or pauses there and None goes to the server
+                            acc_voice_play_btn.click(
+                                fn=lambda session_id, voice: _click_block_voice_play(session_id, voice),
+                                inputs=[gr_session, acc_voice_list],
+                                outputs=[gr_blocks_voice_player_hidden],
+                                js=f'(session_id, voice)=>window.click_block_voice_play({i}, session_id, voice)',
+                                show_progress='hidden'
+                            )
+                            acc_voice_list.input(
+                                fn=lambda voice: gr.update(visible=voice is not None),
+                                inputs=[acc_voice_list],
+                                outputs=[acc_voice_play_btn],
+                                js=f'(voice)=>{{window.stop_block_voice_play({i});return voice;}}',
+                                show_progress='hidden'
                             )
                         acc.expand(
                             fn=lambda expands, _i=i: (
@@ -763,13 +789,13 @@ def build_interface(args:dict)->gr.Blocks:
                             outputs=[gr_blocks_expands, acc],
                             show_progress='hidden'
                         )
-                        block_components.append((acc, acc_keep, acc_voice_list, acc_text))
+                        block_components.append((acc, acc_keep, acc_voice_list, acc_text, acc_voice_play_btn))
 
                 with gr.Row(elem_id='gr_row_buttons', visible=True) as gr_row_buttons:
                     gr_blocks_cancel_btn = gr.Button('🡄', elem_id='gr_blocks_cancel_btn', elem_classes=['gr-blocks-buttons'], variant='stop', scale=0, size='md')
                     gr_blocks_confirm_btn = gr.Button('🡆', elem_id='gr_blocks_confirm_btn', elem_classes=['gr-blocks-buttons'], variant='primary', scale=0, size='md')
 
-            blocks_components_flat = [comp for quad in block_components for comp in quad]
+            blocks_components_flat = [comp for components in block_components for comp in components]
             blocks_keeps = [c[1] for c in block_components]
             blocks_voices = [c[2] for c in block_components]
             blocks_texts = [c[3] for c in block_components]
@@ -1338,7 +1364,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(value=session.get('ui_language') or system_language),
                             gr.update(label=legends['gr_theme']),
                             gr.update(label=legends['gr_tooltips'], value=bool(session.get('tooltips'))),
-                            gr.update(value={elem_id: legends[f'tooltip_{elem_id}'] for elem_id in tooltips_buttons}),
+                            gr.update(value={elem_id: legends[f'tooltip_{elem_id}'] for elem_id in tooltips_buttons} | {f'block_voice_play_{i}': legends['tooltip_gr_voice_play'] for i in range(page_size)}),
                             gr.update(value={'ids': upload_text_files, 'drop_file': legends['gr_upload_drop_file'], 'or': legends['gr_upload_or'], 'click_to_upload': legends['gr_upload_click_to_upload']}),
                         )
                 except Exception as e:
@@ -3669,9 +3695,11 @@ def build_interface(args:dict)->gr.Blocks:
                                 updates.append(gr.update(value=b['keep']))
                                 updates.append(gr.update(value=b.get('voice'), choices=voice_options))
                                 updates.append(gr.update(value=b['text']))
+                                updates.append(gr.update(visible=b.get('voice') is not None))
                             else:
                                 expands.append(False)
                                 updates.append(gr.update(visible=False))
+                                updates.append(gr.update())
                                 updates.append(gr.update())
                                 updates.append(gr.update())
                                 updates.append(gr.update())
@@ -3742,6 +3770,20 @@ def build_interface(args:dict)->gr.Blocks:
                     text = session['blocks_orig']['blocks'][block_id]['text']
                     return gr.update(value=text)
                 return gr.update()
+
+            def _click_block_voice_play(session_id:str, voice:str|None)->dict:
+                # None: header.js click_block_voice_play() plays or pauses the voice already in the player
+                if voice is None:
+                    return gr.update()
+                try:
+                    session = context.get_session(session_id)
+                    if session and session.get('id', False):
+                        if os.path.isfile(voice):
+                            return gr.update(value=voice)
+                except Exception as e:
+                    error = f'_click_block_voice_play(): {e}'
+                    exception_alert(session_id, error)
+                return gr.update(value=None)
 
             def _collect_page(page:int, blocks:list[dict], *args)->list[dict]:
                 expands = args[0]

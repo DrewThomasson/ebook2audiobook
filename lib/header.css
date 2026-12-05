@@ -631,7 +631,7 @@ audio:-moz-read-only {
 	height: 60px !important;
 }
 #gr_session_update, #gr_restore_session, #gr_save_session,
-#gr_audiobook_vtt, #gr_playback_time, #gr_voice_player_hidden {
+#gr_audiobook_vtt, #gr_playback_time, #gr_voice_player_hidden, #gr_blocks_voice_player_hidden {
 	display: none !important;
 }
 #gr_blocks_nav {
@@ -851,6 +851,9 @@ audio:-moz-read-only {
 	margin-right: 30px !important;
 	border-radius: 9px !important;
 }
+.accordion-block-voice-play {
+	border-radius: 9px !important;
+}
 .spinner {
 	margin: 15px auto !important;
 	border: 4px solid rgba(255, 255, 255, 0.2) !important;
@@ -887,7 +890,7 @@ button[data-icon]::before, .confirm-buttons .btn[data-icon]::before {
 	width: 15px !important;
 	height: 15px !important;
 }
-.accordion-block-reset[data-icon]::before {
+.accordion-block-reset[data-icon]::before, .accordion-block-voice-play[data-icon]::before {
 	width: 20px !important;
 	height: 20px !important;
 }
