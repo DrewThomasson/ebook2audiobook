@@ -3555,11 +3555,6 @@ class DeviceInstaller():
             tag_dir = 'cpu' if device_info['name'] == devices['MPS']['proc'] else tag
             py_major, py_minor = device_info['pyvenv']
             tag_py = f'cp{py_major}{py_minor}'
-            is_cpu_aarch64_linux = (
-                tag == devices['CPU']['proc']
-                and os_env in ('manylinux_2_28', 'linux')
-                and arch == archs['AARCH64']
-            )
             if device_info['name'] == devices['JETSON']['proc']:
                 # jetson7 (torch >= 2.9): no aarch64 torchcodec on PyPI, built like torch/torchaudio
                 torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
@@ -3567,10 +3562,9 @@ class DeviceInstaller():
             elif device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['MACOS']:
                 torchcodec_wheel_url = f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                 rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
-            elif is_cpu_aarch64_linux:
-                torchcodec_wheel_url = f"{default_torchcodec_arm_url}/{tag}/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-manylinux_2_27_{arch}.{os_env}_{arch}.whl"
-                rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
             else:
+                # CPU on aarch64 Linux too: the cpu index carries its build ('+cpu'), resolved like the others. Its
+                # filename, once spelled out here, changed with torchcodec 1.0 (cp312-cp312 -> py3-none)
                 torchcodec_url_tag = 'cpu' if _cpu_torchcodec() else tag_dir.replace('win-', '')
                 if device_info['name'] == devices['XPU']['proc']:
                     msg = legends['msg_installing_torchcodec_xpu'] if self.system == systems['LINUX'] else legends['msg_installing_torchcodec_xpu_no_plugin']

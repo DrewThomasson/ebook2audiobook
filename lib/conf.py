@@ -102,7 +102,6 @@ default_pytorch_amd_url = 'https://repo.radeon.com/rocm/windows'
 # whl-multi-arch. The full indexes: their pytorch/ sub-index alone lacks rocm, rocm-sdk-* and rocm-bootstrap
 default_pytorch_amd_next_url = 'https://stable.repo.amd.com/rocm/whl-next'
 default_pytorch_amd_multiarch_url = 'https://repo.amd.com/rocm/whl-multi-arch'
-default_torchcodec_arm_url = 'https://download.pytorch.org/whl'
 default_jetson_url = 'https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download'
 
 torch_matrix = {
