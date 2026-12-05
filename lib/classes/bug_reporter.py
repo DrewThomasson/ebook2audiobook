@@ -1,4 +1,4 @@
-import os, sys, re, ssl, json, glob, time, errno, atexit, shutil, signal, struct, getpass, hashlib, platform, threading, traceback, subprocess, faulthandler, urllib.request, urllib.error
+import os, sys, re, ssl, json, glob, time, errno, atexit, shutil, signal, struct, getpass, hashlib, platform, threading, traceback, subprocess, sysconfig, faulthandler, urllib.request, urllib.error
 
 from datetime import datetime, timezone
 from importlib import metadata
@@ -29,6 +29,8 @@ class BugReporter:
     note_prefix = 'e2a note: '
     dll_error_re = re.compile(r'Error loading "([^"]+?\.(?:dll|pyd))"', re.IGNORECASE)
     pyd_error_re = re.compile(r'DLL load failed while importing (\w+)')
+    # the VC++ runtime torch's DLLs link, reported by dll_probe() with the copy and version this process got
+    vc_runtime_dlls = ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
     selftest_timeout = 45
     # exit codes of a child killed by the same Ctrl+C: SIGINT (POSIX, raw and shell style), STATUS_CONTROL_C_EXIT (Windows)
     interrupt_codes = {-2, 130, 0xC000013A, -1073741510}
@@ -227,6 +229,13 @@ print(json.dumps(out))
         print(msg)
         return True
 
+    def sig_type(self, exc:BaseException)->str:
+        # an OSError's Windows error code is part of what failed: raised at the same line, WinError 126 (a DLL missing)
+        # and WinError 1114 (a DLL failing its initialization) are different bugs, both filed as crash report
+        # d5c773c53f18e682 while only the type and the frames made the fingerprint
+        winerror = getattr(exc, 'winerror', None) if isinstance(exc, OSError) else None
+        return f'{type(exc).__qualname__}[{winerror}]' if winerror else type(exc).__qualname__
+
     def report(self, where:str|None=None, session:Any=None, exc_info:tuple|None=None, kind:str='exception', wait:bool=False)->None:
         exc_type, exc, tb = exc_info if exc_info else sys.exc_info()
         if not self.url or not isinstance(exc, Exception) or exc_type.__module__ == 'gradio.exceptions' or getattr(exc, '_e2a_reported', False):
@@ -248,9 +257,9 @@ print(json.dumps(out))
             root = chain[-1]
             frames = traceback.extract_tb(tb)
             root_frames = frames if root is exc else traceback.extract_tb(root.__traceback__)
-            sig = [exc_type.__qualname__] + [f'{os.path.basename(f.filename)}:{f.name}' for f in frames]
+            sig = [self.sig_type(exc)] + [f'{os.path.basename(f.filename)}:{f.name}' for f in frames]
             if root is not exc:
-                sig += [type(root).__qualname__] + [f'{os.path.basename(f.filename)}:{f.name}' for f in root_frames]
+                sig += [self.sig_type(root)] + [f'{os.path.basename(f.filename)}:{f.name}' for f in root_frames]
             fingerprint = hashlib.sha1('|'.join(sig).encode('utf-8')).hexdigest()[:16]
             with self.lock:
                 if fingerprint in self.sent or len(self.sent) >= self.max_per_run:
@@ -665,7 +674,63 @@ print(json.dumps(out))
                     missing.append(f'{dep} (needed by {os.path.basename(path)})')
                 elif found is not None and os.path.normcase(os.path.dirname(found)) in own:
                     queue.append(found)
-        return dict(dll=name, package_dlls=sum(len(glob.glob(os.path.join(d, '*.dll'))) for d in own), missing=missing or None, unreadable=unreadable or None, cpu=self.cpu_features())
+        return dict(dll=name, package_dlls=sum(len(glob.glob(os.path.join(d, '*.dll'))) for d in own), missing=missing or None, unreadable=unreadable or None, cpu=self.cpu_features(), vc_runtime=self.vc_runtime())
+
+    def vc_runtime(self)->dict:
+        # a DLL failing its initialization with nothing missing can be an outdated VC++ runtime: an msvcp140.dll older than
+        # what torch was built with loads, and c10.dll then dies in it (WinError 1114). Per runtime DLL its version and the
+        # copy this process got, the one any later load of that name gets too ('loaded'), else the copy it would get
+        state = {}
+        for name in self.vc_runtime_dlls:
+            loaded = self.module_path(name)
+            path = loaded or self.search_dll(name)
+            state[name] = f"{self.dll_version(path) or 'no version'} | {path}{' (loaded)' if loaded else ''}" if path else 'not found'
+        return state
+
+    def module_path(self, name:str|None)->str|None:
+        # the file of a module loaded in this process (name None: the running .exe), None when it is not loaded
+        try:
+            import ctypes
+            kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+            kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+            kernel32.GetModuleFileNameW.restype = ctypes.c_uint32
+            kernel32.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            handle = kernel32.GetModuleHandleW(name)
+            if not handle:
+                return None
+            buf = ctypes.create_unicode_buffer(32768)
+            return buf.value if kernel32.GetModuleFileNameW(handle, buf, len(buf)) else None
+        except Exception:
+            return None
+
+    def search_dll(self, name:str)->str|None:
+        # the file a load by bare name takes while nothing of that name is loaded yet, as torch's import does it
+        # (LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, PATH not searched): the folder of the running python.exe (not a venv's
+        # launcher), the DLL dirs torch adds (torch\lib, Library\bin), then System32
+        exe = self.module_path(None) or sys.executable
+        purelib = sysconfig.get_paths().get('purelib') or ''
+        dirs = [os.path.dirname(exe), os.path.join(purelib, 'torch', 'lib'), os.path.join(sys.exec_prefix, 'Library', 'bin'), os.path.join(sys.base_exec_prefix, 'Library', 'bin'), os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')]
+        return next((p for p in (os.path.join(d, name) for d in dirs if d) if os.path.isfile(p)), None)
+
+    def dll_version(self, path:str)->str|None:
+        # a PE file's version (14.29.30133.0) from the VS_FIXEDFILEINFO of its VS_VERSION_INFO resource. The file is
+        # only read: loading it to ask Windows would make that copy the one this process keeps for the name
+        try:
+            import mmap
+            with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                key = 'VS_VERSION_INFO\0'.encode('utf-16-le')
+                pos = data.find(key)
+                if pos < 0:
+                    return None
+                # dwSignature 0xFEEF04BD after the key, on the next 32-bit boundary
+                sig = data.find(b'\xbd\x04\xef\xfe', pos + len(key), pos + len(key) + 8)
+                if sig < 0:
+                    return None
+                ms, ls = struct.unpack('<II', data[sig + 8:sig + 16])
+            return f'{ms >> 16}.{ms & 0xffff}.{ls >> 16}.{ls & 0xffff}'
+        except Exception:
+            return None
 
     def cpu_features(self)->str:
         # a DLL whose initialization fails with nothing missing is often code built for a newer CPU (numpy >= 2.4 needs
