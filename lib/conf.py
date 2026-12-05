@@ -121,8 +121,8 @@ torch_matrix = {
     "cu132":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64'], archs['AARCH64']], "last": "2.14.1", "codec": "0.17.0"},
     # 'last' / 'codec' may name a release not out yet: the install takes its nightly build (X.Y.Z.devYYYYMMDD) from
     # the nightly tree meanwhile and switches to the stable one once it is published (DeviceInstaller.dev_switch_due)
-    "cu134":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64'], archs['AARCH64']], "last": "2.15.0", "codec": "0.18.0"},
-    "cu135":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64'], archs['AARCH64']], "last": "2.16.0", "codec": "0.18.0"},
+    "cu134":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64'], archs['AARCH64']], "last": "2.15.0", "codec": "1.0.0"},
+    "cu135":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64'], archs['AARCH64']], "last": "2.16.0", "codec": "1.1.0"},
     # ROCm
     "rocm5.7":   {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.3.1",  "codec": ""},
     "rocm6.0":   {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.4.1",  "codec": ""},
@@ -134,7 +134,7 @@ torch_matrix = {
     "rocm7.0":   {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.10.0", "codec": "0.10.0"},
     "rocm7.1":   {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.13.0", "codec": "0.17.0"},
     "rocm7.2":   {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.14.1", "codec": "0.17.0"},
-    "rocm7.14":  {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.14.1", "codec": "0.17.0"},
+    "rocm7.14":  {"os": [systems['LINUX']], "arch": [archs['X86_64']], "last": "2.15.0", "codec": "0.17.0"},
     # AMD's split wheels, from the row's 'index': torch without GPU code, which comes per gfx target from its
     # device-<target> extras (DeviceInstaller.rocm_gfx_targets), ROCm itself as wheels (rocm[libraries]). The key is the
     # wheels' local tag, 'audio' the torchaudio release AMD pairs with 'last' (one index carries it for every ROCm).

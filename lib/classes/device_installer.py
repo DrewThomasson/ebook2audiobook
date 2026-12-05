@@ -3364,7 +3364,7 @@ class DeviceInstaller():
             pass
 
     # nightly builds an install pass took because torch_matrix names a release not published yet (cu135: torch 2.16.0,
-    # torchaudio 2.11.x, torchcodec 0.18.0). Kept in the env they were installed into (python_env, an engine venv, the
+    # torchaudio 2.11.x, torchcodec 1.1.0). Kept in the env they were installed into (python_env, an engine venv, the
     # docker image's python), next to the install lock: it lives and dies with those packages. Per package the exact
     # build installed, the stable requirement replacing it and the stable index to ask, plus the time of the last check
     dev_pkgs_marker = '.e2a_dev_pkgs.json'
@@ -3761,7 +3761,7 @@ class DeviceInstaller():
                                     if device_info['name'] == devices['XPU']['proc']:
                                         msg = legends['msg_installing_torchcodec_xpu'] if self.system == systems['LINUX'] else legends['msg_installing_torchcodec_xpu_no_plugin']
                                         print(msg)
-                                    # the nightly tree too, like torch: a 'codec' release not published yet (0.18.0)
+                                    # the nightly tree too, like torch: a 'codec' release not published yet (1.1.0)
                                     # comes from its nightly build until the stable one is out
                                     rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', self.release_range('torchcodec', torchcodec_version_matrix), '--index-url', f'{default_pytorch_url}/{torchcodec_url_tag}', '--extra-index-url', f'{default_pytorch_nightly_url}/{torchcodec_url_tag}', '--index-strategy', 'unsafe-best-match'))
                                     stable_index['torchcodec'] = (f'torchcodec=={torchcodec_version_matrix}', f'{default_pytorch_url}/{torchcodec_url_tag}')
