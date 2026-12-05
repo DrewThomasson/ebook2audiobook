@@ -685,8 +685,10 @@ def build_interface(args:dict)->gr.Blocks:
                     gr_blocks_header = gr.Markdown('', elem_id='gr_blocks_header')
                     gr_blocks_next_btn = gr.Button('▶', elem_id='gr_blocks_next_btn', interactive=False, scale=1)
 
-                # one hidden player for the ▶ of every block voice list (header.js click_block_voice_play()): one sample at a time
+                # one hidden player for the ▶ of every block voice list (header.js click_block_voice_play()): one sample at a time,
+                # gr_blocks_voice_event the load number the server sends back with the voice it loads
                 gr_blocks_voice_player_hidden = gr.Audio(elem_id='gr_blocks_voice_player_hidden', type='filepath', interactive=False, waveform_options=gr.WaveformOptions(show_recording_waveform=False), container=False, visible=True, show_label=False)
+                gr_blocks_voice_event = gr.Number(value=0, visible=False, precision=0)
                 block_components = []
                 with gr.Column(elem_id='gr_column_blocks', elem_classes=['gr-col']):
                     for i in range(page_size):
@@ -750,12 +752,13 @@ def build_interface(args:dict)->gr.Blocks:
                                 inputs=[gr_session],
                                 outputs=[acc_text]
                             )
-                            # js= first: the voice already in the player plays or pauses there and None goes to the server
+                            # js= first: the voice already in the player plays or pauses there and None goes to the server,
+                            # another one goes with its load number
                             acc_voice_play_btn.click(
-                                fn=lambda session_id, voice: _click_block_voice_play(session_id, voice),
-                                inputs=[gr_session, acc_voice_list],
-                                outputs=[gr_blocks_voice_player_hidden],
-                                js=f'(session_id, voice)=>window.click_block_voice_play({i}, session_id, voice)',
+                                fn=lambda session_id, voice, event: _click_block_voice_play(session_id, voice, event),
+                                inputs=[gr_session, acc_voice_list, gr_blocks_voice_event],
+                                outputs=[gr_blocks_voice_player_hidden, gr_blocks_voice_event],
+                                js=f'(session_id, voice, event)=>window.click_block_voice_play({i}, session_id, voice, event)',
                                 show_progress='hidden'
                             )
                             acc_voice_list.input(
@@ -3771,19 +3774,20 @@ def build_interface(args:dict)->gr.Blocks:
                     return gr.update(value=text)
                 return gr.update()
 
-            def _click_block_voice_play(session_id:str, voice:str|None)->dict:
-                # None: header.js click_block_voice_play() plays or pauses the voice already in the player
+            def _click_block_voice_play(session_id:str, voice:str|None, event:int)->tuple:
+                # None: header.js click_block_voice_play() plays or pauses the voice already in the player. event, the load
+                # number, goes back even when nothing loads: header.js play_block_voice_loaded() ends that load
                 if voice is None:
-                    return gr.update()
+                    return gr.update(), gr.update()
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False):
                         if os.path.isfile(voice):
-                            return gr.update(value=voice)
+                            return gr.update(value=voice), event
                 except Exception as e:
                     error = f'_click_block_voice_play(): {e}'
                     exception_alert(session_id, error)
-                return gr.update(value=None)
+                return gr.update(value=None), event
 
             def _collect_page(page:int, blocks:list[dict], *args)->list[dict]:
                 expands = args[0]
@@ -5220,6 +5224,12 @@ def build_interface(args:dict)->gr.Blocks:
                 js='()=>{window.load_vtt();}'
             )
             ###########
+            gr_blocks_voice_event.change(
+                fn=None,
+                inputs=[gr_blocks_voice_player_hidden, gr_blocks_voice_event],
+                outputs=None,
+                js='(audio, event)=>window.play_block_voice_loaded(audio, event)'
+            )
             gr_blocks_back_btn.click(
                 fn=lambda session_id, page, blocks, *args: _navigate(session_id, page, blocks, -1, *args),
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
