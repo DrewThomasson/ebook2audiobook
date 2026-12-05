@@ -425,6 +425,8 @@ optional parameters:
   --abs_library ABS_LIBRARY
                         Audiobookshelf library ID.
   --enable_interlude    Add MusicGen music before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py
+  --auto_emotion        (zonos2, zonos3 only, optional) Auto Emotion: a local multilingual classifier gives each quoted line of dialogue
+                        an [emotion:...] tag when the book is parsed, from its words and narration ("...," he said angrily). Settings are in ./lib/conf_emotion.py
   --version             Show the version of the script and exit
 
 Example usage:
