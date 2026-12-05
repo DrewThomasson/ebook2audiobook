@@ -4256,6 +4256,9 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_chattts_temperature, gr_chattts_top_k, gr_chattts_top_p, gr_chattts_repetition_penalty, gr_chattts_speed,
                 gr_csm_temperature, gr_csm_top_k
             ]
+            outputs_audiobook_export = [
+                gr_audiobook_export_btn, gr_audiobook_edit_btn, gr_audiobook_list, gr_audiobook_del_btn, gr_convert_btn
+            ]
             outputs_on_voice_upload = [
                 gr_ebook_src, gr_ebook_textarea, gr_ebook_mode, gr_language, gr_tts_engine_list,
                 gr_custom_model_file, gr_custom_model_list, gr_session_switch_btn,
@@ -4657,14 +4660,15 @@ def build_interface(args:dict)->gr.Blocks:
                 show_progress_on=[gr_audiobook_list]
             )
             gr_audiobook_export_btn.click(
-                fn=lambda: tuple(gr.update(interactive=False) for _ in range(5)),
+                # the rebuild holds the session lock: the whole UI is locked like the sentence editor does (import, voice, engine, params...)
+                fn=lambda: tuple(gr.update(interactive=False) for _ in range(len(outputs_audiobook_export) + len(outputs_audiobook_edit_lock))),
                 inputs=None,
-                outputs=[gr_audiobook_export_btn, gr_audiobook_edit_btn, gr_audiobook_list, gr_audiobook_del_btn, gr_convert_btn],
+                outputs=outputs_audiobook_export + outputs_audiobook_edit_lock,
                 queue=False
             ).then(
                 fn=_click_gr_audiobook_export_btn,
                 inputs=[gr_session, gr_audiobook_list],
-                outputs=[gr_audiobook_export_btn, gr_audiobook_edit_btn, gr_audiobook_list, gr_audiobook_del_btn, gr_convert_btn],
+                outputs=outputs_audiobook_export,
                 show_progress_on=[gr_progress]
             ).then(
                 fn=_update_gr_audiobook_player,
@@ -4676,6 +4680,11 @@ def build_interface(args:dict)->gr.Blocks:
                 inputs=None,
                 outputs=None,
                 js='()=>{window.load_vtt();}'
+            ).then(
+                fn=_update_audiobook_edit_lock,
+                inputs=[gr_session],
+                outputs=outputs_audiobook_edit_lock,
+                show_progress_on=[gr_audiobook_list]
             )
 
             ########### XTTS Params
