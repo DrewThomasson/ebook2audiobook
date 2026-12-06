@@ -820,9 +820,11 @@ print(json.dumps(out))
     def stdio_gone(self, exc:BaseException)->bool:
         # the terminal (or the program reading the output through a pipe) was closed: print() itself raises,
         # BrokenPipeError / EPIPE on POSIX, EINVAL on Windows (ERROR_NO_DATA, the pipe is being closed), EBADF once the
-        # handle behind stdout is gone (console window closed under the running app, Windows ERROR_INVALID_HANDLE).
+        # handle behind stdout is gone (console window closed under the running app, Windows ERROR_INVALID_HANDLE),
+        # EIO on a POSIX tty hung up while the process lives on (SSH session dropped, terminal window closed, the app
+        # started with & or disown and its shell gone: the kernel then fails every write to that tty).
         # The main process never closes nor redirects fd 1/2 itself (only the engine workers do, in their own process)
-        if not isinstance(exc, OSError) or not (isinstance(exc, BrokenPipeError) or exc.errno in (errno.EPIPE, errno.EINVAL, errno.EBADF)):
+        if not isinstance(exc, OSError) or not (isinstance(exc, BrokenPipeError) or exc.errno in (errno.EPIPE, errno.EINVAL, errno.EBADF, errno.EIO)):
             return False
         frames = traceback.extract_tb(exc.__traceback__)
         line = (frames[-1].line or '').strip() if frames else ''
