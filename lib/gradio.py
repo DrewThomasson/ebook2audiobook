@@ -700,7 +700,8 @@ def build_interface(args:dict)->gr.Blocks:
                             visible=False,
                             open=False
                         ) as acc:
-                            with gr.Row(elem_id=f'block_options_row_{i}', elem_classes=[acc_class, 'no-wrap']) as block_options_row:
+                            # acc_keep min_width: the .form gradio wraps the checkbox in, wide enough for the box (header.css .accordion-block-keep)
+                            with gr.Row(elem_id=f'block_options_row_{i}', elem_classes=[acc_class, 'accordion-block-options', 'no-wrap']) as block_options_row:
                                 acc_keep = gr.Checkbox(
                                     show_label=False,
                                     elem_id=f'block_keep_{i}',
@@ -709,7 +710,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     interactive=True,
                                     visible=True,
                                     scale=0,
-                                    min_width=20
+                                    min_width=40
                                 )
                                 acc_voice_play_btn = gr.Button(
                                     '▶',

@@ -846,6 +846,17 @@ audio:-moz-read-only {
 .accordion-block-keep, .accordion-block-keep .wrap{
 	background: none !important;
 }
+/* the block padding (10px 12px) made the checkbox wider than the .form gradio wraps it in (min_width): the box was
+   clipped and ran out under the ▶ next to it. No padding, the box centered in its own cell */
+.accordion-block-keep {
+	padding: 0 !important;
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+}
+.accordion-block-options {
+	align-items: center !important;
+}
 .accordion-block-reset {
 	margin-left: 30px !important;
 	margin-right: 30px !important;
