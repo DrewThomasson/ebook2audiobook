@@ -1,4 +1,4 @@
-import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, subprocess
+import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, functools, subprocess
 from pathlib import Path
 from typing import Any, Callable
 
@@ -374,6 +374,24 @@ def std_streams_utf8()->None:
         except (ValueError, OSError):
             pass
 std_streams_utf8()
+
+# The launchers start this interpreter with PYTHONUTF8=1: every text mode subprocess pipe then decodes as utf-8, those of
+# third-party packages too. Windows programs print paths and messages in the ANSI / OEM code page (cp1251, cp866,
+# cp936...): a strict decode raised UnicodeDecodeError in Popen's reader thread and the caller got None for that output
+# (crash report 9b817267de6f4244: coqui-tts runs espeak-ng with capture_output and text=True / encoding='utf8', a cp1251
+# user path in its stderr). A pipe opened in text mode without an errors= of its own decodes with errors='replace'
+def subprocess_text_errors()->None:
+    init = subprocess.Popen.__init__
+    if getattr(init, 'e2a_text_errors', False):
+        return
+    @functools.wraps(init)
+    def popen_init(self, *args, **kwargs)->None:
+        if kwargs.get('errors') is None and (kwargs.get('text') or kwargs.get('encoding') or kwargs.get('universal_newlines')):
+            kwargs['errors'] = 'replace'
+        init(self, *args, **kwargs)
+    popen_init.e2a_text_errors = True
+    subprocess.Popen.__init__ = popen_init
+subprocess_text_errors()
 
 # ---------------------------------------------------------------------
 # Proxy bypass
