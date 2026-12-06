@@ -729,7 +729,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     type='value',
                                     interactive=True,
                                     scale=0,
-                                    min_width=100
+                                    min_width=160
                                 )
                                 acc_reset_btn = gr.Button(
                                     '↺',

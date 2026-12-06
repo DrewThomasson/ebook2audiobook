@@ -825,6 +825,18 @@ audio:-moz-read-only {
 	margin: auto !important;
 	padding: 0 0 0 16px !important;
 }
+/* gradio lays the ▾ over the end of the input (absolute, right: 20px), a long voice name ran under it: the ▾ beside
+   the name instead, the name cut with … */
+.accordion-block-voice-list .icon-wrap {
+	position: static !important;
+	transform: none !important;
+	flex: 0 0 auto !important;
+}
+.accordion-block-voice-list input {
+	flex: 1 1 0% !important;
+	min-width: 0 !important;
+	text-overflow: ellipsis !important;
+}
 .gr-blocks-buttons {
 	display: flex !important;
 	justify-content: space-evenly !important;
