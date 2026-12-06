@@ -109,7 +109,8 @@ class Phonon(TTSUtils, TTSRegistry, name='phonon'):
                         for f in settings['checkpoint_files']:
                             hf_download(progress_bar, msg, repo_id=self.checkpoint['repo'], filename=f, local_dir=self.model_dir)
                     except GatedRepoError:
-                        # Phonon 40m: the account of e2a's HF_TOKEN has to accept its (auto-approved) conditions
+                        # Phonon 40m: refused with the user's HF_TOKEN and with e2a's shared token (hf_gated()), whose
+                        # account has to accept its (auto-approved) conditions
                         error = legends['error_orpheus_gated'].format(repo=self.checkpoint['repo'])
                         raise RuntimeError(error)
                     open(marker_file, 'w').close()

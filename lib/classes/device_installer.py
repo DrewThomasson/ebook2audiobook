@@ -4073,7 +4073,8 @@ class DeviceInstaller():
             remote_etag:Optional[str] = None
             try:
                 url:str = hf_hub_url(repo_id, filename, repo_type='dataset')
-                metadata = get_hf_file_metadata(url)
+                # E2A-Voices is gated: e2a's shared token when the anonymous request (or the user's HF_TOKEN) is refused
+                metadata = hf_gated(get_hf_file_metadata, url)
                 remote_etag = metadata.etag
             except Exception:
                 pass
@@ -4086,7 +4087,7 @@ class DeviceInstaller():
                     pass
             if has_wav() and (remote_etag is None or local_etag == remote_etag):
                 return 0
-            zip_path:Path = Path(hf_hub_download(repo_id=repo_id, filename=filename, repo_type='dataset', local_dir='.'))
+            zip_path:Path = Path(hf_gated(hf_hub_download, repo_id=repo_id, filename=filename, repo_type='dataset', local_dir='.'))
             print(f'Downloaded {zip_path.stat().st_size / (1024*1024):.1f} MB to {zip_path}')
             with zipfile.ZipFile(zip_path, 'r') as zf:
                 members:list = zf.infolist()

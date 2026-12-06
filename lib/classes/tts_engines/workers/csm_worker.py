@@ -43,6 +43,18 @@ def main()->int:
         os.makedirs(args.cache_dir, exist_ok=True)
         from huggingface_hub import snapshot_download
         from huggingface_hub.errors import GatedRepoError
+
+        def hf_snapshot(repo_id:str, local_dir:str, allow_patterns:list)->str:
+            # anonymous, or the user's own HF_TOKEN, first: e2a's shared token (E2A_HF_TOKEN) only when a gated repo
+            # refuses it, so public downloads never count against the egress quota of e2a's shared account
+            try:
+                return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns)
+            except GatedRepoError:
+                token = os.environ.get('E2A_HF_TOKEN')
+                if not token:
+                    raise
+                return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns, token=token)
+
         repo = args.repo
         try:
             # plain-folder downloads (local_dir): the HF cache layout symlinks, and huggingface_hub's symlink probe
@@ -52,14 +64,14 @@ def main()->int:
             # upstream's own ckpt.pt (6 GB) and its prompt wavs
             model_marker = os.path.join(args.model_dir, '.e2a_complete')
             if not os.path.exists(model_marker):
-                snapshot_download(args.repo, local_dir=args.model_dir, allow_patterns=['*.json', '*.safetensors', '*.jinja'])
+                hf_snapshot(args.repo, local_dir=args.model_dir, allow_patterns=['*.json', '*.safetensors', '*.jinja'])
                 open(model_marker, 'w').close()
             if args.silentcipher:
                 # the watermark model's checkpoint folder only, same marker rule
                 repo = args.silentcipher
                 watermark_marker = os.path.join(args.silentcipher_dir, '.e2a_complete')
                 if not os.path.exists(watermark_marker):
-                    snapshot_download(args.silentcipher, local_dir=args.silentcipher_dir, allow_patterns=[f'{args.silentcipher_ckpt}/*'])
+                    hf_snapshot(args.silentcipher, local_dir=args.silentcipher_dir, allow_patterns=[f'{args.silentcipher_ckpt}/*'])
                     open(watermark_marker, 'w').close()
         except GatedRepoError as e:
             # e2a turns this into its own alert (accept the conditions, set HF_TOKEN)

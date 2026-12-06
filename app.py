@@ -482,8 +482,8 @@ valence, arousal (-1 to 1).""")
             sys.exit(1)
         elif not check_data_dirs(args['script_mode']):
             sys.exit(1)
-        from cryptography.fernet import Fernet
-        os.environ['HF_TOKEN'] = Fernet(fernet_key.encode('utf-8')).decrypt(fernet_data).decode('utf-8')
+        # e2a's shared Hugging Face token for gated repos only, the user's own HF_TOKEN kept as is (hf_token_setup())
+        hf_token_setup()
         if args['script_mode'] in [NATIVE, FULL_DOCKER]:
             from lib.classes.bug_reporter import bug_reporter
             bug_reporter.install(bug_report_url, prog_version, args['script_mode'], bug_reports_dir, voices_dir, bug_report_enabled and not bug_report_env_opt_out)

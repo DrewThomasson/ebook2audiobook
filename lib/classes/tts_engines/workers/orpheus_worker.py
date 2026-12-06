@@ -41,6 +41,18 @@ def main()->int:
     try:
         from huggingface_hub import snapshot_download
         from huggingface_hub.errors import GatedRepoError
+
+        def hf_snapshot(repo_id:str, local_dir:str, allow_patterns:list)->str:
+            # anonymous, or the user's own HF_TOKEN, first: e2a's shared token (E2A_HF_TOKEN) only when a gated repo
+            # refuses it, so public downloads never count against the egress quota of e2a's shared account
+            try:
+                return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns)
+            except GatedRepoError:
+                token = os.environ.get('E2A_HF_TOKEN')
+                if not token:
+                    raise
+                return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns, token=token)
+
         repo = args.repo
         try:
             # plain-folder downloads (local_dir): the HF cache layout symlinks, and huggingface_hub's symlink
@@ -59,7 +71,7 @@ def main()->int:
                 custom_speaker = None
                 model_marker = os.path.join(model_path, '.e2a_complete')
                 if not os.path.exists(model_marker):
-                    snapshot_download(repo, local_dir=model_path, allow_patterns=['*.json', '*.safetensors', 'tokenizer*'])
+                    hf_snapshot(repo, local_dir=model_path, allow_patterns=['*.json', '*.safetensors', 'tokenizer*'])
                     open(model_marker, 'w').close()
             # a checkpoint without its own tokenizer takes the shared one (text tokens only come from it)
             tokenizer_path = model_path
@@ -67,10 +79,10 @@ def main()->int:
                 repo = args.tokenizer
                 tokenizer_path = args.tokenizer_dir
                 if not all(os.path.exists(os.path.join(tokenizer_path, item)) for item in ('tokenizer.json', 'tokenizer_config.json')):
-                    snapshot_download(args.tokenizer, local_dir=tokenizer_path, allow_patterns=['tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json'])
+                    hf_snapshot(args.tokenizer, local_dir=tokenizer_path, allow_patterns=['tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json'])
             repo = args.snac
             if not all(os.path.exists(os.path.join(args.snac_dir, item)) for item in ('config.json', 'pytorch_model.bin')):
-                snapshot_download(args.snac, local_dir=args.snac_dir, allow_patterns=['config.json', 'pytorch_model.bin'])
+                hf_snapshot(args.snac, local_dir=args.snac_dir, allow_patterns=['config.json', 'pytorch_model.bin'])
         except GatedRepoError as e:
             # e2a turns this into its own alert (accept the conditions, set HF_TOKEN)
             proto.write(json.dumps({'ready': False, 'error': f'{type(e).__name__}: {e}', 'gated': True, 'repo': repo}) + '\n')
