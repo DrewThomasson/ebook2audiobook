@@ -832,10 +832,34 @@ audio:-moz-read-only {
 	transform: none !important;
 	flex: 0 0 auto !important;
 }
+/* the list as wide as its longest voice label: header.js fit_block_voice_lists() sets --e2a-block-voice-width, the
+   input takes it, the list and the .form gradio wraps it in follow their content (flex-basis 0% kept them at
+   min_width). On a narrow screen the list shrinks, the name cut with … */
+.accordion-block-options > .form:has(> .accordion-block-voice-list), .accordion-block-voice-list {
+	flex-basis: auto !important;
+}
+.accordion-block-voice-list .secondary-wrap {
+	min-width: 0 !important;
+}
 .accordion-block-voice-list input {
-	flex: 1 1 0% !important;
+	flex: 0 1 auto !important;
+	width: var(--e2a-block-voice-width, 100px) !important;
 	min-width: 0 !important;
 	text-overflow: ellipsis !important;
+}
+/* header.js fit_block_voice_lists(): the voice labels one per line, in the font of the list input, its width the longest.
+   Fixed: a long label widens no page scroll */
+#gr_blocks_voice_sizer {
+	position: fixed !important;
+	top: 0 !important;
+	left: 0 !important;
+	width: max-content !important;
+	height: 0 !important;
+	overflow: hidden !important;
+	visibility: hidden !important;
+	pointer-events: none !important;
+	white-space: pre !important;
+	font-size: var(--input-text-size) !important;
 }
 .gr-blocks-buttons {
 	display: flex !important;
@@ -875,7 +899,16 @@ audio:-moz-read-only {
 	border-radius: 9px !important;
 }
 .accordion-block-voice-play {
+	margin-left: 30px !important;
+	margin-right: 30px !important;
 	border-radius: 9px !important;
+}
+/* phones: the options row of a block (☑ ▶ voice ↺) fits without the side margins of the ▶ and the ↺ */
+@media (max-width: 640px) {
+	.accordion-block-voice-play, .accordion-block-reset {
+		margin-left: 0 !important;
+		margin-right: 0 !important;
+	}
 }
 .spinner {
 	margin: 15px auto !important;

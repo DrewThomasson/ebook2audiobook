@@ -729,7 +729,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     type='value',
                                     interactive=True,
                                     scale=0,
-                                    min_width=160
+                                    min_width=100
                                 )
                                 acc_reset_btn = gr.Button(
                                     '↺',
@@ -836,6 +836,7 @@ def build_interface(args:dict)->gr.Blocks:
             gr_save_session = gr.JSON(elem_id='gr_save_session', visible='hidden')
             gr_tooltips_data = gr.JSON(elem_id='gr_tooltips_data', visible='hidden')
             gr_upload_text_data = gr.JSON(elem_id='gr_upload_text_data', visible='hidden')
+            gr_blocks_voice_labels = gr.JSON(elem_id='gr_blocks_voice_labels', visible='hidden')
             
             gr_event = gr.Number(value=0, visible=False, precision=0)
             gr_blocks_event = gr.Number(value=0, visible=False, precision=0)
@@ -3709,8 +3710,10 @@ def build_interface(args:dict)->gr.Blocks:
                                 updates.append(gr.update())
                         end = min(start + page_size, len(blocks))
                         header = gr.update(value=legends['gr_blocks_header'].format(start=start, end=end-1, total=len(blocks)-1))
-                        return (*updates, header, expands)
-                return tuple(gr.update() for _ in range(len(blocks_components_flat) + 2))
+                        # the labels of the block voice lists: header.js fit_block_voice_lists() sizes the lists to the longest
+                        voice_labels = gr.update(value=[str(label) for label, value in voice_options])
+                        return (*updates, header, expands, voice_labels)
+                return tuple(gr.update() for _ in range(len(blocks_components_flat) + 3))
 
             def _navigate(session_id:str, page:int, blocks:list[dict], direction:int, *args)->tuple:
                 new_blocks = _collect_page(page, blocks, *args)
@@ -3766,7 +3769,7 @@ def build_interface(args:dict)->gr.Blocks:
                     error = f'_edit_blocks(): {e}'
                     exception_alert(session_id, error)
                 n = len(blocks_components_flat) + 1
-                return tuple(gr.update() for _ in range(9 + n + 1))
+                return tuple(gr.update() for _ in range(9 + n + 2))
 
             def _click_reset_block(session_id:str, block_id:int)->dict:
                 session = context.get_session(session_id)
@@ -4111,7 +4114,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_blocks_data, gr_blocks_page,
                 gr_blocks_back_btn, gr_blocks_next_btn,
                 gr_blocks_cancel_btn, gr_blocks_confirm_btn,
-                *blocks_components_flat, gr_blocks_header, gr_blocks_expands
+                *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels
             ]
             outputs_restore_interface = [
                 gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_ebook_src, gr_ebook_textarea, gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_device, gr_language,
@@ -5172,7 +5175,7 @@ def build_interface(args:dict)->gr.Blocks:
                         ).then(
                             fn=_populate_page,
                             inputs=[gr_session, gr_blocks_page, gr_blocks_data],
-                            outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands],
+                            outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels],
                             show_progress_on=[gr_progress]
                         )
                     )
@@ -5231,6 +5234,12 @@ def build_interface(args:dict)->gr.Blocks:
                 outputs=None,
                 js='(audio, event)=>window.play_block_voice_loaded(audio, event)'
             )
+            gr_blocks_voice_labels.change(
+                fn=None,
+                inputs=[gr_blocks_voice_labels],
+                outputs=None,
+                js='(labels)=>window.fit_block_voice_lists(labels)'
+            )
             gr_blocks_back_btn.click(
                 fn=lambda session_id, page, blocks, *args: _navigate(session_id, page, blocks, -1, *args),
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
@@ -5239,7 +5248,7 @@ def build_interface(args:dict)->gr.Blocks:
             ).then(
                 fn=_populate_page,
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data],
-                outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands],
+                outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels],
                 show_progress_on=[gr_blocks_nav]
             )
             gr_blocks_next_btn.click(
@@ -5250,7 +5259,7 @@ def build_interface(args:dict)->gr.Blocks:
             ).then(
                 fn=_populate_page,
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data],
-                outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands],
+                outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels],
                 show_progress_on=[gr_blocks_nav]
             )
             #############
