@@ -676,7 +676,9 @@ def build_interface(args:dict)->gr.Blocks:
 
             gr_blocks_page = gr.Number(value=0, visible=False, precision=0)
             gr_blocks_data = gr.State([])
-            gr_blocks_expands = gr.State([False] * page_size)
+            # the blocks open on the page: read from the page by header.js get_blocks_expands() (js= of the events that
+            # collect the page) instead of an expand / collapse event on each block, which made every opening slow
+            gr_blocks_expands = gr.JSON(value=[False] * page_size, visible=False)
 
             with gr.Group(visible=False, elem_id='gr_group_blocks', elem_classes='gr-group-main') as gr_group_blocks:
                 gr_blocks_markdown = gr.Markdown(elem_id='gr_blocks_markdown', elem_classes=['gr-markdown'], value='')
@@ -769,30 +771,6 @@ def build_interface(args:dict)->gr.Blocks:
                                 js=f'(voice)=>{{window.stop_block_voice_play({i});return voice;}}',
                                 show_progress='hidden'
                             )
-                        acc.expand(
-                            fn=lambda expands, _i=i: (
-                                [
-                                    expands[j] if j != _i else True
-                                    for j in range(page_size)
-                                ],
-                                gr.Accordion(open=True)
-                            ),
-                            inputs=[gr_blocks_expands],
-                            outputs=[gr_blocks_expands, acc],
-                            show_progress='hidden'
-                        )
-                        acc.collapse(
-                            fn=lambda expands, _i=i: (
-                                [
-                                    expands[j] if j != _i else False
-                                    for j in range(page_size)
-                                ],
-                                gr.Accordion(open=False)
-                            ),
-                            inputs=[gr_blocks_expands],
-                            outputs=[gr_blocks_expands, acc],
-                            show_progress='hidden'
-                        )
                         block_components.append((acc, acc_keep, acc_voice_list, acc_text, acc_voice_play_btn))
 
                 with gr.Row(elem_id='gr_row_buttons', visible=True) as gr_row_buttons:
@@ -3693,10 +3671,13 @@ def build_interface(args:dict)->gr.Blocks:
                                 b = blocks[idx]
                                 exp = b.get('expand', False)
                                 expands.append(exp)
+                                # the keep state on the block itself: gradio mounts the checkbox at the first opening of the
+                                # block, the border of a block never opened comes from this class (header.css)
+                                acc_classes = ['accordion-block-even' if i % 2 == 0 else 'accordion-block-odd', 'accordion-block-keep-on' if b['keep'] else 'accordion-block-keep-off']
                                 if with_open:
-                                    updates.append(gr.update(label=legends['block_label'].format(idx=idx), visible=True, open=exp))
+                                    updates.append(gr.update(label=legends['block_label'].format(idx=idx), visible=True, open=exp, elem_classes=acc_classes))
                                 else:
-                                    updates.append(gr.update(label=legends['block_label'].format(idx=idx), visible=True))
+                                    updates.append(gr.update(label=legends['block_label'].format(idx=idx), visible=True, elem_classes=acc_classes))
                                 updates.append(gr.update(value=b['keep']))
                                 updates.append(gr.update(value=b.get('voice'), choices=voice_options))
                                 updates.append(gr.update(value=b['text']))
@@ -5182,6 +5163,11 @@ def build_interface(args:dict)->gr.Blocks:
                 ),
                 always=False
             )
+            # js= of the events that collect the blocks page: their inputs as they are, but gr_blocks_expands (at pos), the
+            # blocks open on the page, read from the page by header.js get_blocks_expands()
+            def js_blocks_expands(pos:int)->str:
+                return f'(...args)=>{{args[{pos}]=window.get_blocks_expands?.({page_size})??args[{pos}];return args;}}'
+
             _chain_enable(
                 gr_blocks_cancel_btn.click(
                     fn=lambda: (gr.update(interactive=False), gr.update(interactive=False)),
@@ -5192,7 +5178,8 @@ def build_interface(args:dict)->gr.Blocks:
                     fn=_click_gr_blocks_cancel_btn,
                     inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
                     outputs=[gr_convert_btn, gr_group_main, gr_audiobook_list, gr_group_blocks, gr_blocks_data],
-                    show_progress_on=[gr_progress]
+                    show_progress_on=[gr_progress],
+                    js=js_blocks_expands(3)
                 ),
                 always=True
             )
@@ -5201,12 +5188,14 @@ def build_interface(args:dict)->gr.Blocks:
                     fn=lambda page, blocks, expands, *args: _collect_page(page, blocks, expands, *args),
                     inputs=[gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
                     outputs=[gr_blocks_data],
-                    show_progress_on=[gr_progress]
+                    show_progress_on=[gr_progress],
+                    js=js_blocks_expands(2)
                 ).then(
                     fn=_click_gr_blocks_confirm_btn,
                     inputs=[gr_session, gr_blocks_event, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
                     outputs=[gr_blocks_cancel_btn, gr_blocks_confirm_btn, gr_group_main, gr_group_blocks, gr_audiobook_list, gr_blocks_event],
-                    show_progress_on=[gr_progress]
+                    show_progress_on=[gr_progress],
+                    js=js_blocks_expands(4)
                 )
             )
             _chain_enable(
@@ -5244,7 +5233,8 @@ def build_interface(args:dict)->gr.Blocks:
                 fn=lambda session_id, page, blocks, *args: _navigate(session_id, page, blocks, -1, *args),
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
                 outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn],
-                show_progress_on=[gr_blocks_nav]
+                show_progress_on=[gr_blocks_nav],
+                js=js_blocks_expands(3)
             ).then(
                 fn=_populate_page,
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data],
@@ -5255,7 +5245,8 @@ def build_interface(args:dict)->gr.Blocks:
                 fn=lambda session_id, page, blocks, *args: _navigate(session_id, page, blocks, 1, *args),
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
                 outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn],
-                show_progress_on=[gr_blocks_nav]
+                show_progress_on=[gr_blocks_nav],
+                js=js_blocks_expands(3)
             ).then(
                 fn=_populate_page,
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data],

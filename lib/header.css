@@ -354,6 +354,14 @@ span[data-testid="block-info"] {
 [id^="block_"]:has(input[type="checkbox"]:not(:checked)) > div {
 	background-color: rgba(239, 68, 68, 0.08) !important;
 }
+/* a block never opened has no checkbox yet (gradio mounts the content of an accordion at its first opening): its keep
+   state from the server (lib/gradio.py _populate_page()), the checkbox rules above win once it is there */
+.accordion-block-keep-on {
+	border-left: 3px solid #22c55e !important;
+}
+.accordion-block-keep-off {
+	border-left: 3px solid #ef4444 !important;
+}
 /* Html elements */
 #gr_ebook_textarea {
 	height: auto !important;

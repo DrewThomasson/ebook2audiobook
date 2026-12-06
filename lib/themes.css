@@ -85,6 +85,12 @@
 	html[data-e2a-mode] [id^="block_"]:has(input[type="checkbox"]:not(:checked)) > div {
 		background-color: color-mix(in srgb, var(--e2a-danger) 8%, transparent) !important;
 	}
+	html[data-e2a-mode] .accordion-block-keep-on {
+		border-left-color: var(--e2a-ok) !important;
+	}
+	html[data-e2a-mode] .accordion-block-keep-off {
+		border-left-color: var(--e2a-danger) !important;
+	}
 	/* Rating (lib/gradio.py _show_rating) */
 	html[data-e2a-mode] .gr-rating-star {
 		color: var(--e2a-star) !important;
