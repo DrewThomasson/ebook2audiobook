@@ -823,7 +823,7 @@ audio:-moz-read-only {
 }
 .accordion-block-voice-list {
 	margin: auto !important;
-	padding: 0 0 0 16px !important;
+	padding: 0 !important;
 }
 /* gradio lays the ▾ over the end of the input (absolute, right: 20px), a long voice name ran under it: the ▾ beside
    the name instead, the name cut with … */
