@@ -679,6 +679,10 @@ def build_interface(args:dict)->gr.Blocks:
             # the blocks open on the page: read from the page by header.js get_blocks_expands() (js= of the events that
             # collect the page) instead of an expand / collapse event on each block, which made every opening slow
             gr_blocks_expands = gr.JSON(value=[False] * page_size, visible=False)
+            # the voice data of the blocks page for header.js set_blocks_voice_data(): labels, the voice labels (the lists as
+            # wide as the longest), files, the voice sample of each block in gradio's cache, played by the ▶ with no server
+            # event (header.js click_block_voice_play()). slot and file: the sample of one block, after a voice change
+            gr_blocks_voice_data = gr.JSON(value={}, visible=False)
 
             with gr.Group(visible=False, elem_id='gr_group_blocks', elem_classes='gr-group-main') as gr_group_blocks:
                 gr_blocks_markdown = gr.Markdown(elem_id='gr_blocks_markdown', elem_classes=['gr-markdown'], value='')
@@ -687,10 +691,6 @@ def build_interface(args:dict)->gr.Blocks:
                     gr_blocks_header = gr.Markdown('', elem_id='gr_blocks_header')
                     gr_blocks_next_btn = gr.Button('▶', elem_id='gr_blocks_next_btn', interactive=False, scale=1)
 
-                # one hidden player for the ▶ of every block voice list (header.js click_block_voice_play()): one sample at a time,
-                # gr_blocks_voice_event the load number the server sends back with the voice it loads
-                gr_blocks_voice_player_hidden = gr.Audio(elem_id='gr_blocks_voice_player_hidden', type='filepath', interactive=False, waveform_options=gr.WaveformOptions(show_recording_waveform=False), container=False, visible=True, show_label=False)
-                gr_blocks_voice_event = gr.Number(value=0, visible=False, precision=0)
                 block_components = []
                 with gr.Column(elem_id='gr_column_blocks', elem_classes=['gr-col']):
                     for i in range(page_size):
@@ -755,19 +755,12 @@ def build_interface(args:dict)->gr.Blocks:
                                 inputs=[gr_session],
                                 outputs=[acc_text]
                             )
-                            # js= first: the voice already in the player plays or pauses there and None goes to the server,
-                            # another one goes with its load number
-                            acc_voice_play_btn.click(
-                                fn=lambda session_id, voice, event: _click_block_voice_play(session_id, voice, event),
-                                inputs=[gr_session, acc_voice_list, gr_blocks_voice_event],
-                                outputs=[gr_blocks_voice_player_hidden, gr_blocks_voice_event],
-                                js=f'(session_id, voice, event)=>window.click_block_voice_play({i}, session_id, voice, event)',
-                                show_progress='hidden'
-                            )
+                            # the ▶ runs no event: header.js click_block_voice_play() plays the sample of the block (gr_blocks_voice_data
+                            # files), a voice change sends the sample of the new voice
                             acc_voice_list.input(
-                                fn=lambda voice: gr.update(visible=voice is not None),
+                                fn=lambda voice, _i=i: (gr.update(visible=voice is not None), {'slot': _i, 'file': _block_voice_file(voice)}),
                                 inputs=[acc_voice_list],
-                                outputs=[acc_voice_play_btn],
+                                outputs=[acc_voice_play_btn, gr_blocks_voice_data],
                                 js=f'(voice)=>{{window.stop_block_voice_play({i});return voice;}}',
                                 show_progress='hidden'
                             )
@@ -814,7 +807,6 @@ def build_interface(args:dict)->gr.Blocks:
             gr_save_session = gr.JSON(elem_id='gr_save_session', visible='hidden')
             gr_tooltips_data = gr.JSON(elem_id='gr_tooltips_data', visible='hidden')
             gr_upload_text_data = gr.JSON(elem_id='gr_upload_text_data', visible='hidden')
-            gr_blocks_voice_labels = gr.JSON(elem_id='gr_blocks_voice_labels', visible='hidden')
             
             gr_event = gr.Number(value=0, visible=False, precision=0)
             gr_blocks_event = gr.Number(value=0, visible=False, precision=0)
@@ -3658,13 +3650,27 @@ def build_interface(args:dict)->gr.Blocks:
                     exception_alert(session_id, error)
                 return gr.update(), event, gr.update(), gr.update(), gr.update()
 
-            def _populate_page(session_id:str, page:int, blocks:list[dict], with_open:bool=True)->tuple:
+            def _block_voice_file(voice:str|None)->str|None:
+                # the voice sample in gradio's cache (served at /gradio_api/file=), played by the ▶ of a block with no server
+                # event (header.js click_block_voice_play()). Only a voice of the lists: the value comes from the browser
+                try:
+                    if voice and any(v == voice for _, v in voice_options) and os.path.isfile(voice):
+                        return gr_blocks_voice_data.move_resource_to_block_cache(voice)
+                except Exception as e:
+                    print(f'_block_voice_file(): {e}')
+                return None
+
+            def _populate_page(session_id:str, page:int, blocks:list[dict], with_open:bool=True, with_choices:bool=True)->tuple:
+                # with_choices: the voice lists get their choices, the voice labels go to header.js. Not when paging (◀ ▶):
+                # the voices cannot change while the blocks are shown, gradio keeps the choices sent before
                 session = context.get_session(session_id)
                 if session and session.get('id', False):
                     if session['status'] in [status_tags['EDIT']]:
                         start = int(page) * page_size
                         updates = []
                         expands = []
+                        files = []
+                        voice_files = {}
                         for i in range(page_size):
                             idx = start + i
                             if idx < len(blocks):
@@ -3679,11 +3685,19 @@ def build_interface(args:dict)->gr.Blocks:
                                 else:
                                     updates.append(gr.update(label=legends['block_label'].format(idx=idx), visible=True, elem_classes=acc_classes))
                                 updates.append(gr.update(value=b['keep']))
-                                updates.append(gr.update(value=b.get('voice'), choices=voice_options))
+                                if with_choices:
+                                    updates.append(gr.update(value=b.get('voice'), choices=voice_options))
+                                else:
+                                    updates.append(gr.update(value=b.get('voice')))
                                 updates.append(gr.update(value=b['text']))
                                 updates.append(gr.update(visible=b.get('voice') is not None))
+                                voice = b.get('voice')
+                                if voice not in voice_files:
+                                    voice_files[voice] = _block_voice_file(voice)
+                                files.append(voice_files[voice])
                             else:
                                 expands.append(False)
+                                files.append(None)
                                 updates.append(gr.update(visible=False))
                                 updates.append(gr.update())
                                 updates.append(gr.update())
@@ -3691,9 +3705,10 @@ def build_interface(args:dict)->gr.Blocks:
                                 updates.append(gr.update())
                         end = min(start + page_size, len(blocks))
                         header = gr.update(value=legends['gr_blocks_header'].format(start=start, end=end-1, total=len(blocks)-1))
-                        # the labels of the block voice lists: header.js fit_block_voice_lists() sizes the lists to the longest
-                        voice_labels = gr.update(value=[str(label) for label, value in voice_options])
-                        return (*updates, header, expands, voice_labels)
+                        voice_data = {'files': files}
+                        if with_choices:
+                            voice_data['labels'] = [str(label) for label, value in voice_options]
+                        return (*updates, header, expands, voice_data)
                 return tuple(gr.update() for _ in range(len(blocks_components_flat) + 3))
 
             def _navigate(session_id:str, page:int, blocks:list[dict], direction:int, *args)->tuple:
@@ -3717,6 +3732,11 @@ def build_interface(args:dict)->gr.Blocks:
                     gr.update(interactive=new_page > 0),
                     gr.update(interactive=new_page < max_page),
                 )
+
+            def _navigate_page(session_id:str, page:int, blocks:list[dict], direction:int, *args)->tuple:
+                # ◀ ▶: the page collected and the next one shown in one event, each event costs gradio a pass over the page
+                new_blocks, new_page, back_update, next_update = _navigate(session_id, page, blocks, direction, *args)
+                return (new_blocks, new_page, back_update, next_update, *_populate_page(session_id, new_page, new_blocks, with_choices=False))
 
             def _edit_blocks(session_id:str)->tuple:
                 try:
@@ -3758,21 +3778,6 @@ def build_interface(args:dict)->gr.Blocks:
                     text = session['blocks_orig']['blocks'][block_id]['text']
                     return gr.update(value=text)
                 return gr.update()
-
-            def _click_block_voice_play(session_id:str, voice:str|None, event:int)->tuple:
-                # None: header.js click_block_voice_play() plays or pauses the voice already in the player. event, the load
-                # number, goes back even when nothing loads: header.js play_block_voice_loaded() ends that load
-                if voice is None:
-                    return gr.update(), gr.update()
-                try:
-                    session = context.get_session(session_id)
-                    if session and session.get('id', False):
-                        if os.path.isfile(voice):
-                            return gr.update(value=voice), event
-                except Exception as e:
-                    error = f'_click_block_voice_play(): {e}'
-                    exception_alert(session_id, error)
-                return gr.update(value=None), event
 
             def _collect_page(page:int, blocks:list[dict], *args)->list[dict]:
                 expands = args[0]
@@ -4095,7 +4100,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_blocks_data, gr_blocks_page,
                 gr_blocks_back_btn, gr_blocks_next_btn,
                 gr_blocks_cancel_btn, gr_blocks_confirm_btn,
-                *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels
+                *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_data
             ]
             outputs_restore_interface = [
                 gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_ebook_src, gr_ebook_textarea, gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_device, gr_language,
@@ -5156,7 +5161,7 @@ def build_interface(args:dict)->gr.Blocks:
                         ).then(
                             fn=_populate_page,
                             inputs=[gr_session, gr_blocks_page, gr_blocks_data],
-                            outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels],
+                            outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_data],
                             show_progress_on=[gr_progress]
                         )
                     )
@@ -5217,41 +5222,25 @@ def build_interface(args:dict)->gr.Blocks:
                 js='()=>{window.load_vtt();}'
             )
             ###########
-            gr_blocks_voice_event.change(
+            gr_blocks_voice_data.change(
                 fn=None,
-                inputs=[gr_blocks_voice_player_hidden, gr_blocks_voice_event],
+                inputs=[gr_blocks_voice_data],
                 outputs=None,
-                js='(audio, event)=>window.play_block_voice_loaded(audio, event)'
-            )
-            gr_blocks_voice_labels.change(
-                fn=None,
-                inputs=[gr_blocks_voice_labels],
-                outputs=None,
-                js='(labels)=>window.fit_block_voice_lists(labels)'
+                js='(data)=>window.set_blocks_voice_data(data)'
             )
             gr_blocks_back_btn.click(
-                fn=lambda session_id, page, blocks, *args: _navigate(session_id, page, blocks, -1, *args),
+                fn=lambda session_id, page, blocks, *args: _navigate_page(session_id, page, blocks, -1, *args),
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
-                outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn],
+                outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn, *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_data],
                 show_progress_on=[gr_blocks_nav],
                 js=js_blocks_expands(3)
-            ).then(
-                fn=_populate_page,
-                inputs=[gr_session, gr_blocks_page, gr_blocks_data],
-                outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels],
-                show_progress_on=[gr_blocks_nav]
             )
             gr_blocks_next_btn.click(
-                fn=lambda session_id, page, blocks, *args: _navigate(session_id, page, blocks, 1, *args),
+                fn=lambda session_id, page, blocks, *args: _navigate_page(session_id, page, blocks, 1, *args),
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
-                outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn],
+                outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn, *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_data],
                 show_progress_on=[gr_blocks_nav],
                 js=js_blocks_expands(3)
-            ).then(
-                fn=_populate_page,
-                inputs=[gr_session, gr_blocks_page, gr_blocks_data],
-                outputs=[*blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_labels],
-                show_progress_on=[gr_blocks_nav]
             )
             #############
             gr_save_session.change(

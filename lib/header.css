@@ -639,7 +639,7 @@ audio:-moz-read-only {
 	height: 60px !important;
 }
 #gr_session_update, #gr_restore_session, #gr_save_session,
-#gr_audiobook_vtt, #gr_playback_time, #gr_voice_player_hidden, #gr_blocks_voice_player_hidden {
+#gr_audiobook_vtt, #gr_playback_time, #gr_voice_player_hidden {
 	display: none !important;
 }
 #gr_blocks_nav {
