@@ -124,14 +124,21 @@ def main()->int:
         return 1
     proto.write(json.dumps({'ready': True, 'samplerate': sampling_rate, 'device': str(model_device)}) + '\n')
 
-    class CapFlag(logging.Handler):
-        # upstream reports a generation that ended on max_new_token through its logger only
+    class GenerationFlags(logging.Handler):
+        # upstream reports a generation that ended on max_new_token, or on its very first token, through its logger only
         def emit(self, record:logging.LogRecord)->None:
-            if record.getMessage().startswith('incomplete result'):
-                self.hit = True
+            message = record.getMessage()
+            if message.startswith('incomplete result'):
+                self.capped = True
+            elif message.startswith('unexpected end'):
+                self.first_token_end = True
 
-    cap_flag = CapFlag()
-    logger.addHandler(cap_flag)
+    gen_flags = GenerationFlags()
+    logger.addHandler(gen_flags)
+    # a generation that ends on its first token is sampled again at most this many times in all: upstream's own
+    # regeneration (ensure_non_empty) calls itself with no limit, and a prompt the model always ends at once (seen on
+    # the macOS runner) recursed until RecursionError, with no word of why
+    first_token_attempts = 5
     ref_languages = None
     refs = {}
 
@@ -243,15 +250,24 @@ def main()->int:
                 top_P=float(req.get('top_p', 0.7)),
                 repetition_penalty=float(req.get('repetition_penalty', 1.05)),
                 max_new_token=max_new_tokens,
-                show_tqdm=False
+                show_tqdm=False,
+                # off: a generation ended on its first token comes back empty, sampled again below a bounded number of times
+                ensure_non_empty=False
             )
-            cap_flag.hit = False
-            wavs = chat.infer([text], lang=req.get('language'), skip_refine_text=True, split_text=False, params_infer_code=params)
-            audio = np.asarray(wavs[0] if len(wavs) else [], dtype=np.float32).reshape(-1)
+            for _ in range(first_token_attempts):
+                gen_flags.capped = gen_flags.first_token_end = False
+                wavs = chat.infer([text], lang=req.get('language'), skip_refine_text=True, split_text=False, params_infer_code=params)
+                audio = np.asarray(wavs[0] if len(wavs) else [], dtype=np.float32).reshape(-1)
+                if audio.size or not gen_flags.first_token_end:
+                    break
             if audio.size == 0:
+                if gen_flags.first_token_end:
+                    # what the model was given: the sentence as upstream normalizes it, after the voice's transcript
+                    normalized = chat.normalizer(text, True, True, req.get('language'))
+                    raise ValueError(f"ChatTTS ended the speech on its first token {first_token_attempts} times in a row for: {text[:80]} (normalized: {normalized[:80]!r}, voice transcript: {ref['txt_smp'][:80]!r})")
                 raise ValueError(f'no audio generated for: {text[:80]}')
             sf.write(req['file'], audio, sampling_rate, subtype='FLOAT')
-            reply = {'ok': True, 'file': req['file'], 'samplerate': sampling_rate, 'samples': int(audio.shape[0]), 'capped': cap_flag.hit}
+            reply = {'ok': True, 'file': req['file'], 'samplerate': sampling_rate, 'samples': int(audio.shape[0]), 'capped': gen_flags.capped}
         except Exception as e:
             # no retry here: e2a's convert() returns False and core.py unloads the
             # engine, which closes stdin and ends this process.

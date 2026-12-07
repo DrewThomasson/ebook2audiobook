@@ -669,12 +669,14 @@ default_engine_settings = {
         # the device's PyTorch index (--torch-backend, e2a's detected tag) or e2a's DeviceInstaller as fallback.
         # requests: ChatTTS.utils imports it, setup.py misses it (upstream fixed requirements.txt only); accelerate:
         # the worker loads the GPT straight onto the GPU (device_map, transformers needs it), no host copy first;
-        # transformers 5.0.0 left out: its Whisper pipeline breaks the reference transcription (see F5-TTS);
+        # transformers 5.0.0 left out: its Whisper pipeline breaks the reference transcription (see F5-TTS); below
+        # 5.40: upstream's GPT loop hands LlamaModel past_key_values and reads it back from its output, which 5.26
+        # already warns is renamed cache and removed in 5.40;
         # soundfile / soxr cut and resample the voice references; hf_xet as for GPT-SoVITS (windows reports AMD64, so
         # huggingface_hub's own marker misses it)
         "requirements_file": "setup.py",
         "requirements_exclude": [],
-        "requirements_extra": ["requests", "accelerate", "transformers!=5.0.0", "soundfile", "soxr", "hf_xet>=1.1.3,<2.0.0; sys_platform == 'win32'"],
+        "requirements_extra": ["requests", "accelerate", "transformers!=5.0.0,<5.40", "soundfile", "soxr", "hf_xet>=1.1.3,<2.0.0; sys_platform == 'win32'"],
         # every package installs as a wheel, so no platform ever needs a compiler; encodec (vocos' dependency) only
         # exists as a pure-python source
         "packages_sdist": ["encodec"],
