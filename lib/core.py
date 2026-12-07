@@ -2033,9 +2033,12 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             return s
         n = float(s) if '.' in s else int(s)
         if is_num2words_compat:
-            return num2words(n, lang=(lang_iso1 or 'en'))
-        else:
-            return math2words(s, lang, lang_iso1, tts_engine, is_num2words_compat)
+            try:
+                return num2words(n, lang=(lang_iso1 or 'en'))
+            except OverflowError:
+                # beyond num2words' range for this language: math2words reads it digit by digit
+                pass
+        return math2words(s, lang, lang_iso1, tts_engine, is_num2words_compat)
 
     try:
         msg = legends['msg_parsing_doc'].format(idx=idx)
@@ -2736,9 +2739,13 @@ def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:
             return fallback
         if is_num2words_compat:
             new_lang_iso1 = (lang_iso1 or 'en').replace('zh', 'zh_CN')
-            return num2words(num, lang=new_lang_iso1)
-        else:
-            return ' '.join(dec_word if ch == '.' else phoneme_map.get(ch, ch) for ch in clean)
+            try:
+                return num2words(num, lang=new_lang_iso1)
+            except OverflowError:
+                # num2words has its own range per language, far below max_single_value for some (te, kn: under
+                # 10**10, ta, ml: 10**14): a number beyond it is read digit by digit
+                pass
+        return ' '.join(dec_word if ch == '.' else phoneme_map.get(ch, ch) for ch in clean)
 
     def _clean_single_num(num_str:str)->str:
         clean = parse_number(num_str, lang)

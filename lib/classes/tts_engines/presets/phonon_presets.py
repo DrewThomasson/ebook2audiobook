@@ -1,7 +1,7 @@
 from lib.conf_models import TTS_ENGINES, default_engine_settings
 
 # Phonon checkpoints per language (gradium, Hugging Face): English is Phonon 31m (Apache 2.0, public), the others the
-# per-language Phonon 40m (CC BY-NC 4.0, gated with auto-approved conditions: the account of e2a's HF_TOKEN accepts them
+# per-language Phonon 40m (CC BY-NC 4.0, gated with auto-approved conditions: the account of e2a's shared token accepts them
 # once). Voices: gradium/phonon-voices catalog ids (embeddings, no cloning) -> (id, gender), upstream's order; the first of
 # a gender is the built-in voice a voice file of that gender is converted from, gender None is never picked for it.
 # Keep the keys in sync with default_engine_settings[TTS_ENGINES['PHONON']]['languages'].

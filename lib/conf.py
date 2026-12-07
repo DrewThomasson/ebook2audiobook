@@ -1,5 +1,6 @@
-import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, subprocess
+import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, functools, subprocess
 from pathlib import Path
+from typing import Any, Callable
 
 debug_mode = False
 
@@ -36,7 +37,7 @@ cli_options = [
 
 workflow_id = 'ba800d22-ee51-11ef-ac34-d4ae52cfd9ce'
 fernet_key = '0TkxI0iP0jmhT0vJ-AUpM2U4SAX3urVtrx1q8lwTynI='
-fernet_data = b'gAAAAABptJuHZS_rMQRTmqzy-i5UFTh6HqcbklSV6oZsRpZXa7uSEveAMv1daIFzzeeWZW0wDV-frFlzk_gJPc5tr_YVKW-Eg8evw9Wll1rWrvIAfT0YQywaUe188qP1dg-GOJDM7Ul1'
+fernet_data = b'gAAAAABrFLVgTGOyr_0-nj0vm-sapT5fFqIx2X89KVIuBVCxVZ3jC7LiTMhWT5j7fe1qFubYZHIG7eu5Wu-EKtcnR2HhbM1pJa1xGjd0v8GJvK_r0XGrYRvple6dWtR7pgZdW-huoebn'
 
 # ---------------------------------------------------------------------
 # Version and runtime config
@@ -374,6 +375,24 @@ def std_streams_utf8()->None:
             pass
 std_streams_utf8()
 
+# The launchers start this interpreter with PYTHONUTF8=1: every text mode subprocess pipe then decodes as utf-8, those of
+# third-party packages too. Windows programs print paths and messages in the ANSI / OEM code page (cp1251, cp866,
+# cp936...): a strict decode raised UnicodeDecodeError in Popen's reader thread and the caller got None for that output
+# (crash report 9b817267de6f4244: coqui-tts runs espeak-ng with capture_output and text=True / encoding='utf8', a cp1251
+# user path in its stderr). A pipe opened in text mode without an errors= of its own decodes with errors='replace'
+def subprocess_text_errors()->None:
+    init = subprocess.Popen.__init__
+    if getattr(init, 'e2a_text_errors', False):
+        return
+    @functools.wraps(init)
+    def popen_init(self, *args, **kwargs)->None:
+        if kwargs.get('errors') is None and (kwargs.get('text') or kwargs.get('encoding') or kwargs.get('universal_newlines')):
+            kwargs['errors'] = 'replace'
+        init(self, *args, **kwargs)
+    popen_init.e2a_text_errors = True
+    subprocess.Popen.__init__ = popen_init
+subprocess_text_errors()
+
 # ---------------------------------------------------------------------
 # Proxy bypass
 # ---------------------------------------------------------------------
@@ -615,6 +634,39 @@ def ssl_patch()->None:
     ssl._create_default_https_context = _create_https_context
 
 ssl_patch()
+
+# ---------------------------------------------------------------------
+# Hugging Face token
+# ---------------------------------------------------------------------
+def hf_token_setup()->None:
+    # e2a's shared token goes to E2A_HF_TOKEN, never to HF_TOKEN: downloads go anonymously, or with the user's own
+    # HF_TOKEN when they set one, so public models count against the user's own IP or account, not against the egress
+    # quota of e2a's shared account (every e2a install downloading through it hit the Hub's "large amount of egress"
+    # warning). hf_gated() sends e2a's token only to the gated repos that refuse the first request
+    from cryptography.fernet import Fernet
+    os.environ['E2A_HF_TOKEN'] = Fernet(fernet_key.encode('utf-8')).decrypt(fernet_data).decode('utf-8')
+
+def hf_refused(exc:BaseException)->bool:
+    # a gated repo refusing the request (anonymous: 401, a token whose account did not accept its conditions: 403):
+    # huggingface_hub's GatedRepoError anywhere in the chain, as is or wrapped (transformers raises an OSError from it)
+    cur, depth = exc, 0
+    while cur is not None and depth < 8:
+        if type(cur).__name__ == 'GatedRepoError':
+            return True
+        cur, depth = cur.__cause__ or cur.__context__, depth + 1
+    return False
+
+def hf_gated(call:Callable, *args:Any, **kwargs:Any)->Any:
+    # call(*args, **kwargs), a huggingface_hub request taking a token (hf_hub_download, snapshot_download,
+    # get_hf_file_metadata...) or a wrapper passing it through: as is first, again with e2a's shared token when a
+    # gated repo refused it
+    try:
+        return call(*args, **kwargs)
+    except Exception as e:
+        token = os.environ.get('E2A_HF_TOKEN')
+        if not token or kwargs.get('token') == token or not hf_refused(e):
+            raise
+        return call(*args, **{**kwargs, 'token': token})
 
 # ---------------------------------------------------------------------
 # Global settings

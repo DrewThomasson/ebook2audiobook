@@ -29,6 +29,9 @@ class BugReporter:
     note_prefix = 'e2a note: '
     dll_error_re = re.compile(r'Error loading "([^"]+?\.(?:dll|pyd))"', re.IGNORECASE)
     pyd_error_re = re.compile(r'DLL load failed while importing (\w+)')
+    # an extension module whose first init failed and was swallowed, imported again (numpy >= 2.4 on a CPU below its
+    # x86-64-v2 baseline: crash report 6f6deab31c15347b): the first error is gone, the CPU says what it was
+    reinit_error_re = re.compile(r'cannot load module more than once per process')
     # the VC++ runtime torch's DLLs link, reported by dll_probe() with the copy and version this process got
     vc_runtime_dlls = ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
     selftest_timeout = 45
@@ -586,6 +589,8 @@ print(json.dumps(out))
             target = self.dll_target(text, payload.get('traceback') or '')
             if target:
                 runtime['dll_probe'] = self.dll_probe(target)
+            elif self.reinit_error_re.search(text):
+                runtime['cpu'] = self.cpu_features()
         if self.gpu_error_re.search(text):
             runtime['gpu_selftest'] = self.gpu_selftest(payload)
         return runtime
@@ -820,9 +825,11 @@ print(json.dumps(out))
     def stdio_gone(self, exc:BaseException)->bool:
         # the terminal (or the program reading the output through a pipe) was closed: print() itself raises,
         # BrokenPipeError / EPIPE on POSIX, EINVAL on Windows (ERROR_NO_DATA, the pipe is being closed), EBADF once the
-        # handle behind stdout is gone (console window closed under the running app, Windows ERROR_INVALID_HANDLE).
+        # handle behind stdout is gone (console window closed under the running app, Windows ERROR_INVALID_HANDLE),
+        # EIO on a POSIX tty hung up while the process lives on (SSH session dropped, terminal window closed, the app
+        # started with & or disown and its shell gone: the kernel then fails every write to that tty).
         # The main process never closes nor redirects fd 1/2 itself (only the engine workers do, in their own process)
-        if not isinstance(exc, OSError) or not (isinstance(exc, BrokenPipeError) or exc.errno in (errno.EPIPE, errno.EINVAL, errno.EBADF)):
+        if not isinstance(exc, OSError) or not (isinstance(exc, BrokenPipeError) or exc.errno in (errno.EPIPE, errno.EINVAL, errno.EBADF, errno.EIO)):
             return False
         frames = traceback.extract_tb(exc.__traceback__)
         line = (frames[-1].line or '').strip() if frames else ''

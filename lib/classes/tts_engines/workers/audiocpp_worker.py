@@ -28,16 +28,21 @@ import urllib.request, urllib.error
 # 3548dba2432446c8, 0d14b6a31d71a603)
 backtrace_line = re.compile(r'\((?:[^()\s]*\+0x[0-9a-fA-F]+)?\)\s*\[0x[0-9a-fA-F]+\]$|^\[0x[0-9a-fA-F]+\]$|^#\d+\s|^0x[0-9a-fA-F]+ in |^\d+\t|^\[New LWP |^\[New Thread |^\[Thread debugging |^\[Inferior \d|^Using host libthread_db ')
 
+# Windows NTSTATUS a native server dies with, by name. 0xc0000409 is the fail-fast abort() ends in, and so does an
+# uncaught C++ exception (vulkan-hpp's vk::DeviceLostError...), for which MSVC prints no what(): a death with nothing
+# printed reads as that (crash report 403420e07188f51f)
+ntstatus_names = {0xC0000005: 'access violation', 0xC000001D: 'illegal instruction', 0xC00000FD: 'stack overflow', 0xC0000135: 'DLL not found', 0xC0000374: 'heap corruption', 0xC0000409: 'abort / uncaught C++ exception'}
+
 def exit_label(code:int|None)->str:
     # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
-    # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex (0xc0000005 access violation, 0xc0000409 abort)
+    # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex with its name when known
     if code is not None and code < 0:
         try:
             return f'{code} {signal.Signals(-code).name}'
         except ValueError:
             pass
     if code is not None and code >= 0xC0000000:
-        return f'{code:#010x}'
+        return f'{code:#010x}' + (f' {ntstatus_names[code]}' if code in ntstatus_names else '')
     return str(code)
 
 def main()->int:
@@ -225,6 +230,9 @@ def main()->int:
             tail = ' | '.join(l for l in state['tail'] if l.strip())
             proto.write(json.dumps({'ready': False, 'error': f'audiocpp_server exited ({exit_label(server.poll())}): {tail}'}) + '\n')
             return 1
+        # /health answered: the tail starts over, a later death is told by what the server printed while serving, its
+        # load lines are no cause (crash report 403420e07188f51f, zonos2: the alert named its ready line as one)
+        state['tail'] = []
         def post(path:str, body:dict, timeout:float)->bytes:
             request = urllib.request.Request(base + path, data=json.dumps(body).encode('utf-8'), headers={'Content-Type': 'application/json'})
             try:
@@ -237,6 +245,10 @@ def main()->int:
                 except Exception:
                     pass
                 raise RuntimeError(f'{path}: HTTP {e.code} {detail[:400]}')
+            except Exception as e:
+                # the endpoint a lost connection happened on tells which model part died
+                e._e2a_request = path
+                raise
         try:
             with open(transcripts_file, 'r', encoding='utf-8') as f:
                 transcripts = json.load(f)
@@ -398,7 +410,8 @@ def main()->int:
                 continue
             try:
                 if server.poll() is not None:
-                    raise RuntimeError(f'audiocpp_server exited ({exit_label(server.poll())}): ' + ' | '.join(state['tail'][-5:]))
+                    tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
+                    raise RuntimeError(f'audiocpp_server exited ({exit_label(server.poll())})' + (f': {tail}' if tail else ''))
                 if args.vc_only and vc_op == 's2s':
                     s2s(os.path.abspath(req['source']), req['file'])
                     proto.write(json.dumps({'ok': True, 'file': req['file']}) + '\n')
@@ -471,7 +484,8 @@ def main()->int:
             except Exception as e:
                 # no retry here: e2a's convert() returns False and core.py unloads the engine, which closes
                 # stdin and ends this process (and the server with it)
-                error = f'{type(e).__name__}: {e}'
+                request = getattr(e, '_e2a_request', None)
+                error = f'{type(e).__name__} on {request}: {e}' if request else f'{type(e).__name__}: {e}'
                 # a server that aborted mid-request shows up as a lost connection: give it a moment to be reaped,
                 # then tell e2a so it can restart or leave that package
                 try:

@@ -23,9 +23,8 @@ for key, value in list(os.environ.items()):
 models_dir = target_dir
 tts_dir = os.path.join(models_dir, 'tts')
 os.makedirs(tts_dir, exist_ok=True)
-if not os.environ.get('HF_TOKEN'):
-    from cryptography.fernet import Fernet
-    os.environ['HF_TOKEN'] = Fernet(conf.fernet_key.encode('utf-8')).decrypt(conf.fernet_data).decode('utf-8')
+# e2a's shared token for gated repos only (run_job()), the user's own HF_TOKEN kept as is
+conf.hf_token_setup()
 from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_repo, audiocpp_asr
 from lib.conf_lang import year_to_decades_languages
 from lib.conf_interlude import interlude_classifier_repo
@@ -58,6 +57,26 @@ def add(category:str, label:str, fn:Callable[[], None], clean:tuple=())->None:
     if category in selected and label not in labels:
         labels.add(label)
         jobs.append((category, label, fn, clean))
+
+def run_job(fn:Callable[[], None])->None:
+    # anonymous, or the user's own HF_TOKEN, first: public models never count against the egress quota of e2a's shared
+    # account. A job a gated repo refused runs again with e2a's shared token as HF_TOKEN, whatever library made the
+    # request (jobs run one at a time), the user's own HF_TOKEN back right after
+    try:
+        fn()
+    except Exception as e:
+        token = os.environ.get('E2A_HF_TOKEN')
+        if not token or not conf.hf_refused(e):
+            raise
+        user_token = os.environ.get('HF_TOKEN')
+        os.environ['HF_TOKEN'] = token
+        try:
+            fn()
+        finally:
+            if user_token is None:
+                os.environ.pop('HF_TOKEN', None)
+            else:
+                os.environ['HF_TOKEN'] = user_token
 
 def wanted(lang:str)->bool:
     return not languages or lang in languages
@@ -433,7 +452,7 @@ zv = default_engine_settings[TTS_ENGINES['ZIPVOICE']]
 zv_presets = [cfg for cfg in load_presets('zipvoice').values() if any(wanted(lang) for lang in cfg['checkpoints'])]
 # the worker's own files: the checkpoint (or its ONNX pair) with model.json / tokens.txt, those from assets_repo when the
 # checkpoint ships without them; a .pt is converted to safetensors by the worker at its first start. A gated checkpoint's
-# fallback too, so the key works whether HF_TOKEN's account accepted the gated repo or not (a refused job is reported)
+# fallback too, so the key works whether the gated repo was accepted by HF_TOKEN's account, e2a's shared one, or neither
 zv_wanted = [ckpt for cfg in zv_presets for lang, ckpt in cfg['checkpoints'].items() if wanted(lang)]
 for ckpt in {json.dumps(ckpt, sort_keys=True): ckpt for ckpt in zv_wanted + [c['fallback'] for c in zv_wanted if c.get('fallback')]}.values():
     zv_model_dir = os.path.join(tts_dir, 'zipvoice', ckpt['repo'].replace('/', '--'))
@@ -564,7 +583,7 @@ for i, (category, label, fn, clean) in enumerate(pending, 1):
             shutil.rmtree(path, ignore_errors=True)
     mark(label, 'started')
     try:
-        fn()
+        run_job(fn)
         mark(label, 'done')
     except Exception as e:
         failed.append(f'[{category}] {label}: {e}')

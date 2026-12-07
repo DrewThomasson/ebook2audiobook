@@ -360,8 +360,9 @@ class Zonos2(TTSUtils, TTSRegistry, name='zonos2'):
                             # redo the whole sentence with a fresh engine (__init__ picks the next GPU package, none left
                             # stops the conversion)
                             crashes = Zonos2.gpu_crashes[self.package_name] = Zonos2.gpu_crashes.get(self.package_name, 0) + 1
-                            # the worker's error carries the server's last log lines joined by ' | ': the last one is
-                            # the cause (e.g. the Metal assertion), the rest is startup noise
+                            # the worker's error carries the request that died, the server's exit status and the lines it
+                            # printed while serving, joined by ' | ' (load lines left out): _crash_cause() picks the cause
+                            # (e.g. the Metal assertion), the exit status when it printed nothing
                             error = str(reply.get('error') or '')
                             bug_reporter.event(f'{self.package_name} died mid-sentence (crash {crashes}): {error}')
                             error = self._crash_cause(error)

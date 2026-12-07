@@ -42,6 +42,17 @@ def main()->int:
         os.makedirs(args.cache_dir, exist_ok=True)
         from huggingface_hub import snapshot_download
 
+        def hf_snapshot(repo_id:str, local_dir:str, allow_patterns:list)->str:
+            # anonymous, or the user's own HF_TOKEN, first: e2a's shared token (E2A_HF_TOKEN) only when a gated repo
+            # refuses it, so public downloads never count against the egress quota of e2a's shared account
+            try:
+                return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns)
+            except Exception as e:
+                token = os.environ.get('E2A_HF_TOKEN')
+                if not token or type(e).__name__ != 'GatedRepoError':
+                    raise
+                return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns, token=token)
+
         def fetch(cfg:dict, model_dir:str, assets_dir:str)->tuple:
             # plain-folder downloads (local_dir): the HF cache layout symlinks, and huggingface_hub's symlink
             # probe races under threaded downloads (WinError 1314 on windows without symlink rights).
@@ -66,16 +77,17 @@ def main()->int:
                 model_files += asset_files
             model_files = [f for f in model_files if not os.path.exists(os.path.join(model_dir, f))]
             if model_files:
-                snapshot_download(cfg['repo'], local_dir=model_dir, allow_patterns=model_files)
+                hf_snapshot(cfg['repo'], local_dir=model_dir, allow_patterns=model_files)
             if assets_dir != model_dir and not all(os.path.exists(os.path.join(assets_dir, f)) for f in asset_files):
-                snapshot_download(assets_repo, local_dir=assets_dir, allow_patterns=asset_files)
+                hf_snapshot(assets_repo, local_dir=assets_dir, allow_patterns=asset_files)
             return model_dir, ckpt_file, weights_file, onnx_files, os.path.join(assets_dir, cfg['config']), os.path.join(assets_dir, cfg['tokens'])
 
         try:
             model_dir, ckpt_file, weights_file, onnx_files, config_file, token_file = fetch(ckpt_cfg, args.model_dir, args.assets_dir)
         except Exception as e:
-            # a gated repo refuses the download until the account of HF_TOKEN accepted its conditions: its
-            # ungated "fallback" checkpoint then (its own folder beside the gated one's under models/tts/zipvoice)
+            # a gated repo refuses the download until the account of HF_TOKEN, or of e2a's shared token, accepted
+            # its conditions: its ungated "fallback" checkpoint then (its own folder beside the gated one's under
+            # models/tts/zipvoice)
             refused = type(e).__name__ in ('GatedRepoError', 'RepositoryNotFoundError') or getattr(getattr(e, 'response', None), 'status_code', None) in (401, 403)
             if not (refused and ckpt_cfg.get('fallback')):
                 raise
@@ -84,7 +96,7 @@ def main()->int:
             fallback_dir = os.path.join(os.path.dirname(args.model_dir), ckpt_cfg['repo'].replace('/', '--'))
             model_dir, ckpt_file, weights_file, onnx_files, config_file, token_file = fetch(ckpt_cfg, fallback_dir, fallback_dir)
         if not all(os.path.exists(os.path.join(args.vocoder_dir, f)) for f in vocoder_cfg['files']):
-            snapshot_download(vocoder_cfg['repo'], local_dir=args.vocoder_dir, allow_patterns=vocoder_cfg['files'])
+            hf_snapshot(vocoder_cfg['repo'], local_dir=args.vocoder_dir, allow_patterns=vocoder_cfg['files'])
         import numpy as np
         import torch
         # E2A_XPU_UNUSABLE: e2a found torch xpu cannot run on this Intel GPU (unsupported iGPU, driver too old). Its
