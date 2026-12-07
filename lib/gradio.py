@@ -1697,7 +1697,11 @@ def build_interface(args:dict)->gr.Blocks:
                 try:
                     state = {}
                     if f is not None:
-                        if len(voice_options) > max_custom_voices:
+                        # count only this session's uploads, not the built-in voices also listed in voice_options
+                        session = context.get_session(session_id)
+                        voice_dir = session.get('voice_dir') if session else None
+                        custom_count = sum(1 for p in Path(voice_dir).rglob('*.wav') if p.is_file()) if voice_dir and os.path.isdir(voice_dir) else 0
+                        if custom_count >= max_custom_voices:
                             error = legends['error_max_custom_voices'].format(max=max_custom_voices)
                             state['type'] = 'warning'
                             state['msg'] = error
