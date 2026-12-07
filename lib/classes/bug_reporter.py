@@ -29,6 +29,9 @@ class BugReporter:
     note_prefix = 'e2a note: '
     dll_error_re = re.compile(r'Error loading "([^"]+?\.(?:dll|pyd))"', re.IGNORECASE)
     pyd_error_re = re.compile(r'DLL load failed while importing (\w+)')
+    # an extension module whose first init failed and was swallowed, imported again (numpy >= 2.4 on a CPU below its
+    # x86-64-v2 baseline: crash report 6f6deab31c15347b): the first error is gone, the CPU says what it was
+    reinit_error_re = re.compile(r'cannot load module more than once per process')
     # the VC++ runtime torch's DLLs link, reported by dll_probe() with the copy and version this process got
     vc_runtime_dlls = ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
     selftest_timeout = 45
@@ -586,6 +589,8 @@ print(json.dumps(out))
             target = self.dll_target(text, payload.get('traceback') or '')
             if target:
                 runtime['dll_probe'] = self.dll_probe(target)
+            elif self.reinit_error_re.search(text):
+                runtime['cpu'] = self.cpu_features()
         if self.gpu_error_re.search(text):
             runtime['gpu_selftest'] = self.gpu_selftest(payload)
         return runtime
