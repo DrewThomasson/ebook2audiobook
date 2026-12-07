@@ -19,16 +19,21 @@ import urllib.request, urllib.error
 # 3548dba2432446c8, 0d14b6a31d71a603)
 backtrace_line = re.compile(r'\((?:[^()\s]*\+0x[0-9a-fA-F]+)?\)\s*\[0x[0-9a-fA-F]+\]$|^\[0x[0-9a-fA-F]+\]$|^#\d+\s|^0x[0-9a-fA-F]+ in |^\d+\t|^\[New LWP |^\[New Thread |^\[Thread debugging |^\[Inferior \d|^Using host libthread_db ')
 
+# Windows NTSTATUS a native server dies with, by name. 0xc0000409 is the fail-fast abort() ends in, and so does an
+# uncaught C++ exception (vulkan-hpp's vk::DeviceLostError...), for which MSVC prints no what(): a death with nothing
+# printed reads as that (crash report 403420e07188f51f)
+ntstatus_names = {0xC0000005: 'access violation', 0xC000001D: 'illegal instruction', 0xC00000FD: 'stack overflow', 0xC0000135: 'DLL not found', 0xC0000374: 'heap corruption', 0xC0000409: 'abort / uncaught C++ exception'}
+
 def exit_label(code:int|None)->str:
     # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
-    # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex (0xc0000005 access violation, 0xc0000409 abort)
+    # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex with its name when known
     if code is not None and code < 0:
         try:
             return f'{code} {signal.Signals(-code).name}'
         except ValueError:
             pass
     if code is not None and code >= 0xC0000000:
-        return f'{code:#010x}'
+        return f'{code:#010x}' + (f' {ntstatus_names[code]}' if code in ntstatus_names else '')
     return str(code)
 
 # ZAC codec: 15 frames per second at 44.1 kHz (2940 samples per frame). An end of speech drains 11 more rows (the
@@ -143,12 +148,16 @@ def main()->int:
         for raw in iter(server.stderr.readline, b''):
             line = raw.decode('utf-8', errors='replace').rstrip()
             sys.stderr.write(line + '\n')
-            if not backtrace_line.search(line):
-                state['tail'] = (state['tail'] + [line])[-15:]
             m = re.search(r'listening on http://[^:\s]+:(\d+)', line)
             if m and not port_found.is_set():
+                # the ready line ends the start and the tail starts over: a later death is told by what the server
+                # printed while serving. Its load lines are no cause: alone in the tail, the alert named the ready
+                # line as the cause of a Vulkan abort that printed nothing (crash report 403420e07188f51f)
                 state['port'] = int(m.group(1))
+                state['tail'] = []
                 port_found.set()
+            elif not backtrace_line.search(line):
+                state['tail'] = (state['tail'] + [line])[-15:]
         port_found.set()
     reader = threading.Thread(target=read_stderr, daemon=True)
     reader.start()
@@ -171,6 +180,10 @@ def main()->int:
                     return r.read()
             except urllib.error.HTTPError as e:
                 raise RuntimeError(f"{path}: HTTP {e.code} {e.read().decode('utf-8', errors='replace')[:400]}")
+            except Exception as e:
+                # the endpoint a lost connection happened on tells which model part died: speaker encoding or generation
+                e._e2a_request = path
+                raise
         proto.write(json.dumps({'ready': True, 'samplerate': args.samplerate, 'backend': args.backend, 'port': state['port']}) + '\n')
         speakers = {}
         while True:
@@ -187,7 +200,8 @@ def main()->int:
                 continue
             try:
                 if server.poll() is not None:
-                    raise RuntimeError(f'zonos3-server exited ({exit_label(server.poll())}): ' + ' | '.join(state['tail'][-5:]))
+                    tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
+                    raise RuntimeError(f'zonos3-server exited ({exit_label(server.poll())})' + (f': {tail}' if tail else ''))
                 text = req['text']
                 # runaway guard: a generation that misses its end token babbles up to max_frames; bound it by the text.
                 # CJK / fullwidth ~0.5 s per char, digits ~0.4 s (read as words), others 0.25 s, stretched for a slow
@@ -303,7 +317,8 @@ def main()->int:
             except Exception as e:
                 # no retry here: e2a's convert() returns False and core.py unloads the engine, which closes
                 # stdin and ends this process (and the server with it)
-                error = f'{type(e).__name__}: {e}'
+                request = getattr(e, '_e2a_request', None)
+                error = f'{type(e).__name__} on {request}: {e}' if request else f'{type(e).__name__}: {e}'
                 # a server that aborted mid-request (GPU driver assertion, e.g. MoltenVK) shows up here as a lost
                 # connection: give it a moment to be reaped, then tell e2a so it can restart or leave that package
                 try:

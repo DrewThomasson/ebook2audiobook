@@ -2212,10 +2212,16 @@ class DeviceInstaller():
             self.finalize_exclusive_packages({'onnxruntime': onnx_pkg})
             # check_numpy() keeps numpy below 2.4 (x86-64-v2 wheels) on an older CPU only when torch is installed: a later
             # resolve of the requirements takes the newest one back (crash report 2d0ce596e20805a1: numpy 2.5.5 failing at
-            # import on Windows, "DLL initialization routine failed"). Checked on every pass where the OS says no SSE4.2
+            # import on Windows, "DLL initialization routine failed"). Checked on every pass where the OS says no SSE4.2.
+            # On Windows an empty set is that answer, not a blank: IsProcessorFeaturePresent() is asked for SSE4.2 and AVX2
+            # only, and a CPU without SSE4.2 has no AVX2 either, so a non-empty test never ran there (crash report
+            # 6f6deab31c15347b: numpy 2.5.5 kept on Windows 11 23H2, its first init refused by its own baseline check and
+            # swallowed inside import torch, the next import raising "cannot load module more than once per process").
+            # Elsewhere an empty set means no flag could be read (no /proc/cpuinfo): nothing is assumed
             numpy_version = self.get_package_version('numpy')
             cpu_flags = get_cpu_flags()
-            if numpy_version and cpu_flags and 'sse4_2' not in cpu_flags and platform.machine().lower() in (archs['X86_64'], archs['AMD64']) and self.version_tuple(numpy_version) >= self.version_tuple('2.4.0'):
+            cpu_flags_known = bool(cpu_flags) or self.system == systems['WINDOWS']
+            if numpy_version and cpu_flags_known and 'sse4_2' not in cpu_flags and platform.machine().lower() in (archs['X86_64'], archs['AMD64']) and self.version_tuple(numpy_version) >= self.version_tuple('2.4.0'):
                 if not self.check_numpy():
                     return 1
         except Exception as e:
@@ -4073,7 +4079,8 @@ class DeviceInstaller():
             remote_etag:Optional[str] = None
             try:
                 url:str = hf_hub_url(repo_id, filename, repo_type='dataset')
-                metadata = get_hf_file_metadata(url)
+                # E2A-Voices is gated: e2a's shared token when the anonymous request (or the user's HF_TOKEN) is refused
+                metadata = hf_gated(get_hf_file_metadata, url)
                 remote_etag = metadata.etag
             except Exception:
                 pass
@@ -4086,7 +4093,7 @@ class DeviceInstaller():
                     pass
             if has_wav() and (remote_etag is None or local_etag == remote_etag):
                 return 0
-            zip_path:Path = Path(hf_hub_download(repo_id=repo_id, filename=filename, repo_type='dataset', local_dir='.'))
+            zip_path:Path = Path(hf_gated(hf_hub_download, repo_id=repo_id, filename=filename, repo_type='dataset', local_dir='.'))
             print(f'Downloaded {zip_path.stat().st_size / (1024*1024):.1f} MB to {zip_path}')
             with zipfile.ZipFile(zip_path, 'r') as zf:
                 members:list = zf.infolist()

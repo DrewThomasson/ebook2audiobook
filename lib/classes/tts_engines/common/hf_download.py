@@ -2,7 +2,7 @@ import os, time, shutil, inspect, contextvars
 
 from typing import Any, Callable
 from lib.classes.bug_reporter import bug_reporter
-from lib.conf import interface_progress_interval, tts_dir
+from lib.conf import interface_progress_interval, tts_dir, hf_gated
 from lib.lang import legends
 
 _hf_transfer = {'checked': False}
@@ -46,7 +46,8 @@ def hf_download(progress_bar:Callable|None, desc:str, **kwargs:Any)->str:
     target = kwargs.get('local_dir') or kwargs.get('cache_dir') or tts_dir
     for attempt in range(4):
         try:
-            return _hf_download_once(hf_hub_download, progress_bar, desc, **kwargs)
+            # anonymous or the user's own HF_TOKEN first, e2a's shared token only when a gated repo refuses it
+            return hf_gated(_hf_download_once, hf_hub_download, progress_bar, desc, **kwargs)
         except Exception as e:
             # HF_HUB_OFFLINE set in the user's environment (e2a never sets it) and the file not on disk yet: huggingface_hub
             # says to check the connection, which sends the user the wrong way (bug b14b3fb643d63ae6: the seed_vc GGUF of

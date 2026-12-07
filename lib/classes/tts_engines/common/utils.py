@@ -222,9 +222,9 @@ class TTSUtils:
 
     @staticmethod
     def _crash_cause(error:str)->str:
-        # a native server's death reply ("RemoteDisconnected: ... | <server> exited (-6 SIGABRT): line | line | ...") as the
-        # alert shows it: the exception name and the line naming the cause (CUDA error, what(), GGML_ASSERT, out of
-        # memory), else the last line
+        # a native server's death reply ("RemoteDisconnected on /tts/generate: ... | <server> exited (-6 SIGABRT): line |
+        # line | ...") as the alert shows it: the exception name and request, then the line naming the cause (CUDA error,
+        # what(), GGML_ASSERT, out of memory), else the last line, else the exit status when the server printed nothing
         if ' | ' not in error:
             return error
         pieces = error.split(' | ')
