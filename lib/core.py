@@ -2215,7 +2215,8 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             text = non_text_filter(text)
             # escape all SML tags to not be touched by any text treatment
             text, sml_blocks = escape_sml(text)
-            # ranges, currencies and percents first so years conversion does not eat 1990-2000, $1500 or 15%
+            # decades, ranges, currencies and percents first so years conversion does not eat 1960s, 1990-2000, $1500 or 15%
+            text = decade2words(text, lang, lang_iso1, is_num2words_compat)
             text = range2words(text, lang)
             text = currency2words(text, lang, lang_iso1, is_num2words_compat)
             text = percent2words(text, lang)
@@ -2764,6 +2765,26 @@ def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:
         return _clean_single_num(match.group(1))
 
     return number_re.sub(clean_match, text)
+
+def decade2words(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool)->str:
+    # decades 1960s / 1960's -> "nineteen sixties"; without it the s is glued to the cardinal ("one thousand, nine hundred and sixtys").
+    # Only a year ending by 0 followed by s is touched, so "1949 breads sold" or "1960 x 78" keep going through the normal paths.
+    # The plural is English specific, other languages keep their current behavior.
+    if lang != 'eng' or not is_num2words_compat:
+        return text
+    decade_re = re.compile(r"(?<![\w.,/\-])((?:1[0-9]|20)\d0)['\u2019]?s(?!\w)")
+
+    def _repl(m:re.Match)->str:
+        year_str = m.group(1)
+        if year_str.endswith('00') and year_str != '2000':
+            # year2words() gives a plain cardinal under xx10, "nineteen hundreds" is how a century decade is read
+            return f"{num2words(int(year_str[:2]), lang=(lang_iso1 or 'en'))} hundreds"
+        words = year2words(year_str, lang, lang_iso1, is_num2words_compat)
+        if words.endswith('y'):
+            return f'{words[:-1]}ies'
+        return f'{words}s'
+
+    return decade_re.sub(_repl, text)
 
 def range2words(text:str, lang:str)->str:
     # numeric ranges 1990-2000, 10–20 or 5—7 are read with the language word (1990 to 2000, 10 bis 20…)
