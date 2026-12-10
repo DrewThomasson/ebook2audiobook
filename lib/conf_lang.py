@@ -552,7 +552,7 @@ language_clock = {
 abbreviations_mapping = {
     "eng": {
         "Mr.": "Mister",
-        "Mrs.": "Mistress",
+        "Mrs.": "Misses",
         "Dr.": "Doctor",
         "St.": "Saint",
         "Jr.": "Junior",
