@@ -4138,6 +4138,32 @@ def build_interface(args:dict)->gr.Blocks:
             ]
             tooltips_js = r'''(enabled,data)=>{
                 window.gr_tooltips_state={enabled:!!enabled,data:data||{}};
+                const applyAccessibleNames=()=>{
+                    const labels=window.gr_tooltips_state?.data||{};
+                    for(const [id,label] of Object.entries(labels)){
+                        const root=document.getElementById(id);
+                        const btn=root?.matches('button')?root:root?.querySelector('button');
+                        if(btn&&typeof label==='string'&&label.trim()){
+                            if(btn.getAttribute('aria-label')!==label){
+                                btn.setAttribute('aria-label',label);
+                            }
+                        }
+                    }
+                };
+                window.gr_accessible_names_apply=applyAccessibleNames;
+                applyAccessibleNames();
+                if(!window.gr_accessible_names_observer){
+                    let queued=false;
+                    window.gr_accessible_names_observer=new MutationObserver(()=>{
+                        if(queued){return;}
+                        queued=true;
+                        requestAnimationFrame(()=>{
+                            queued=false;
+                            window.gr_accessible_names_apply?.();
+                        });
+                    });
+                    window.gr_accessible_names_observer.observe(document.body,{childList:true,subtree:true});
+                }
                 const hide=()=>{const tip=document.getElementById('gr_tooltip_box');if(tip){tip.style.display='none';}window.gr_tooltips_current=null;};
                 if(!enabled){hide();}
                 if(window.gr_tooltips_ready){return;}
