@@ -750,10 +750,14 @@ def build_interface(args:dict)->gr.Blocks:
                                 container=False,
                                 interactive=True
                             )
+                            # A page reuses these widgets. Capture the displayed identity as an
+                            # event input so a queued reset cannot target a newly rendered block.
+                            acc_block_id = gr.Textbox(visible=False, interactive=False)
                             acc_reset_btn.click(
-                                fn=lambda session, _i=i: _click_reset_block(session, _i),
-                                inputs=[gr_session],
-                                outputs=[acc_text]
+                                fn=lambda session, page, block_id, _i=i: _click_reset_block(session, page, _i, block_id),
+                                inputs=[gr_session, gr_blocks_page, acc_block_id],
+                                outputs=[acc_text],
+                                concurrency_id='blocks_page'
                             )
                             # the ▶ runs no event: header.js click_block_voice_play() plays the sample of the block (gr_blocks_voice_data
                             # files), a voice change sends the sample of the new voice
@@ -764,7 +768,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 js=f'(voice)=>{{window.stop_block_voice_play({i});return voice;}}',
                                 show_progress='hidden'
                             )
-                        block_components.append((acc, acc_keep, acc_voice_list, acc_text, acc_voice_play_btn))
+                        block_components.append((acc, acc_keep, acc_voice_list, acc_text, acc_voice_play_btn, acc_block_id))
 
                 with gr.Row(elem_id='gr_row_buttons', visible=True) as gr_row_buttons:
                     gr_blocks_cancel_btn = gr.Button('🡄', elem_id='gr_blocks_cancel_btn', elem_classes=['gr-blocks-buttons'], variant='stop', scale=0, size='md')
@@ -3691,6 +3695,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     updates.append(gr.update(value=b.get('voice')))
                                 updates.append(gr.update(value=b['text']))
                                 updates.append(gr.update(visible=b.get('voice') is not None))
+                                updates.append(gr.update(value=b.get('id') or ''))
                                 voice = b.get('voice')
                                 if voice not in voice_files:
                                     voice_files[voice] = _block_voice_file(voice)
@@ -3703,6 +3708,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 updates.append(gr.update())
                                 updates.append(gr.update())
                                 updates.append(gr.update())
+                                updates.append(gr.update(value=''))
                         end = min(start + page_size, len(blocks))
                         header = gr.update(value=legends['gr_blocks_header'].format(start=start, end=end-1, total=len(blocks)-1))
                         voice_data = {'files': files}
@@ -3772,12 +3778,21 @@ def build_interface(args:dict)->gr.Blocks:
                 n = len(blocks_components_flat) + 1
                 return tuple(gr.update() for _ in range(9 + n + 2))
 
-            def _click_reset_block(session_id:str, block_id:int)->dict:
+            def _click_reset_block(session_id:str, page:int, slot:int, block_id:str)->dict:
                 session = context.get_session(session_id)
-                if session and session.get('id', False):
-                    text = session['blocks_orig']['blocks'][block_id]['text']
-                    return gr.update(value=text)
-                return gr.update()
+                if not (session and session.get('id') and session['status'] == status_tags['EDIT'] and block_id):
+                    return gr.update()
+                current = session['blocks_current']
+                if page != current.get('page', 0) or not 0 <= slot < page_size:
+                    return gr.update()
+                position = int(page) * page_size + slot
+                blocks = current['blocks']
+                if not 0 <= position < len(blocks) or blocks[position].get('id') != block_id:
+                    return gr.update()
+                originals = [block for block in session['blocks_orig']['blocks'] if block.get('id') == block_id]
+                if len(originals) != 1:
+                    return gr.update()
+                return gr.update(value=originals[0]['text'])
 
             def _collect_page(page:int, blocks:list[dict], *args)->list[dict]:
                 expands = args[0]
@@ -5259,14 +5274,16 @@ def build_interface(args:dict)->gr.Blocks:
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
                 outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn, *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_data],
                 show_progress_on=[gr_blocks_nav],
-                js=js_blocks_expands(3)
+                js=js_blocks_expands(3),
+                concurrency_id='blocks_page'
             )
             gr_blocks_next_btn.click(
                 fn=lambda session_id, page, blocks, *args: _navigate_page(session_id, page, blocks, 1, *args),
                 inputs=[gr_session, gr_blocks_page, gr_blocks_data, gr_blocks_expands, *blocks_keeps, *blocks_voices, *blocks_texts],
                 outputs=[gr_blocks_data, gr_blocks_page, gr_blocks_back_btn, gr_blocks_next_btn, *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_data],
                 show_progress_on=[gr_blocks_nav],
-                js=js_blocks_expands(3)
+                js=js_blocks_expands(3),
+                concurrency_id='blocks_page'
             )
             #############
             gr_save_session.change(
