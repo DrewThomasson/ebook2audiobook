@@ -7,7 +7,7 @@
 
 import argparse, asyncio, csv, difflib, errno, fnmatch, sqlite3, hashlib, io, json, math, os, gc
 import functools, random, shutil, subprocess, sys, tempfile, threading, time, uvicorn, copy, base64, posixpath
-import traceback, socket, unicodedata, codecs, urllib.request, uuid, zipfile, multiprocessing, ipaddress, platform
+import traceback, socket, unicodedata, codecs, urllib.request, uuid, zipfile, zlib, multiprocessing, ipaddress, platform
 import ebooklib, psutil, requests, stanza, importlib, queue, pykakasi
 import regex as re, gradio as gr
 
@@ -1290,6 +1290,14 @@ def convert2epub(session_id:str)->bool:
                     print(error)
                     show_alert(session_id, {"type": "error", "msg": error})
                     return False
+                if doc.needs_pass:
+                    # a user password is needed to read anything (metadata None, every page raises)
+                    # User error, not a crash to report. An owner password alone opens and reads fine
+                    doc.close()
+                    error = legends['error_encrypted_document'].format(name=os.path.basename(file_input))
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
                 file_meta = doc.metadata
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 title = file_meta.get('title') or filename_noext
@@ -1344,9 +1352,10 @@ def convert2epub(session_id:str)->bool:
                 print(msg)
                 try:
                     prs = PptxPresentation(file_input)
-                except PptxPackageNotFoundError:
-                    # not a zip at all: not a real OOXML document (another format renamed to .pptx, or a broken download)
-                    # User error, not a crash to report
+                except (PptxPackageNotFoundError, zipfile.BadZipFile, zlib.error):
+                    # PackageNotFoundError: not a zip at all (another format renamed to .pptx, or a broken download)
+                    # BadZipFile / zlib.error: a zip whose central directory or a member is damaged (a broken download)
+                    # either way not a readable OOXML document. User error, not a crash to report
                     error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
                     print(error)
                     show_alert(session_id, {"type": "error", "msg": error})
@@ -1414,10 +1423,11 @@ def convert2epub(session_id:str)->bool:
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 try:
                     docx_doc = DocxDocument(file_input)
-                except (DocxPackageNotFoundError, KeyError) as e:
+                except (DocxPackageNotFoundError, zipfile.BadZipFile, zlib.error, KeyError) as e:
                     # PackageNotFoundError: not a zip at all (a .doc or another format renamed to .docx, or a broken download)
+                    # BadZipFile / zlib.error: a zip whose central directory or a member is damaged (a broken download)
                     # KeyError officeDocument: a zip whose [Content_Types].xml lacks the officeDocument relationship
-                    # either way not a real OOXML document. User error, not a crash to report
+                    # either way not a readable OOXML document. User error, not a crash to report
                     if isinstance(e, KeyError) and 'officeDocument' not in str(e):
                         raise
                     error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)

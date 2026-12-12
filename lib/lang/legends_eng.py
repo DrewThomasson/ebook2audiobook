@@ -226,6 +226,7 @@ legends = {
     'msg_required_files_empty': 'Required files with 0 KB: {files}',
     'error_invalid_zip': 'The file is not a valid ZIP archive.',
     'error_invalid_document': 'The file {name} is not a valid {ext} document (it may be another format renamed to {ext}, or a damaged download).',
+    'error_encrypted_document': 'The file {name} is password protected. Save a copy without the password and try again.',
     'error_invalid_proxy': 'Invalid proxy configuration for {scheme}: "{value}". Check your *_proxy environment variables or system proxy settings.',
     'error_occurred': 'An error occurred: {e}',
     'msg_extracting_files': 'Extracting files to {path}…',
