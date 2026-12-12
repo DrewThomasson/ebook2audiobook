@@ -7,7 +7,7 @@
 
 import argparse, asyncio, csv, difflib, errno, fnmatch, sqlite3, hashlib, io, json, math, os, gc
 import functools, random, shutil, subprocess, sys, tempfile, threading, time, uvicorn, copy, base64, posixpath
-import traceback, socket, unicodedata, codecs, urllib.request, uuid, zipfile, zlib, multiprocessing, ipaddress, platform
+import traceback, socket, unicodedata, codecs, urllib.request, uuid, zipfile, zlib, mmap, multiprocessing, ipaddress, platform
 import ebooklib, psutil, requests, stanza, importlib, queue, pykakasi
 import regex as re, gradio as gr
 
@@ -1242,6 +1242,24 @@ def read_text_file(path:str, lang:str|None=None)->str:
     print(msg)
     return '\n'.join(lines)
 
+def is_encrypted_ooxml(file_path:str)->bool:
+    # a .docx / .pptx saved with a password is no zip but an OLE compound file holding the
+    # EncryptionInfo and EncryptedPackage streams ([MS-OFFCRYPTO] 2.3.4). A legacy .doc / .ppt is one too, without them
+    try:
+        with open(file_path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            if mm[:8] != b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':
+                return False
+            # directory entry, 128 bytes aligned: UTF-16LE name zero padded to 64 bytes, name length with its terminator, type 2 = stream
+            entry = 'EncryptedPackage'.encode('utf-16-le').ljust(64, b'\x00') + (34).to_bytes(2, 'little') + b'\x02'
+            pos = mm.find(entry, 512)
+            while pos != -1:
+                if pos % 128 == 0:
+                    return True
+                pos = mm.find(entry, pos + 1)
+    except (OSError, ValueError):
+        pass
+    return False
+
 def convert2epub(session_id:str)->bool:
     session = context.get_session(session_id)
     if session and session.get('id', False):
@@ -1352,11 +1370,14 @@ def convert2epub(session_id:str)->bool:
                 print(msg)
                 try:
                     prs = PptxPresentation(file_input)
-                except (PptxPackageNotFoundError, zipfile.BadZipFile, zlib.error):
-                    # PackageNotFoundError: not a zip at all (another format renamed to .pptx, or a broken download)
+                except (PptxPackageNotFoundError, zipfile.BadZipFile, zlib.error) as e:
+                    # PackageNotFoundError: not a zip at all (saved with a password, another format renamed to .pptx, or a broken download)
                     # BadZipFile / zlib.error: a zip whose central directory or a member is damaged (a broken download)
                     # either way not a readable OOXML document. User error, not a crash to report
-                    error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    if isinstance(e, PptxPackageNotFoundError) and is_encrypted_ooxml(file_input):
+                        error = legends['error_encrypted_document'].format(name=os.path.basename(file_input))
+                    else:
+                        error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
                     print(error)
                     show_alert(session_id, {"type": "error", "msg": error})
                     return False
@@ -1424,13 +1445,16 @@ def convert2epub(session_id:str)->bool:
                 try:
                     docx_doc = DocxDocument(file_input)
                 except (DocxPackageNotFoundError, zipfile.BadZipFile, zlib.error, KeyError) as e:
-                    # PackageNotFoundError: not a zip at all (a .doc or another format renamed to .docx, or a broken download)
+                    # PackageNotFoundError: not a zip at all (saved with a password, a .doc or another format renamed to .docx, or a broken download)
                     # BadZipFile / zlib.error: a zip whose central directory or a member is damaged (a broken download)
                     # KeyError officeDocument: a zip whose [Content_Types].xml lacks the officeDocument relationship
                     # either way not a readable OOXML document. User error, not a crash to report
                     if isinstance(e, KeyError) and 'officeDocument' not in str(e):
                         raise
-                    error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    if isinstance(e, DocxPackageNotFoundError) and is_encrypted_ooxml(file_input):
+                        error = legends['error_encrypted_document'].format(name=os.path.basename(file_input))
+                    else:
+                        error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
                     print(error)
                     show_alert(session_id, {"type": "error", "msg": error})
                     return False
