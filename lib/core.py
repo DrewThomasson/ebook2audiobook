@@ -1281,7 +1281,15 @@ def convert2epub(session_id:str)->bool:
                 import pymupdf
                 msg = legends['msg_pdf_flatten']
                 print(msg)
-                doc = pymupdf.open(file_input)
+                try:
+                    doc = pymupdf.open(file_input)
+                except pymupdf.FileDataError:
+                    # not a PDF mupdf can read (no objects found: another format renamed to .pdf, or a broken download)
+                    # User error, not a crash to report
+                    error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
                 file_meta = doc.metadata
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 title = file_meta.get('title') or filename_noext
@@ -1330,10 +1338,19 @@ def convert2epub(session_id:str)->bool:
             elif file_ext == '.pptx':
                 from html import escape as html_escape
                 from pptx import Presentation as PptxPresentation
+                from pptx.exc import PackageNotFoundError as PptxPackageNotFoundError
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 msg = legends['msg_presentation_extract'].format(ext=file_ext)
                 print(msg)
-                prs = PptxPresentation(file_input)
+                try:
+                    prs = PptxPresentation(file_input)
+                except PptxPackageNotFoundError:
+                    # not a zip at all: not a real OOXML document (another format renamed to .pptx, or a broken download)
+                    # User error, not a crash to report
+                    error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
                 title = prs.core_properties.title or filename_noext
                 author = prs.core_properties.author or False
                 xhtml_pages = []
@@ -1393,18 +1410,20 @@ def convert2epub(session_id:str)->bool:
                     return False
             elif file_ext == '.docx':
                 from docx import Document as DocxDocument
+                from docx.opc.exceptions import PackageNotFoundError as DocxPackageNotFoundError
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 try:
                     docx_doc = DocxDocument(file_input)
-                except KeyError as e:
-                    # a .docx whose [Content_Types].xml lacks the officeDocument relationship: not a real
-                    # OOXML document (often another format renamed to .docx). User error, not a crash to report
-                    if 'officeDocument' in str(e):
-                        error = legends['error_invalid_docx'].format(name=os.path.basename(file_input))
-                        print(error)
-                        show_alert(session_id, {"type": "error", "msg": error})
-                        return False
-                    raise
+                except (DocxPackageNotFoundError, KeyError) as e:
+                    # PackageNotFoundError: not a zip at all (a .doc or another format renamed to .docx, or a broken download)
+                    # KeyError officeDocument: a zip whose [Content_Types].xml lacks the officeDocument relationship
+                    # either way not a real OOXML document. User error, not a crash to report
+                    if isinstance(e, KeyError) and 'officeDocument' not in str(e):
+                        raise
+                    error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
                 all_text = ''.join(p.text.strip() for p in docx_doc.paragraphs)
                 if not all_text:
                     for table in docx_doc.tables:
