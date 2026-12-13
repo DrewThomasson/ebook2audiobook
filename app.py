@@ -482,7 +482,7 @@ valence, arousal (-1 to 1).""")
             sys.exit(1)
         elif not check_data_dirs(args['script_mode']):
             sys.exit(1)
-        # e2a's shared Hugging Face token for gated repos and e2a's own voices, the user's own HF_TOKEN kept as is (hf_token_setup())
+        # e2a's shared Hugging Face token for gated repos only, the user's own HF_TOKEN kept as is (hf_token_setup())
         hf_token_setup()
         if args['script_mode'] in [NATIVE, FULL_DOCKER]:
             from lib.classes.bug_reporter import bug_reporter
