@@ -251,7 +251,9 @@ def main()->int:
                 raise
         try:
             with open(transcripts_file, 'r', encoding='utf-8') as f:
-                transcripts = json.load(f)
+                # an empty transcript is no transcript: one saved by an older worker is transcribed again, else the voice
+                # stayed unusable for good with a required transcript (reverb: "no transcript for the reference clip")
+                transcripts = {k: v for k, v in json.load(f).items() if isinstance(v, str) and v.strip()}
         except Exception:
             transcripts = {}
         refs = {}
@@ -305,6 +307,8 @@ def main()->int:
             text = None
             if asr_wanted:
                 text_key = f'{key}:{os.path.basename(args.asr_model)}'
+                # why there is no transcript, carried by the error of the engines that cannot clone without one
+                asr_error = None
                 if text_key not in transcripts:
                     # Qwen3-ASR reads 16 kHz mono; automatic language (the voice's language is not the book's)
                     dst_16k = os.path.join(work_dir, f'ref_{len(refs)}_16k.wav')
@@ -313,15 +317,22 @@ def main()->int:
                         raise RuntimeError(f'ffmpeg cannot resample {dst}: {run.stderr.strip()[-300:]}')
                     sys.stderr.write(f'audiocpp worker: transcribing the reference clip of {os.path.basename(voice)}\n')
                     try:
-                        transcripts[text_key] = (json.loads(post('/v1/audio/transcriptions', {'model': 'e2a-asr', 'audio': dst_16k}, 1800)).get('text') or '').strip()
-                        try:
-                            with open(transcripts_file, 'w', encoding='utf-8') as f:
-                                json.dump(transcripts, f, ensure_ascii=False, indent=1)
-                        except Exception as e:
-                            sys.stderr.write(f'audiocpp worker: cannot save transcripts ({e})\n')
+                        heard = (json.loads(post('/v1/audio/transcriptions', {'model': 'e2a-asr', 'audio': dst_16k}, 1800)).get('text') or '').strip()
+                        if heard:
+                            transcripts[text_key] = heard
+                            try:
+                                with open(transcripts_file, 'w', encoding='utf-8') as f:
+                                    json.dump(transcripts, f, ensure_ascii=False, indent=1)
+                            except Exception as e:
+                                sys.stderr.write(f'audiocpp worker: cannot save transcripts ({e})\n')
+                        else:
+                            # not cached either: the next worker tries again
+                            asr_error = f'{os.path.basename(args.asr_model)} heard no speech in it'
+                            sys.stderr.write(f'audiocpp worker: transcription empty ({asr_error})\n')
                     except Exception as e:
                         # not cached: the next worker tries again. Meanwhile optional = no transcript, required = fallback
-                        sys.stderr.write(f'audiocpp worker: transcription failed ({e})\n')
+                        asr_error = f'transcription failed: {type(e).__name__}: {e}'
+                        sys.stderr.write(f'audiocpp worker: {asr_error}\n')
                     finally:
                         # the ASR model is done for this voice: give its memory back to the TTS model
                         try:
@@ -331,7 +342,7 @@ def main()->int:
                     os.unlink(dst_16k)
                 text = transcripts.get(text_key) or None
                 if text is None and args.ref_text == 'required' and not ref_fallback:
-                    raise RuntimeError(f'no transcript for the reference clip of {voice}: {args.family} cannot clone without one')
+                    raise RuntimeError(f'no transcript for the reference clip of {voice}: {args.family} cannot clone without one' + (f' ({asr_error})' if asr_error else ''))
             refs[key] = (dst, text)
             return refs[key]
         # no route = the family's default (seed_vc: v2_vc); options: the VC model's request options (SoulX-Singer:
