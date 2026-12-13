@@ -23,7 +23,7 @@ for key, value in list(os.environ.items()):
 models_dir = target_dir
 tts_dir = os.path.join(models_dir, 'tts')
 os.makedirs(tts_dir, exist_ok=True)
-# e2a's shared token for gated repos only (run_job()), the user's own HF_TOKEN kept as is
+# e2a's shared token for gated repos (run_job()) and e2a's own voices (voices()), the user's own HF_TOKEN kept as is
 conf.hf_token_setup()
 from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_repo, audiocpp_asr
 from lib.conf_lang import year_to_decades_languages
@@ -302,7 +302,8 @@ def voices(dest_root:str)->None:
     filename = '/'.join(parts[parts.index('resolve') + 2:])
     voices_dir = os.path.join(dest_root, 'voices')
     version_file = os.path.join(voices_dir, '.version.json')
-    remote_etag = get_hf_file_metadata(hf_hub_url(repo_id, filename, repo_type='dataset')).etag
+    # e2a's own dataset: e2a's shared token first, the user's HF_TOKEN or anonymous if the Hub refuses it (as check_voices())
+    remote_etag = conf.hf_shared(get_hf_file_metadata, hf_hub_url(repo_id, filename, repo_type='dataset')).etag
     # .version.json is e2a's own check_voices() record (etag), plus the languages kept here (absent = all of them):
     # same zip and every language asked for already there = nothing to do
     if os.path.exists(version_file):
@@ -310,7 +311,7 @@ def voices(dest_root:str)->None:
             version = json.load(f)
         if version.get('etag') == remote_etag and (version.get('e2a_languages') is None or (languages and languages <= set(version['e2a_languages']))):
             return
-    zip_path = hf_hub_download(repo_id=repo_id, filename=filename, repo_type='dataset', local_dir=dest_root)
+    zip_path = conf.hf_shared(hf_hub_download, repo_id=repo_id, filename=filename, repo_type='dataset', local_dir=dest_root)
     with zipfile.ZipFile(zip_path, 'r') as zip_ref:
         zip_ref.extractall(dest_root)
     os.remove(zip_path)

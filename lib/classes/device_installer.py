@@ -4140,9 +4140,8 @@ class DeviceInstaller():
             remote_etag:Optional[str] = None
             try:
                 url:str = hf_hub_url(repo_id, filename, repo_type='dataset')
-                # E2A-Voices is public: anonymous, or the user's HF_TOKEN when set. hf_gated() keeps e2a's shared token
-                # as the fallback if the dataset is ever gated again and refuses that first request
-                metadata = hf_gated(get_hf_file_metadata, url)
+                # e2a's own dataset: e2a's shared token first, the user's HF_TOKEN or anonymous if the Hub refuses it
+                metadata = hf_shared(get_hf_file_metadata, url)
                 remote_etag = metadata.etag
             except Exception:
                 pass
@@ -4155,7 +4154,7 @@ class DeviceInstaller():
                     pass
             if has_wav() and (remote_etag is None or local_etag == remote_etag):
                 return 0
-            zip_path:Path = Path(hf_gated(hf_hub_download, repo_id=repo_id, filename=filename, repo_type='dataset', local_dir='.'))
+            zip_path:Path = Path(hf_shared(hf_hub_download, repo_id=repo_id, filename=filename, repo_type='dataset', local_dir='.'))
             print(f'Downloaded {zip_path.stat().st_size / (1024*1024):.1f} MB to {zip_path}')
             with zipfile.ZipFile(zip_path, 'r') as zf:
                 members:list = zf.infolist()

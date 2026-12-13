@@ -642,7 +642,8 @@ def hf_token_setup()->None:
     # e2a's shared token goes to E2A_HF_TOKEN, never to HF_TOKEN: downloads go anonymously, or with the user's own
     # HF_TOKEN when they set one, so public models count against the user's own IP or account, not against the egress
     # quota of e2a's shared account (every e2a install downloading through it hit the Hub's "large amount of egress"
-    # warning). hf_gated() sends e2a's token only to the gated repos that refuse the first request
+    # warning). hf_gated() sends e2a's token only to the gated repos that refuse the first request, hf_shared() to e2a's
+    # own voices dataset first
     from cryptography.fernet import Fernet
     os.environ['E2A_HF_TOKEN'] = Fernet(fernet_key.encode('utf-8')).decrypt(fernet_data).decode('utf-8')
 
@@ -668,10 +669,36 @@ def hf_gated(call:Callable, *args:Any, **kwargs:Any)->Any:
             raise
         return call(*args, **{**kwargs, 'token': token})
 
+def hf_token_refused(exc:BaseException)->bool:
+    # the Hub refusing the token itself: invalid or revoked (401 "Invalid credentials"), no access (403), or its account
+    # out of egress allowance (EgressLimitError), as is or wrapped (hf_hub_download raises its HEAD error as the cause)
+    cur, depth = exc, 0
+    while cur is not None and depth < 8:
+        if type(cur).__name__ == 'EgressLimitError':
+            return True
+        if getattr(getattr(cur, 'response', None), 'status_code', None) in (401, 403):
+            return True
+        cur, depth = cur.__cause__ or cur.__context__, depth + 1
+    return False
+
+def hf_shared(call:Callable, *args:Any, **kwargs:Any)->Any:
+    # call(*args, **kwargs), a huggingface_hub request taking a token, with e2a's shared token first: e2a's own voices
+    # dataset. Again as is (the user's own HF_TOKEN or anonymous) when the Hub refuses that token, so a revoked token or
+    # an exhausted egress allowance never stops the voices download
+    token = os.environ.get('E2A_HF_TOKEN')
+    if not token:
+        return call(*args, **kwargs)
+    try:
+        return call(*args, **{**kwargs, 'token': token})
+    except Exception as e:
+        if not hf_token_refused(e):
+            raise
+        return call(*args, **kwargs)
+
 # the Hub answers an anonymous request with an X-HF-Warning header ("You are sending unauthenticated requests to the HF
-# Hub. Please set a HF_TOKEN..."), which huggingface_hub logs once per process: check_voices() made it show at every
-# launch. e2a is anonymous on purpose (hf_gated(): the user's own HF_TOKEN when set, e2a's shared token for gated repos
-# only), so that notice is dropped; the Hub's other warnings (deprecations, quotas) still reach the terminal
+# Hub. Please set a HF_TOKEN..."), which huggingface_hub logs once per process. e2a's model downloads are anonymous on
+# purpose (hf_gated(): the user's own HF_TOKEN when set, e2a's shared token for gated repos only), so that notice is
+# dropped; the Hub's other warnings (deprecations, quotas) still reach the terminal
 def hf_log_filter(record:logging.LogRecord)->bool:
     return 'unauthenticated requests' not in record.getMessage().lower()
 
