@@ -1,4 +1,4 @@
-import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, functools, subprocess
+import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, functools, subprocess, logging
 from pathlib import Path
 from typing import Any, Callable
 
@@ -667,6 +667,15 @@ def hf_gated(call:Callable, *args:Any, **kwargs:Any)->Any:
         if not token or kwargs.get('token') == token or not hf_refused(e):
             raise
         return call(*args, **{**kwargs, 'token': token})
+
+# the Hub answers an anonymous request with an X-HF-Warning header ("You are sending unauthenticated requests to the HF
+# Hub. Please set a HF_TOKEN..."), which huggingface_hub logs once per process: check_voices() made it show at every
+# launch. e2a is anonymous on purpose (hf_gated(): the user's own HF_TOKEN when set, e2a's shared token for gated repos
+# only), so that notice is dropped; the Hub's other warnings (deprecations, quotas) still reach the terminal
+def hf_log_filter(record:logging.LogRecord)->bool:
+    return 'unauthenticated requests' not in record.getMessage().lower()
+
+logging.getLogger('huggingface_hub.utils._http').addFilter(hf_log_filter)
 
 # ---------------------------------------------------------------------
 # Global settings
