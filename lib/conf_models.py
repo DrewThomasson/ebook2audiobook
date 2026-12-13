@@ -698,7 +698,8 @@ default_engine_settings = {
         "top_k": 20,
         "top_p": 0.7,
         "repetition_penalty": 1.05,
-        # upstream's [speed_N] prompt token: 0 (slowest) to 9, 5 by default
+        # upstream's [speed_N] prompt token: 0 (slowest) to 9, 5 by default. Not applied: every voice is cloned, and the
+        # token breaks the clone prompt (see the worker), the speech keeps the voice file's pace
         "speed": 5,
         # generation cap per sentence part: tokens_per_char x its length (46.875 codes per second of speech; 10 per
         # character is ~3x a latin letter's speech, a Han character counts as 3), at most max_new_tokens (upstream's

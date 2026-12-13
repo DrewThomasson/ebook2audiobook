@@ -11,6 +11,7 @@
 #              "speed", "tokens_per_char", "max_new_tokens"}
 #   stdout <- {"ok": true, "file": "...", "samplerate": 24000, "samples": n, "capped": bool}
 #             {"ok": false, "error": "...", "oom": bool}
+#   "speed" is accepted and ignored: every voice is cloned, and upstream's [speed_N] tag breaks the clone prompt
 #   EOF on stdin -> exit 0 (that is how e2a unloads the model and frees its VRAM)
 #
 # Upstream's Chat.infer (ChatTTS/core.py), text refinement off: the book text is read as written, never rewritten with
@@ -242,7 +243,12 @@ def main()->int:
             text_units = len(text) + 2 * len(re.findall(r'[぀-ヿ㐀-䶿一-鿿가-힯豈-﫿]', text))
             max_new_tokens = min(int(req.get('max_new_tokens', 2048)), max(250, text_units * int(req.get('tokens_per_char', 10))))
             params = ChatTTS.Chat.InferCodeParams(
-                prompt=f"[speed_{min(max(int(req.get('speed', 5)), 0), 9)}]",
+                # no [speed_N] tag: upstream puts it between the voice's transcript and the sentence
+                # ([Stts][empty_spk]{txt_smp}[speed_N]{text}[Ptts]), and there the model drops words, babbles another
+                # language, or ends the speech on its first token (macOS runner, zho test: every sample did, 5 times in a
+                # row). Put first, ahead of the transcript, it does the same. Left out, the sentence is read whole, at the
+                # reference voice's own pace: a cloned voice keeps its speed, req['speed'] is ignored
+                prompt='',
                 spk_smp=ref['spk_smp'],
                 txt_smp=ref['txt_smp'],
                 temperature=float(req.get('temperature', 0.3)),
