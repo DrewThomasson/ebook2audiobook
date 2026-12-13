@@ -7,11 +7,11 @@
 
 import argparse, asyncio, csv, difflib, errno, fnmatch, sqlite3, hashlib, io, json, math, os, gc
 import functools, random, shutil, subprocess, sys, tempfile, threading, time, uvicorn, copy, base64, posixpath
-import traceback, socket, unicodedata, codecs, urllib.request, uuid, zipfile, multiprocessing, ipaddress
+import traceback, socket, unicodedata, codecs, urllib.request, uuid, zipfile, zlib, mmap, multiprocessing, ipaddress, platform
 import ebooklib, psutil, requests, stanza, importlib, queue, pykakasi
 import regex as re, gradio as gr
 
-from typing import Any, Generator, Dict
+from typing import Any, Callable, Generator, Dict
 from PIL import Image, ImageSequence
 from tqdm import tqdm
 from bs4 import BeautifulSoup, NavigableString, Tag
@@ -44,7 +44,7 @@ from pypinyin import pinyin, Style
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.vram_detector import VRAMDetector
-from lib.classes.voice_extractor import VoiceExtractor
+from lib.classes.voice_extractor import VoiceExtractor, delete_stale_voice_scratch
 from lib.classes.non_text_filter import NonTextFilter
 #from lib.classes.redirect_console import RedirectConsole
 from lib.classes.argos_translator import ArgosTranslator
@@ -88,7 +88,10 @@ ebook_modes = {
 save_session_keys_except = [
     'blocks_orig',
     'blocks_saved',
-    'blocks_current'
+    'blocks_current',
+    # the voices a block may play (lib/gradio.py _block_voice_file()): built by the server only, never sent to the browser
+    # nor taken back from it, a list restored from the browser would serve any file it names
+    'voice_options'
 ]
 
 file_prefixes = {
@@ -131,6 +134,10 @@ footnote_href_re = re.compile(r'#[^#]*(?:note|fn|ftn|edn)', re.IGNORECASE)
 number_token_pattern = r'\d+(?:(?:[.,]|[ \u00A0\u202F](?=\d{3}(?!\d)))\d+)*'
 # word chars that cannot touch a number, CJK scripts excluded as they never put spaces around numbers
 number_glue_class = r'[^\W\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]'
+# letters of the scripts written without spaces: glued to a number they stay glued (10个, 3つ)
+no_space_script_re = re.compile(r'[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Myanmar}\p{Khmer}\p{Tibetan}]')
+# number x number, the x glued or spaced (4x4, 1920x1080, 3 x 3), never in a word or a hex number (0x1F)
+number_by_number_re = re.compile(r'(?<![\w.,])(\d+(?:[.,]\d+)?)[ \u00A0]?[xX][ \u00A0]?(\d+(?:[.,]\d+)?)(?![\w.,]?\w)')
 
 # SML escape codepoints are private-use characters: any char >= this value is part of an escaped SML tag run.
 # precomputed once so the hot text-splitting loops avoid the global module lookup (lib/__init__.py re-exports it)
@@ -285,6 +292,8 @@ class SessionContext:
             "translate_iso1": None,
             "voice": None,
             "voice_dir": None,
+            # the voice list of this session, (label, voice) as lib/gradio.py _update_gr_voice_list() builds it
+            "voice_options": [],
             "voice_map": {},
             "voice_default_alert": None,
             "vc_alert": False,
@@ -1233,6 +1242,24 @@ def read_text_file(path:str, lang:str|None=None)->str:
     print(msg)
     return '\n'.join(lines)
 
+def is_encrypted_ooxml(file_path:str)->bool:
+    # a .docx / .pptx saved with a password is no zip but an OLE compound file holding the
+    # EncryptionInfo and EncryptedPackage streams ([MS-OFFCRYPTO] 2.3.4). A legacy .doc / .ppt is one too, without them
+    try:
+        with open(file_path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            if mm[:8] != b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':
+                return False
+            # directory entry, 128 bytes aligned: UTF-16LE name zero padded to 64 bytes, name length with its terminator, type 2 = stream
+            entry = 'EncryptedPackage'.encode('utf-16-le').ljust(64, b'\x00') + (34).to_bytes(2, 'little') + b'\x02'
+            pos = mm.find(entry, 512)
+            while pos != -1:
+                if pos % 128 == 0:
+                    return True
+                pos = mm.find(entry, pos + 1)
+    except (OSError, ValueError):
+        pass
+    return False
+
 def convert2epub(session_id:str)->bool:
     session = context.get_session(session_id)
     if session and session.get('id', False):
@@ -1272,7 +1299,23 @@ def convert2epub(session_id:str)->bool:
                 import pymupdf
                 msg = legends['msg_pdf_flatten']
                 print(msg)
-                doc = pymupdf.open(file_input)
+                try:
+                    doc = pymupdf.open(file_input)
+                except pymupdf.FileDataError:
+                    # not a PDF mupdf can read (no objects found: another format renamed to .pdf, or a broken download)
+                    # User error, not a crash to report
+                    error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
+                if doc.needs_pass:
+                    # a user password is needed to read anything (metadata None, every page raises)
+                    # User error, not a crash to report. An owner password alone opens and reads fine
+                    doc.close()
+                    error = legends['error_encrypted_document'].format(name=os.path.basename(file_input))
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
                 file_meta = doc.metadata
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 title = file_meta.get('title') or filename_noext
@@ -1321,10 +1364,23 @@ def convert2epub(session_id:str)->bool:
             elif file_ext == '.pptx':
                 from html import escape as html_escape
                 from pptx import Presentation as PptxPresentation
+                from pptx.exc import PackageNotFoundError as PptxPackageNotFoundError
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 msg = legends['msg_presentation_extract'].format(ext=file_ext)
                 print(msg)
-                prs = PptxPresentation(file_input)
+                try:
+                    prs = PptxPresentation(file_input)
+                except (PptxPackageNotFoundError, zipfile.BadZipFile, zlib.error) as e:
+                    # PackageNotFoundError: not a zip at all (saved with a password, another format renamed to .pptx, or a broken download)
+                    # BadZipFile / zlib.error: a zip whose central directory or a member is damaged (a broken download)
+                    # either way not a readable OOXML document. User error, not a crash to report
+                    if isinstance(e, PptxPackageNotFoundError) and is_encrypted_ooxml(file_input):
+                        error = legends['error_encrypted_document'].format(name=os.path.basename(file_input))
+                    else:
+                        error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
                 title = prs.core_properties.title or filename_noext
                 author = prs.core_properties.author or False
                 xhtml_pages = []
@@ -1384,18 +1440,24 @@ def convert2epub(session_id:str)->bool:
                     return False
             elif file_ext == '.docx':
                 from docx import Document as DocxDocument
+                from docx.opc.exceptions import PackageNotFoundError as DocxPackageNotFoundError
                 filename_noext = os.path.splitext(os.path.basename(session['ebook']))[0]
                 try:
                     docx_doc = DocxDocument(file_input)
-                except KeyError as e:
-                    # a .docx whose [Content_Types].xml lacks the officeDocument relationship: not a real
-                    # OOXML document (often another format renamed to .docx). User error, not a crash to report
-                    if 'officeDocument' in str(e):
-                        error = legends['error_invalid_docx'].format(name=os.path.basename(file_input))
-                        print(error)
-                        show_alert(session_id, {"type": "error", "msg": error})
-                        return False
-                    raise
+                except (DocxPackageNotFoundError, zipfile.BadZipFile, zlib.error, KeyError) as e:
+                    # PackageNotFoundError: not a zip at all (saved with a password, a .doc or another format renamed to .docx, or a broken download)
+                    # BadZipFile / zlib.error: a zip whose central directory or a member is damaged (a broken download)
+                    # KeyError officeDocument: a zip whose [Content_Types].xml lacks the officeDocument relationship
+                    # either way not a readable OOXML document. User error, not a crash to report
+                    if isinstance(e, KeyError) and 'officeDocument' not in str(e):
+                        raise
+                    if isinstance(e, DocxPackageNotFoundError) and is_encrypted_ooxml(file_input):
+                        error = legends['error_encrypted_document'].format(name=os.path.basename(file_input))
+                    else:
+                        error = legends['error_invalid_document'].format(name=os.path.basename(file_input), ext=file_ext)
+                    print(error)
+                    show_alert(session_id, {"type": "error", "msg": error})
+                    return False
                 all_text = ''.join(p.text.strip() for p in docx_doc.paragraphs)
                 if not all_text:
                     for table in docx_doc.tables:
@@ -1891,19 +1953,10 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                             (session['device'] == devices['XPU']['proc'] and devices['XPU']['found']) or
                             (session['device'] == devices['JETSON']['proc'] and devices['JETSON']['found'])
                         ) else False
-                        # only use mwt if the language supports it
-                        stanza_lang = session['language_iso1']
-                        stanza_has_mwt = False
-                        try:
-                            stanza_resources = stanza.resources.common.load_resources_json(os.getenv('STANZA_RESOURCES_DIR', stanza.resources.common.DEFAULT_MODEL_DIR))
-                            stanza_has_mwt = 'mwt' in stanza_resources.get(stanza_lang, {})
-                        except Exception:
-                            pass
-                        stanza_processors = 'tokenize,mwt,ner' if stanza_has_mwt else 'tokenize,ner'
                         # the first model of a conversion on the GPU: a native crash here reported 'where: -' (crash
                         # report ec3a0208c4c44215), the note says what ran and carries the GPU probe's verdict
                         bug_reporter.note(f"loading {stanza_model} on {session['device'] if use_gpu else devices['CPU']['proc']}", ram=True)
-                        stanza_nlp = stanza.Pipeline(stanza_lang, processors=stanza_processors, use_gpu=use_gpu, download_method=DownloadMethod.REUSE_RESOURCES, dir=os.getenv('STANZA_RESOURCES_DIR'))
+                        stanza_nlp = load_stanza_nlp(session['language_iso1'], use_gpu)
                         bug_reporter.note(f'{stanza_model} loaded')
                         if stanza_nlp:
                             session['stanza_cache'] = stanza_model
@@ -1956,6 +2009,18 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
         error = legends['error_main_content'].format(e=e)
         DependencyError(error)
         return []
+
+def load_stanza_nlp(lang_iso1:str, use_gpu:bool)->Pipeline:
+    # the NER pipeline telling the years of the dates apart (see numbers2words()). Raises on failure: get_blocks() stops,
+    # the sentence edit goes on without it. mwt only where the language has it
+    stanza_has_mwt = False
+    try:
+        stanza_resources = stanza.resources.common.load_resources_json(os.getenv('STANZA_RESOURCES_DIR', stanza.resources.common.DEFAULT_MODEL_DIR))
+        stanza_has_mwt = 'mwt' in stanza_resources.get(lang_iso1, {})
+    except Exception:
+        pass
+    stanza_processors = 'tokenize,mwt,ner' if stanza_has_mwt else 'tokenize,ner'
+    return stanza.Pipeline(lang_iso1, processors=stanza_processors, use_gpu=use_gpu, download_method=DownloadMethod.REUSE_RESOURCES, dir=os.getenv('STANZA_RESOURCES_DIR'))
 
 def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None)->str|None:
 
@@ -2025,20 +2090,6 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             error = f'filter_blocks() _tuple_row() error: {e}'
             DependencyError(error)
             return None
-
-    def _num_repl(m):
-        s = m.group(0)
-        # leave years alone (already handled above)
-        if re.fullmatch(r"\d{4}", s):
-            return s
-        n = float(s) if '.' in s else int(s)
-        if is_num2words_compat:
-            try:
-                return num2words(n, lang=(lang_iso1 or 'en'))
-            except OverflowError:
-                # beyond num2words' range for this language: math2words reads it digit by digit
-                pass
-        return math2words(s, lang, lang_iso1, tts_engine, is_num2words_compat)
 
     try:
         msg = legends['msg_parsing_doc'].format(idx=idx)
@@ -2128,6 +2179,14 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
                                 show_alert(session_id, {"type": "warning", "msg": error})
                         except Exception as ocr_err:
                             print(f'OCR error on {img_zip_path}: {ocr_err}')
+            # a superscript suffix joins its number or abbreviation (2<sup>e</sup>, XIX<sup>e</sup>, 1.<sup>o</sup>, M<sup>me</sup>):
+            # _tuple_row() reads every string apart, and "2 e" was never read as an ordinal
+            for sup in body.find_all('sup'):
+                sup_text = sup.get_text(strip=True)
+                prev = sup.previous_sibling
+                if type(prev) is NavigableString and re.fullmatch(r'[^\W\d_]{1,4}', sup_text) and re.search(r'(?:\d\.?|[IVXLCDM])$', prev):
+                    prev.replace_with(NavigableString(f'{prev}{sup_text}'))
+                    sup.decompose()
             tuples_list = list(_tuple_row(body))
             if not tuples_list:
                 msg = legends['msg_no_text_no_images_skip']
@@ -2215,72 +2274,7 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             text = non_text_filter(text)
             # escape all SML tags to not be touched by any text treatment
             text, sml_blocks = escape_sml(text)
-            # ranges, currencies and percents first so years conversion does not eat 1990-2000, $1500 or 15%
-            text = range2words(text, lang)
-            text = currency2words(text, lang, lang_iso1, is_num2words_compat)
-            text = percent2words(text, lang)
-            if stanza_nlp:
-                msg = legends['msg_converting_dates']
-                print(msg)
-                re_ordinal = re.compile(
-                    r'(?<!\w)(0?[1-9]|[12][0-9]|3[01])(?:\s|\u00A0)*(?:st|nd|rd|th)(?!\w)',
-                    re.IGNORECASE
-                )
-                re_num = re.compile(r'(?<!\w)[-+]?\d+(?:\.\d+)?(?!\w)')
-                text = unicodedata.normalize('NFKC', text).replace('\u00A0', ' ')
-                re_year = re.compile(r'\b(?:1[0-9]|20)\d{2}\b')
-                if re_num.search(text) and (re_ordinal.search(text) or re_year.search(text)):
-                    date_spans = get_date_entities(text, stanza_nlp)
-                    if date_spans:
-                        result = []
-                        last_pos = 0
-                        for start, end, date_text in date_spans:
-                            result.append(text[last_pos:start])
-                            # 1) convert 4-digit years (your original behavior)
-                            processed = re.sub(
-                                r"\b\d{4}\b",
-                                lambda m: year2words(m.group(), lang, lang_iso1, is_num2words_compat),
-                                date_text
-                            )
-                            # 2) convert ordinal days like "16th"/"16 th"->"sixteenth"
-                            if is_num2words_compat:
-                                processed = re_ordinal.sub(
-                                    lambda m: num2words(int(m.group(1)), to='ordinal', lang=(lang_iso1 or 'en')),
-                                    processed
-                                )
-                            else:
-                                processed = re_ordinal.sub(
-                                    lambda m: math2words(m.group(), lang, lang_iso1, tts_engine, is_num2words_compat),
-                                    processed
-                                )
-                            # 3) convert other numbers (skip 4-digit years)
-                            processed = re_num.sub(_num_repl, processed)
-                            result.append(processed)
-                            last_pos = end
-                        result.append(text[last_pos:])
-                        text = ' '.join(result)
-                    else:
-                        if is_num2words_compat:
-                            text = re_ordinal.sub(
-                                lambda m: num2words(int(m.group(1)), to='ordinal', lang=(lang_iso1 or 'en')),
-                                text
-                            )
-                        else:
-                            text = re_ordinal.sub(
-                                lambda m: math2words(m.group(1), lang, lang_iso1, tts_engine, is_num2words_compat),
-                                text
-                            )
-                        text = re.sub(
-                            r"\b\d{4}\b",
-                            lambda m: year2words(m.group(), lang, lang_iso1, is_num2words_compat),
-                            text
-                        )
-            msg = legends['msg_convert_time']
-            print(msg)
-            text = clock2words(text, lang, lang_iso1, tts_engine, is_num2words_compat)
-            msg = legends['msg_convert_numbers']
-            print(msg)
-            text = math2words(text, lang, lang_iso1, tts_engine, is_num2words_compat)
+            text = numbers2words(text, lang, lang_iso1, tts_engine, is_num2words_compat, stanza_nlp)
             msg = legends['msg_normalize_text']
             print(msg)
             text = normalize_text(text, lang, lang_iso1, tts_engine, known_words)
@@ -2291,6 +2285,130 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
         error = f'filter_blocks() error: {e}'
         DependencyError(error)
         return None
+
+def numbers2words(text:str, lang:str, lang_iso1:str, tts_engine:str, is_num2words_compat:bool, stanza_nlp:Pipeline|bool=False, stanza_loader:Callable[[], Pipeline]|None=None)->str:
+    # every number of an SML escaped text to words, for the book (filter_blocks()) and an edited sentence (sentence2words()),
+    # so both read 1960s, 15%, $5, 10:30 or 3rd the same. stanza_nlp tells the years of the dates apart; stanza_loader
+    # loads it only for a text holding a year or an ordinal, a failed load reads every year as a year
+
+    def _get_nlp()->Pipeline|bool:
+        if stanza_nlp:
+            return stanza_nlp
+        try:
+            return stanza_loader()
+        except Exception as e:
+            error = legends['error_stanza_init'].format(e=e)
+            print(error)
+            return False
+
+    def _num_repl(m):
+        s = m.group(0)
+        # leave years alone (already handled above)
+        if re.fullmatch(r"\d{4}", s):
+            return s
+        n = float(s) if '.' in s else int(s)
+        if is_num2words_compat:
+            try:
+                return num2words(n, lang=(lang_iso1 or 'en'))
+            except OverflowError:
+                # beyond num2words' range for this language: math2words reads it digit by digit
+                pass
+        return math2words(s, lang, lang_iso1, tts_engine, is_num2words_compat)
+
+    # the number abbreviation before anything reads its ° as degrees or its º as an ordinal: N° 5 -> numero 5
+    text = numero2words(text, lang)
+    # the page abbreviation (p. 5, pp. 5-7) before range2words(), which reads the range of pages
+    text = page2words(text, lang)
+    # ranges, currencies and percents first so years conversion does not eat 1990-2000, $1500 or 15%
+    text = range2words(text, lang)
+    text = currency2words(text, lang, lang_iso1, is_num2words_compat)
+    text = percent2words(text, lang)
+    # decades before years and numbers: 1960s is a decade, not 1960 with an "s" left over
+    text = decade2words(text, lang, lang_iso1, is_num2words_compat)
+    if stanza_nlp or stanza_loader is not None:
+        msg = legends['msg_converting_dates']
+        print(msg)
+        re_ordinal = re.compile(
+            r'(?<!\w)(0?[1-9]|[12][0-9]|3[01])(?:\s|\u00A0)*(?:st|nd|rd|th)(?!\w)',
+            re.IGNORECASE
+        )
+        re_num = re.compile(r'(?<!\w)[-+]?\d+(?:\.\d+)?(?!\w)')
+        text = unicodedata.normalize('NFKC', text).replace('\u00A0', ' ')
+        re_year = re.compile(r'\b(?:1[0-9]|20)\d{2}\b')
+        if re_num.search(text) and (re_ordinal.search(text) or re_year.search(text)):
+            nlp = _get_nlp()
+            date_spans = get_date_entities(text, nlp) if nlp else False
+            nlp = None
+            if date_spans:
+                result = []
+                last_pos = 0
+                for start, end, date_text in date_spans:
+                    result.append(text[last_pos:start])
+                    # 1) convert 4-digit years (your original behavior)
+                    processed = re.sub(
+                        r"\b\d{4}\b",
+                        lambda m: year2words(m.group(), lang, lang_iso1, is_num2words_compat),
+                        date_text
+                    )
+                    # 2) convert ordinal days like "16th"/"16 th"->"sixteenth"
+                    if is_num2words_compat:
+                        processed = re_ordinal.sub(
+                            lambda m: num2words(int(m.group(1)), to='ordinal', lang=(lang_iso1 or 'en')),
+                            processed
+                        )
+                    else:
+                        processed = re_ordinal.sub(
+                            lambda m: math2words(m.group(), lang, lang_iso1, tts_engine, is_num2words_compat),
+                            processed
+                        )
+                    # 3) convert other numbers (skip 4-digit years)
+                    processed = re_num.sub(_num_repl, processed)
+                    result.append(processed)
+                    last_pos = end
+                result.append(text[last_pos:])
+                text = ' '.join(result)
+            else:
+                if is_num2words_compat:
+                    text = re_ordinal.sub(
+                        lambda m: num2words(int(m.group(1)), to='ordinal', lang=(lang_iso1 or 'en')),
+                        text
+                    )
+                else:
+                    text = re_ordinal.sub(
+                        lambda m: math2words(m.group(1), lang, lang_iso1, tts_engine, is_num2words_compat),
+                        text
+                    )
+                text = re.sub(
+                    r"\b\d{4}\b",
+                    lambda m: year2words(m.group(), lang, lang_iso1, is_num2words_compat),
+                    text
+                )
+    msg = legends['msg_convert_time']
+    print(msg)
+    text = clock2words(text, lang, lang_iso1, tts_engine, is_num2words_compat)
+    msg = legends['msg_convert_numbers']
+    print(msg)
+    text = math2words(text, lang, lang_iso1, tts_engine, is_num2words_compat)
+    return text
+
+def sentence2words(sentence:str, lang:str, lang_iso1:str, tts_engine:str)->str:
+    # an edited sentence gets the numbers conversion of the book, SML tags untouched. stanza is loaded on the CPU, the
+    # GPU is left to the TTS engine, and only when the sentence holds a year or an ordinal (get_blocks() released its own)
+    try:
+        text, sml_blocks = escape_sml(sentence)
+        stanza_loader = (lambda: load_stanza_nlp(lang_iso1, False)) if lang in year_to_decades_languages else None
+        text = numbers2words(text, lang, lang_iso1, tts_engine, get_num2words_compat(lang_iso1), stanza_loader=stanza_loader)
+        return ' '.join(restore_sml(text, sml_blocks).split())
+    except Exception as e:
+        # the sentence is spoken as typed rather than not at all
+        error = f'sentence2words() error: {e}'
+        print(error)
+        return sentence
+
+def get_sentence_max_chars(lang:str)->int:
+    # the longest sentence (SML tags excluded) a TTS engine is given: get_sentences() never merges beyond it and
+    # the sentence edit (lib/gradio.py) refuses a longer one, one bound for both so a split sentence can always be saved back
+    return int(language_mapping[lang]['max_chars'] / 1.5)
 
 def get_sentences(session_id:str, text:str)->list|None:
     progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
@@ -2599,7 +2717,9 @@ def get_sentences(session_id:str, text:str)->list|None:
         # Merge orphan-short sentences. A sentence below max_chars/2 is "too short";
         # absorb it into the previous (preferred) or next sentence when that fits.
         merge_threshold = max_chars // 2
-        merge_ceiling   = max_chars + max_chars // 2   # max_chars + overhead of max_chars/2
+        # max_chars + overhead of max_chars/2, capped by the sentence edit limit: a merge up to max_chars * 1.5
+        # (lang max_chars / 1.33) went past it, and that sentence could not be saved back even unchanged
+        merge_ceiling   = min(max_chars + max_chars // 2, get_sentence_max_chars(lang))
         merged_list = []
         i = 0
         n = len(final_list)
@@ -2723,8 +2843,11 @@ def parse_number(num_str:str, lang:str)->str|None:
 
 def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool, max_single_value:int=999_999_999_999_999_999)->str:
     # separators follow the language locale (see parse_number), so lists like "1,2,3" are never merged
-    # into a single number, and chains like dates or versions (12.03.2024, 1.2.3) are read part by part
-    number_re = re.compile(r'(?<!\w)(' + number_token_pattern + r')', re.UNICODE)
+    # into a single number, and chains like dates or versions (12.03.2024, 1.2.3) are read part by part.
+    # letters glued to a number are read apart from it, never "tenx" or "fivekm": see _glued_words()
+    number_re = re.compile(r'(?<!\w)(' + number_token_pattern + r')([^\W\d_]++(?!\d))?', re.UNICODE)
+    number_suffix = language_number_suffixes.get(lang)
+    times_word = language_number_words.get(lang, {}).get('times')
     phoneme_map = language_math_phonemes.get(lang, language_math_phonemes[default_language_code])
     dec_sep = ',' if lang in language_decimal_comma else '.'
     dec_word = phoneme_map.get(dec_sep) or phoneme_map.get('.') or phoneme_map.get(',') or dec_sep
@@ -2760,10 +2883,121 @@ def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:
             for part in re.split(r'(\d+)', unicodedata.normalize('NFKC', num_str))
         )
 
+    def _glued_words(words:str, letters:str)->str:
+        # 10x -> ten times (the language multiplier word), 747s -> seven hundred and forty-sevens (the language suffix
+        # spoken glued), 5km / 4K / 3pm -> five km / four K / three pm. Scripts writing without spaces (10个) stay glued
+        if no_space_script_re.match(letters):
+            return words + letters
+        if letters in ('x', 'X') and times_word:
+            return f'{words} {times_word}'
+        if number_suffix and re.fullmatch(number_suffix['suffix'], letters, re.IGNORECASE):
+            return get_suffixed_words(words, number_suffix['endings'])
+        return f'{words} {letters}'
+
     def clean_match(match:re.Match)->str:
-        return _clean_single_num(match.group(1))
+        words = _clean_single_num(match.group(1))
+        letters = match.group(2)
+        if not letters or words == match.group(1):
+            # not read as words (out of range): left as it was
+            return words + (letters or '')
+        return _glued_words(words, letters)
 
     return number_re.sub(clean_match, text)
+
+def numero2words(text:str, lang:str)->str:
+    # the number abbreviation read as the language word (language_number_words number / numbers): N° 5, n°5, Nº 12,
+    # n.º 3, № 7, N°s 5 et 6, n.os 5 y 6 and the language's own (eng No. 5, deu Nr. 5, ita n. 5) -> numéro, número,
+    # numero, number, Nummer, номер. Was "N degrees five" (math2words read the °), "N o" (the º) or nothing (№ dropped)
+    number_words = language_number_words.get(lang, {})
+    word = number_words.get('number')
+    if not word:
+        # no word for the language: № is dropped as NonTextFilter did before it kept it (第№5号 -> 第5号, № 7 -> 7)
+        return re.sub(r'№+[ \u00A0]*', '', text)
+    singular = [r'№', r'[Nn]\.?[°º]'] + ([number_words['number_abbr'] + number_abbr_lookahead] if number_words.get('number_abbr') else [])
+    plural = [r'№№', r'[Nn]\.?[°º]s', r'[Nn]\.os'] + ([number_words['numbers_abbr'] + number_abbr_lookahead] if number_words.get('numbers_abbr') else [])
+    return abbr2words(text, singular, plural, word, number_words.get('numbers', word))
+
+def page2words(text:str, lang:str)->str:
+    # the page abbreviation before a number read as the language word (language_number_words page / pages): p. 5 -> page
+    # five, pp. 5-7 or p. 5-7 -> pages five to seven, S. 5 -> Seite, pág. 5 -> página, стр. 5 -> страница. Was "p five", or
+    # "p" alone when the number ended the sentence (See p. 5.: NonTextFilter dropped the lone 5.). A roman page of the
+    # front matter is read as its number: p. xii -> page twelve, pp. iv-vi -> pages four to six, p. XII -> page twelve,
+    # pp. iv, vi and ix -> pages four, six and nine
+    number_words = language_number_words.get(lang, {})
+    word = number_words.get('page')
+    if not word or not number_words.get('page_abbr'):
+        return text
+    abbrs = [number_words[k] for k in ('pages_abbr', 'page_abbr') if number_words.get(k)]
+    and_words = '&' + ('|' + number_words['and'] if number_words.get('and') else '')
+    # all lowercase or all caps, a lone I is the pronoun (p. I think), a lone l, c (50, 100) a letter more than a page
+    roman = r'(?:[ivxlc]+|[IVXLC]{2,}|[VX])'
+    range_sep = r'[ \u00A0]?[-–—][ \u00A0]?'
+    list_sep = r'(?:' + range_sep + r'|,[ \u00A0]?|,?[ \u00A0]+(?:' + and_words + r')[ \u00A0]+)'
+    item = r'(?:' + roman + r'|\d+)'
+    page_roman_re = re.compile(
+        r'(?<![\p{L}\p{M}\p{N}])((?:' + '|'.join(abbrs) + r')[ \u00A0]?)(' + item + r'(?:' + list_sep + item + r')*)(?![\p{L}\p{M}\p{N}])'
+    )
+    list_sep_re = re.compile(r'(' + list_sep + r')')
+    range_sep_re = re.compile(range_sep)
+    word_after_re = re.compile(r'[ \u00A0]+\p{L}')
+
+    def _page_roman(token:str)->int|None:
+        return None if token in ('l', 'c') else roman_to_int(token.upper())
+
+    def _repl_roman(m:re.Match)->str:
+        # every roman page of a range or a list (pp. iv–vi, pp. iv, vi and ix): items at even, separators at odd indexes
+        tokens = list_sep_re.split(m.group(2))
+        items = tokens[0::2]
+        spoken = ''
+        count = 0
+        for n, page in enumerate(items):
+            sep = tokens[2 * n - 1] if n else ''
+            value = page if page.isdigit() else _page_roman(page)
+            # a short word may follow the list (pag. xii, vi si trova, s. xii, i dalej, s. xii a v kapitole): a one letter
+            # last item or a two letter one ending in i (vi, ci, li), not after a dash, is a page only before a punctuation
+            # or at the end. ix, iv, xv are no word: pp. iv, vi and ix for details
+            if (
+                value is not None and n and n == len(items) - 1 and page.islower()
+                and (len(page) == 1 or (len(page) == 2 and page.endswith('i')))
+                and not range_sep_re.fullmatch(sep) and word_after_re.match(m.string, m.end())
+            ):
+                value = None
+            if value is None:
+                break
+            spoken += f'{sep}{value}'
+            count = n + 1
+        if all(page.isdigit() for page in items[:count]):
+            return m.group(0)
+        rest = ''.join(tokens[2 * count - 1:]) if count < len(items) else ''
+        return f'{m.group(1)}{spoken}{rest}'
+
+    text = page_roman_re.sub(_repl_roman, text)
+    singular = [number_words['page_abbr'] + number_abbr_lookahead]
+    plural = [number_words['pages_abbr'] + number_abbr_lookahead] if number_words.get('pages_abbr') else []
+    # a range or a list closed by and after the singular one reads pages (p. 5-7, p. 12, 15 et 18)
+    plural_after = re.compile(
+        r'\d+(?:[-–—]|[ \u00A0][–—][ \u00A0])\d'
+        r'|\d+(?:,[ \u00A0]?\d+)*,?[ \u00A0]+(?:' + and_words + r')[ \u00A0]+\d'
+    )
+    return abbr2words(text, singular, plural, word, number_words.get('pages', word), plural_after)
+
+def abbr2words(text:str, singular:list[str], plural:list[str], word:str, plural_word:str, plural_after:re.Pattern|None=None)->str:
+    # an abbreviation before a number read as its word, a plural one as plural_word, and a singular one too before what
+    # plural_after matches (p. 5-7 -> pages): numero2words() and page2words(). Not for N° 12-345, an identifier more than a range
+    abbr_re = re.compile(
+        r'(?<![\p{L}\p{M}\p{N}])(?:(?P<plural>' + ('|'.join(plural) or r'(?!)') + r')|(?:' + '|'.join(singular) + r'))'
+        r'(?![\p{L}\p{M}])(?P<sep>[ \u00A0]*)'
+    )
+
+    def _repl(m:re.Match)->str:
+        is_plural = m.group('plural') or (plural_after is not None and plural_after.match(m.string, m.end()))
+        spoken = plural_word if is_plural else word
+        # a no-space script word keeps the source spacing (№5の -> ナンバー5の), a spaced one is always spaced (N°5 -> numéro 5).
+        # the whole word is looked at: ー (ナンバー) is of the Common script, not Katakana
+        sep = ' ' if m.group('sep') or not no_space_script_re.search(spoken) else ''
+        return f'{spoken}{sep}'
+
+    return abbr_re.sub(_repl, text)
 
 def range2words(text:str, lang:str)->str:
     # numeric ranges 1990-2000, 10–20 or 5—7 are read with the language word (1990 to 2000, 10 bis 20…)
@@ -2880,6 +3114,119 @@ def year2words(year_str:str, lang:str, lang_iso1:str, is_num2words_compat:bool)-
         # keep the original text, re.sub() callers cannot take a bool
         return year_str
 
+def decade2words(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool)->str:
+    # a decade with the language suffix (1960s, 1960's, '60s / 1960er, 60er) is read as a year with its suffix spoken
+    # (nineteen sixties, sixties / neunzehnhundertsechziger, sechziger). Left to the other conversions, \b\d{4}\b never
+    # sees 1960s and the cardinal reading keeps the suffix glued: one thousand, nine hundred and sixtys
+    decade = language_number_suffixes.get(lang)
+    if not decade or not is_num2words_compat:
+        return text
+    new_lang_iso1 = (lang_iso1 or 'en').replace('zh', 'zh_CN')
+    decade_re = re.compile(
+        r'(?<!' + number_glue_class + r')(?<![.,])'
+        r'(?:(1[1-9]\d0|20\d0)|[\'’‘]?([1-9]0))'
+        r'(?:' + decade['suffix'] + r')'
+        r'(?!' + number_glue_class + r')',
+        re.IGNORECASE
+    )
+
+    def _repl(m:re.Match)->str:
+        try:
+            if m.group(1):
+                words = num2words(int(m.group(1)), to='year', lang=new_lang_iso1)
+            else:
+                words = num2words(int(m.group(2)), lang=new_lang_iso1)
+        except Exception:
+            return m.group(0)
+        return get_suffixed_words(words, decade['endings'])
+
+    return decade_re.sub(_repl, text)
+
+def ordinal2words(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool)->str:
+    # an ordinal with the language suffix (fra 1er, 2e, 1ᵉʳ, XIXe / spa 1.º, 1.ª, 2do, 3er / ita 1º, 1ª / por 1.º, 1.ª) read
+    # with num2words to='ordinal' in the gender and number its suffix tells (language_ordinal_suffixes): premier, deuxième,
+    # dix-neuvième / primero, primera, segundo, tercer / primo, prima / primeiro, primeira. Read as a cardinal it kept
+    # its letters (un er, dos do, uno a) and a roman one stayed written
+    ordinals = language_ordinal_suffixes.get(lang)
+    if not ordinals or not is_num2words_compat:
+        return text
+    new_lang_iso1 = (lang_iso1 or 'en').replace('zh', 'zh_CN')
+    ordinal_re = re.compile(r'(?<!' + number_glue_class + r')(?<!\d[.,])(?:(\d+)|([IVXLCDM]+))(\.?[^\W\d_]++)(?!\d)')
+
+    def _repl(m:re.Match)->str:
+        if m.group(1):
+            n, flags = int(m.group(1)), re.IGNORECASE if ordinals.get('ignore_case') else 0
+        elif ordinals.get('roman') and is_roman_numeral(m.group(2)):
+            # a short one with L C D M is a word (Me, Ce, De, Le), a caps suffix a word in caps (VIE)
+            n, flags = roman_to_int(m.group(2)), 0
+        else:
+            return m.group(0)
+        for entry in ordinals['suffixes']:
+            only = entry.get('only')
+            if (only is None or only == n) and re.fullmatch(entry['suffix'], m.group(3), flags):
+                try:
+                    ordinal = num2words(n, to='ordinal', lang=new_lang_iso1)
+                except Exception:
+                    return m.group(0)
+                if entry.get('endings'):
+                    ordinal = ' '.join(get_suffixed_words(word, entry['endings']) for word in ordinal.split())
+                elif entry.get('apocope'):
+                    ordinal = _apocopated(ordinal, m.string, m.end())
+                return entry.get('spoken', '{ordinal}').format(ordinal=ordinal)
+        return m.group(0)
+
+    def _apocopated(ordinal:str, string:str, end:int)->str:
+        # spa el 1.º piso, el 3° día -> el primer piso, el tercer día: a masculine singular ordinal before a word not in
+        # "not_before" nor a month (el 1.º de mayo, el 1.º y el 2.º, el 1.º fue Juan, llegó 1.º.)
+        apocope = ordinals.get('apocope')
+        following = next_word_re.match(string, end) if apocope else None
+        if following is None or following.group(1).lower() in apocope_not_before:
+            return ordinal
+        words = ordinal.split()
+        words[-1] = get_suffixed_words(words[-1], apocope['endings'])
+        return ' '.join(words)
+
+    def _repl_degree(m:re.Match)->str:
+        # ita 1° maggio, il 2° piano / spa 1° de mayo, el 2° piso / por 1° de maio, o 2° lugar: the degree sign typed for º,
+        # an ordinal only before a month or after an article
+        article, sep, n = m.group(1), m.group(2) or '', int(m.group(3))
+        if article is None and not degree_month_re.match(m.string, m.end()):
+            return m.group(0)
+        try:
+            ordinal = num2words(n, to='ordinal', lang=new_lang_iso1)
+        except Exception:
+            return m.group(0)
+        endings = degree['articles'].get(article.lower().replace('’', "'")) if article else None
+        if endings:
+            ordinal = ' '.join(get_suffixed_words(word, endings) for word in ordinal.split())
+        elif article:
+            # a masculine article: el 1° piso -> el primer piso. With no article it is a date (1° de mayo), never cut
+            ordinal = _apocopated(ordinal, m.string, m.end())
+        return f"{article or ''}{sep}{ordinal}"
+
+    degree = ordinals.get('degree') or {}
+    next_word_re = re.compile(r'[ \u00A0]+([\p{L}\p{M}]+)')
+    apocope_not_before = set(ordinals.get('apocope', {}).get('not_before', [])) | set(degree.get('months', []))
+    text = ordinal_re.sub(_repl, text)
+    if degree and '°' in text:
+        articles = '|'.join(re.escape(a).replace("'", "['’]") for a in sorted(degree['articles'], key=len, reverse=True))
+        degree_re = re.compile(
+            r"(?:(?<![\p{L}\p{M}'’])(" + articles + r")(\s*))?"
+            r'(?<![\d.,\-−+±])(\d+)°(?!\s?(?:[CFK]\b|celsius|fahrenheit|kelvin))',
+            re.IGNORECASE
+        )
+        month_of = r'(?:' + re.escape(degree['of']) + r'\s+)?' if degree.get('of') else ''
+        degree_month_re = re.compile(r'\s+' + month_of + r'(?:' + '|'.join(degree['months']) + r')\b', re.IGNORECASE)
+        text = degree_re.sub(_repl_degree, text)
+    return text
+
+def get_suffixed_words(words:str, endings:dict)->str:
+    # a number read with its glued suffix (see language_number_suffixes): sixty -> sixties, drei -> dreier
+    for ending, spoken in endings.items():
+        if words.endswith(ending):
+            return words[:len(words) - len(ending)] + spoken
+    return words
+
 def clock2words(text:str, lang:str, lang_iso1:str, tts_engine:str, is_num2words_compat:bool)->str:
 
     def _n2w(n:int)->str:
@@ -2976,7 +3323,11 @@ def math2words(text:str, lang:str, lang_iso1:str, tts_engine:str, is_num2words_c
     # Matches any digits + optional space/NBSP + st/nd/rd/th, not glued into words.
     re_ordinal = re.compile(r'(?<!\w)(\d+)(?:\s|\u00A0)*(?:st|nd|rd|th)(?!\w)')
     text = re.sub(r'(\d)\)', r'\1 : ', text)
+    # the language ordinal suffixes first: a french 2nd is "second", not the english rule's "deuxième"
+    text = ordinal2words(text, lang, lang_iso1, is_num2words_compat)
     text = re_ordinal.sub(_ordinal_to_words, text)
+    # an x between two numbers (4x4, 1920x1080, 3 x 3) is the × operator, spoken below with the language word
+    text = number_by_number_re.sub(r'\1 × \2', text)
     # Symbol phonemes
     ambiguous_symbols = {"-", "/", "*", "x"}
     phonemes_list = language_math_phonemes.get(lang, language_math_phonemes[default_language_code])
@@ -3000,7 +3351,20 @@ def math2words(text:str, lang:str, lang_iso1:str, tts_engine:str, is_num2words_c
             # letter-like symbols (π, α, Ω, ℝ…) only when standalone, never inside a word
             sym_alts.append(r'(?<![\p{L}\p{M}])(?:' + '|'.join(re.escape(k) for k in letter_keys) + r')(?![\p{L}\p{M}])')
         sym_pat = r'(' + '|'.join(sym_alts) + r')'
-        text = re.sub(sym_pat, lambda m: f' {normal_replacements[m.group(1)]} ', text)
+
+        def _repl_symbol(m:re.Match)->str:
+            # spaced only from a word or a number (20°. -> vingt degrés., 5+3 -> 5 plus 3): "vingt degrés ." paused before
+            # the period in the edited sentence (sentence2words() has no normalize_text()), and spaces were doubled
+            prev = m.string[m.start() - 1] if m.start() else ''
+            nxt = m.string[m.end()] if m.end() < len(m.string) else ''
+            before = '' if not prev or prev.isspace() or unicodedata.category(prev) in ('Ps', 'Pi') else ' '
+            after = '' if (
+                not nxt or nxt.isspace() or nxt in punctuation_split_hard_set or nxt in punctuation_split_soft_set
+                or unicodedata.category(nxt) in ('Pe', 'Pf')
+            ) else ' '
+            return f'{before}{normal_replacements[m.group(1)]}{after}'
+
+        text = re.sub(sym_pat, _repl_symbol, text)
     # Replace ambiguous symbols only in valid equation contexts
     if ambiguous_replacements:
         ambiguous_pattern = (
@@ -3496,6 +3860,11 @@ def _normalize_text_tables(lang:str)->tuple:
     spaces_pattern = re.compile(r'\s+')
     # Replace ok by 'Okay'
     ok_pattern = re.compile(r'\bok\b', flags=re.IGNORECASE)
+    # a soft punctuation against a hard one is dropped, the hard one ends the sentence: (with Bob). switched to "Bob,."
+    # was read "Bob, .", (He left.) Then "left., Then". Combining marks are letters, never dropped
+    hard_class = '[' + ''.join(map(re.escape, punctuation_split_hard_set)) + ']'
+    soft_class = '[' + ''.join(map(re.escape, (c for c in punctuation_split_soft_set if not unicodedata.category(c).startswith('M')))) + ']'
+    soft_hard_pattern = re.compile(r'(?:\s*' + soft_class + r')+\s*(?=' + hard_class + r')|(?<=' + hard_class + r')(?:\s*' + soft_class + r')+')
     # Reduce multiple consecutive punctuations hard/soft (non-capturing alternation keeps \2 correct)
     hard_pattern = re.compile(r'(\s*((?:' + '|'.join(map(re.escape, punctuation_split_hard_set)) + r'))\s*)+')
     soft_pattern = re.compile(r'(\s*((?:' + '|'.join(map(re.escape, punctuation_split_soft_set)) + r'))\s*)+')
@@ -3504,26 +3873,58 @@ def _normalize_text_tables(lang:str)->tuple:
     # Replace special chars with words
     specialchars = specialchars_mapping.get(lang, specialchars_mapping.get(default_language_code, specialchars_mapping['eng']))
     specialchars_table = {ord(char): f" {word} " for char, word in specialchars.items()}
+    # a one letter dotted word: an initial right before it (J. K. Rowling), the word after it (Plan B. It)
+    initial_before_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])\p{L}\.[ \u00A0]+$')
+    word_after_pattern = re.compile(r'\s*[\p{Ps}\p{Pi}"\']*(\S)([\p{L}\p{M}]*)')
     return (emoji_pattern, abbr_pattern, lookup, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
             newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
-            spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table)
+            spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
+            soft_hard_pattern, initial_before_pattern, word_after_pattern)
 
 def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None)->str:
 
     (emoji_pattern, abbr_pattern, lookup, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
      newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
-     specialchars_table) = _normalize_text_tables(lang)
+     specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern) = _normalize_text_tables(lang)
+    lowercase_words:set|None = None
 
     def _replace(match:re.Match)->str:
         # case-insensitive dict lookup; same semantics as the old linear scan over mapping.items()
         return lookup.get(match.group(1).lower(), match.group(1))
+
+    def _ends_sentence(match:re.Match)->bool:
+        # a one letter word ending a sentence (Plan B. It worked, vitamin C. The, 12 degrés E. Il) keeps its period, an
+        # initial (J. Smith, John F. Kennedy, J. K. Rowling) does not: after it the end of the text, an escaped SML tag
+        # or a capitalized common word, one the text also writes all lowercase (it, the, il), never a name (Smith)
+        nonlocal lowercase_words
+        source = match.string
+        if initial_before_pattern.search(source[max(0, match.start() - 16):match.start()]):
+            return False
+        after = word_after_pattern.match(source, match.end())
+        if after is None:
+            return True
+        first, rest = after.group(1), after.group(2)
+        if unicodedata.category(first) == 'Co':
+            return True
+        if not first.isupper() or not rest:
+            return False
+        if lowercase_words is None:
+            lowercase_words = {w for w in re.findall(r'[\p{L}\p{M}]+', source) if w.islower()}
+        return (first + rest).lower() in lowercase_words
+
+    def _hard_run(match:re.Match)->str:
+        # one hard punctuation for the run, ? ! … before the period: (wow!). -> wow! (the last one was kept: wow.)
+        marks = [c for c in match.group() if not c.isspace()]
+        return next((c for c in marks if c != '.'), marks[0]) + ' '
 
     def _dotted(match:re.Match)->str:
         letters = match.group().replace('.', '')
         # a single non latin initial (А. Пушкин) keeps its dot as before
         if len(letters) == 1 and not letters.isascii():
             return match.group()
+        if len(letters) == 1 and match.group().endswith('.') and _ends_sentence(match):
+            return f'{letters.upper()}.'
         return ' '.join(letters.upper())
 
     # Remove emojis
@@ -3554,8 +3955,9 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
     text = text.replace('"', '')
     # Replace multiple spaces with single space
     text = spaces_pattern.sub(' ', text)
-    # Reduce multiple consecutive punctuations hard, then soft
-    text = hard_pattern.sub(r'\2 ', text).strip()
+    # the hard punctuation wins over a soft one against it (Bob,. -> Bob.), then reduce multiple consecutive ones
+    text = soft_hard_pattern.sub('', text)
+    text = hard_pattern.sub(_hard_run, text).strip()
     text = soft_pattern.sub(r'\2 ', text).strip()
     # Add a space between UTF-8 characters and numbers
     text = letterdigit_pattern.sub(' ', text)
@@ -5018,6 +5420,10 @@ def delete_unused_tmp_dirs(session_id:str, output_dir:str, days:int)->None:
                             except Exception as e:
                                 error = legends['error_deleting'].format(path=full_dir_path, e=e)
                                 print(error)
+        # this session's voice scratch a crashed or killed VoiceExtractor run left behind, in its voices (every
+        # language) and in its custom models (ref.wav extraction): an expired dir above went whole
+        delete_stale_voice_scratch(os.path.join(voices_dir, '__sessions', f'voice-{session_id}'))
+        delete_stale_voice_scratch(os.path.join(models_dir, '__sessions', f'model-{session_id}'))
 
 def cuda_arch_error()->str|None:
     # the installed CUDA torch has kernels for this GPU: its own SASS (sm_XY runs on the same major, minor XY or above)
@@ -5045,11 +5451,27 @@ def cuda_arch_error()->str|None:
     except Exception:
         return None
 
+def get_platform_package_prefixes()->tuple:
+    # the native server package names of this OS and architecture (zonos2 / zonos3 "packages"), as the engines pick
+    # them: an x64 Python under emulation on arm64 reports AMD64 and takes the x64 packages
+    arm = platform.machine().lower() in (archs['AARCH64'], archs['ARM64'])
+    if sys.platform == systems['LINUX']:
+        return ('linux-aarch64', 'jetson') if arm else ('linux-x64',)
+    if sys.platform == systems['WINDOWS']:
+        return ('windows-arm64',) if arm else ('windows-x64',)
+    if sys.platform == systems['MACOS']:
+        return ('macos-arm64',) if arm else ('macos-x86_64',)
+    return ()
+
 def get_compatible_tts_engines(language:str)->list[str]:
+    # the engines speaking language that this machine can run: one with native server packages (zonos2, zonos3) needs
+    # one of them on for this OS and architecture (Windows arm64: off until published), else it is not offered
+    prefixes = get_platform_package_prefixes()
     return [
         engine
         for engine, cfg in default_engine_settings.items()
         if language in cfg.get('languages', {})
+        and (not cfg.get('packages') or any(name.startswith(prefixes) and package.get('enabled', True) for name, package in cfg['packages'].items()))
     ]
 
 def get_compatible_devices(tts_engine:str)->list[tuple]:

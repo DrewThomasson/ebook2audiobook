@@ -2,7 +2,7 @@ import regex as re
 import unicodedata
 
 from typing import Optional
-from lib.conf_lang import punctuation_split_hard_set, punctuation_list_set, chars_remove, emojis_list, language_math_phonemes
+from lib.conf_lang import punctuation_split_hard_set, punctuation_list_set, chars_remove, emojis_list, language_math_phonemes, language_number_words, number_abbr_lookahead
 
 class NonTextFilter:
 
@@ -54,13 +54,16 @@ class NonTextFilter:
     )
 
     _SENT_TERMINATORS = ''.join(re.escape(c) for c in punctuation_split_hard_set)
+    # never between a digit and a digit, an ordinal indicator or a lowercase letter: 3.5, 1.2.3 or 12.03.2024 were cut into
+    # fragments, the short ones dropped (2.718 -> 2.), and 1.º, 1.ª, 1.er, 1.os into "1. º". Nor in n.º, n.°, n.os (número)
     _SENT_SPLIT = re.compile(
         rf'(?<=[{_SENT_TERMINATORS}])\s+'
-        rf'|(?<=[{_SENT_TERMINATORS}])(?=\S)'
+        rf'|(?<=[{_SENT_TERMINATORS}])(?!(?<=\d[{_SENT_TERMINATORS}])[\dºª\p{{Ll}}]|[ºª°]|(?<=(?<!\p{{L}})[Nn]\.)os(?!\p{{L}}))(?=\S)'
     )
 
+    # № is the number abbreviation (№ 7), read as a word by numero2words: never a symbol to strip
     _TEXT_PUNCT = frozenset(
-        punctuation_list_set | {'\'', '-', '/', '%', '$', '&'}
+        punctuation_list_set | {'\'', '-', '/', '%', '$', '&', '№'}
     )
 
     _CHARS_REMOVE_RE = re.compile('[' + re.escape(''.join(chars_remove)) + ']')
@@ -103,13 +106,19 @@ class NonTextFilter:
         r'\d*[A-Z][a-z]?\d*(?:\s*[+\-]\s*\d*[A-Z][a-z]?\d*)*'
     )
     # an SML placeholder is never an operand: 'SMLZZ0ZZSML > Marty' took the [break] and the word with it
+    _EQ_OPERAND = r'(?:\b(?!SMLZZ\d+ZZSML)[A-Za-z]\w*|\d+(?:\.\d+)?)'
+    # both sides whole (a + b = c), or 2 + 2 = 4 lost its "2 = 4" and left "2 +". See _strip_equation()
     _BARE_EQUATION = re.compile(
-        r'(?:\b(?!SMLZZ\d+ZZSML)[A-Za-z]\w*|\d+(?:\.\d+)?)'
+        rf'{_EQ_OPERAND}(?:\s*[+\-*/^]\s*{_EQ_OPERAND})*'
         r'(?:\s*[\(\)])?'
         r'\s*[=≠≈≤≥<>]+\s*'
-        r'(?:\b(?!SMLZZ\d+ZZSML)[A-Za-z]\w*|\d+(?:\.\d+)?)'
-        r'(?:\s*[+\-*/^]\s*(?:\b(?!SMLZZ\d+ZZSML)[A-Za-z]\w*|\d+(?:\.\d+)?))*'
+        rf'{_EQ_OPERAND}(?:\s*[+\-*/^]\s*{_EQ_OPERAND})*'
     )
+    # an operator between two numbers (2 + 2, 5 > 3) is spoken by math2words: it counts as text in _filter_sentences()
+    _NUMERIC_OPERATOR = re.compile(r'(?<=\d\s*)[+*^=≠≈≤≥<>×÷±](?=\s*\d)')
+    # a degree sign after a number is spoken too (degrees): It is 30 °C (86 °F). was dropped as non-prose, ° and the
+    # parentheses not counting as text
+    _DEGREE_SIGN = re.compile(r'(?<=\d[ \u00A0]?)°')
     # '>' opening a paragraph quotes a message or an email (> Marty, I have bad news.): drop it, never say "greater than"
     _QUOTE_MARKER = re.compile(r'(?:^|(?<=\n)|(?<=SMLZZ\d+ZZSML))[ \t]*>+(?=\s)')
     _PLACEHOLDER_RE = re.compile(r'SMLZZ(\d+)ZZSML')
@@ -128,7 +137,8 @@ class NonTextFilter:
                       no-space scripts) than this
         aggressive  : also strip bare equations like 'x = y + 3'
         sml_pattern : compiled re.Pattern matching SML tags to preserve
-        lang        : ISO-639-3 code, used only for no-space-script handling.
+        lang        : ISO-639-3 code, used for no-space-script handling and
+                      the number and page abbreviations (see _split_sentences()).
                       Math symbol preservation is global (see _MATH_KEEP).
         '''
         self.alpha_ratio = alpha_ratio
@@ -137,6 +147,16 @@ class NonTextFilter:
         self.sml_pattern = sml_pattern
         self.lang        = lang
         self._no_space   = lang in self._NO_SPACE_LANGS if lang else None
+        # the abbreviations read before a number by numero2words and page2words (No. 5, Nr. 6, p. 5, S. 7)
+        number_words = language_number_words.get(lang, {}) if lang else {}
+        number_abbrs = [
+            number_words[f'{k}_abbr'] + number_abbr_lookahead for kind in ('number', 'page') if number_words.get(kind)
+            for k in (kind, f'{kind}s') if number_words.get(f'{k}_abbr')
+        ]
+        self._number_abbr_re = (
+            re.compile(r'(?<![\p{L}\p{M}\p{N}])(?:' + '|'.join(number_abbrs) + r')')
+            if number_abbrs else None
+        )
 
     def filter(self, text:str)->str:
         if not text:
@@ -155,7 +175,7 @@ class NonTextFilter:
         text = self._FILE_PATH.sub(' ', text)
         text = self._CHEM_EQUATION.sub(' ', text)
         if self.aggressive:
-            text = self._BARE_EQUATION.sub(' ', text)
+            text = self._BARE_EQUATION.sub(self._strip_equation, text)
         text = self._strip_unicode_math(text)
         text = self._EMOJI_RE.sub(' ', text)
         text = self._CHARS_REMOVE_RE.sub(' ', text)
@@ -192,12 +212,18 @@ class NonTextFilter:
             return ' '
         return m.group(0)
 
+    def _strip_equation(self, m:re.Match)->str:
+        # a letter variable (x = y + 3) is not prose, numbers only (2 + 2 = 4, 5 > 3) is arithmetic math2words speaks
+        return ' ' if re.search(r'\p{L}', m.group(0)) else m.group(0)
+
     def _strip_unicode_math(self, s:str)->str:
         ranges = self._MATH_UNICODE_RANGES
         keep   = self._MATH_KEEP
+        punct  = self._TEXT_PUNCT
+        # № sits in the letterlike block with ℝ and ℏ, it is prose (_TEXT_PUNCT)
         return ''.join(
             ch for ch in s
-            if ch in keep or not any(lo <= ord(ch) <= hi for lo, hi in ranges)
+            if ch in keep or ch in punct or not any(lo <= ord(ch) <= hi for lo, hi in ranges)
         )
 
     def _strip_special_chars(self, s:str)->str:
@@ -238,6 +264,24 @@ class NonTextFilter:
         )
         return hits / len(sample) > 0.5
 
+    def _split_sentences(self, text:str)->list:
+        # a number or page abbreviation never ends a sentence (Nr. 6., No. 5., the Nos. 3–4., See p. 5.): its number,
+        # cut off alone, was dropped as a lone digit and numero2words or page2words read "Nr." or "p." without it
+        if self._number_abbr_re is None:
+            return self._SENT_SPLIT.split(text)
+        abbr_ends = {m.end() for m in self._number_abbr_re.finditer(text)}
+        if not abbr_ends:
+            return self._SENT_SPLIT.split(text)
+        parts:list = []
+        start = 0
+        for m in self._SENT_SPLIT.finditer(text):
+            if m.start() in abbr_ends:
+                continue
+            parts.append(text[start:m.start()])
+            start = m.end()
+        parts.append(text[start:])
+        return parts
+
     def _filter_sentences(self, text:str)->str:
         kept:list = []
         punct = self._TEXT_PUNCT
@@ -246,7 +290,7 @@ class NonTextFilter:
             self._no_space if self._no_space is not None
             else self._detect_no_space(text)
         )
-        for sent in self._SENT_SPLIT.split(text):
+        for sent in self._split_sentences(text):
             s = sent.strip() if sent else ''
             if not s:
                 continue
@@ -257,6 +301,8 @@ class NonTextFilter:
                 1 for c in non_space
                 if c.isalpha() or c.isdigit() or c in punct
                 or self._is_mark(c)
+            ) + sum(1 for m in self._NUMERIC_OPERATOR.finditer(s) if m.group() not in punct) + sum(
+                1 for _ in self._DEGREE_SIGN.finditer(s)
             )
             if text_chars / len(non_space) < self.alpha_ratio:
                 continue

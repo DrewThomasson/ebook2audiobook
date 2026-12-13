@@ -145,11 +145,14 @@ class VRAMDetector:
     def _vulkan_memory(self)->dict:
         # the Vulkan GPU the native packages (ggml-vulkan) and the +vulkan torch run on. Without this a Vulkan session
         # fell back to free system RAM: 40GB "free" on a 16GB RX 7800 XT (crash report 403420e07188f51f), compared with
-        # the engine's VRAM need and the loaded models' size. The GPU: the ones GGML_VK_VISIBLE_DEVICES lists when set,
-        # a discrete one first (ggml-vulkan's default), then an integrated, then a virtual one, the largest when several.
-        # Discrete / virtual: the first device-local heap, free = budget - usage, as ggml-vulkan reads it (heap size
-        # without VK_EXT_memory_budget). Integrated: every heap is shared system RAM, the largest one, its free kept
-        # within the RAM free. {} when no GPU answers: the caller falls back to system RAM
+        # the engine's VRAM need and the loaded models' size. The GPU: ggml-vulkan's device 0, the one audio.cpp runs on
+        # (audiocpp_worker.py sets no device): the first index GGML_VK_VISIBLE_DEVICES lists when set, in its order and
+        # whatever its type, else the first discrete or integrated GPU in the loader's order (ggml-vulkan's default
+        # list), else the first device that is no CPU. No ranking by type or size: ggml-vulkan has none, the largest GPU
+        # overstated the VRAM of a machine whose first GPU is the smaller one. Discrete / virtual: the first device-local
+        # heap, free = budget - usage, as ggml-vulkan reads it (heap size without VK_EXT_memory_budget). Integrated: every
+        # heap is shared system RAM, the largest one, its free kept within the RAM free. {} when no GPU answers, or device
+        # 0 is a CPU (llvmpipe): the caller falls back to system RAM
         if VRAMDetector.vulkan_probe_failed:
             return {}
         try:
@@ -160,32 +163,25 @@ class VRAMDetector:
         except Exception:
             vk_devices = []
         visible = os.environ.get('GGML_VK_VISIBLE_DEVICES')
-        indices = {int(i) for i in visible.split(',') if i.strip().isdigit()} if visible else None
-        candidates = [d for i, d in enumerate(vk_devices) if (indices is None or i in indices) and d.get('type') in (1, 2, 3) and d.get('heaps')]
-        if not candidates:
+        if visible is not None:
+            # ggml-vulkan's own list: the indices in their order, commas or spaces between them
+            order = [int(i) for i in visible.replace(',', ' ').split() if i.isdigit()]
+        else:
+            order = [i for i, d in enumerate(vk_devices) if d.get('type') in (1, 2)] or [i for i, d in enumerate(vk_devices) if d.get('type') != 4][:1]
+        d = vk_devices[order[0]] if order and order[0] < len(vk_devices) else None
+        if d is None or d.get('type') not in (1, 2, 3) or not d.get('heaps'):
             VRAMDetector.vulkan_probe_failed = True
             return {}
-        # discrete, integrated, virtual
-        rank = {2: 0, 1: 1, 3: 2}
-        best_rank = min(rank[d['type']] for d in candidates)
-        picks = []
-        for d in candidates:
-            if rank[d['type']] != best_rank:
-                continue
-            if d['type'] == 1:
-                heap = max(d['heaps'], key=lambda h: h[0])
-            else:
-                # VK_MEMORY_HEAP_DEVICE_LOCAL_BIT
-                heap = next((h for h in d['heaps'] if h[1] & 1), None)
-            if heap is None or heap[0] <= 0:
-                continue
-            size, _, budget, usage = heap
-            free = max(budget - usage, 0) if d['budget'] else size
-            picks.append((size, free, d))
-        if not picks:
+        if d['type'] == 1:
+            heap = max(d['heaps'], key=lambda h: h[0])
+        else:
+            # VK_MEMORY_HEAP_DEVICE_LOCAL_BIT
+            heap = next((h for h in d['heaps'] if h[1] & 1), None)
+        if heap is None or heap[0] <= 0:
             VRAMDetector.vulkan_probe_failed = True
             return {}
-        total, free, d = max(picks, key=lambda p: p[0])
+        total, _, budget, usage = heap
+        free = max(budget - usage, 0) if d['budget'] else total
         if d['type'] == 1:
             free = min(free, psutil.virtual_memory().available)
         info = {

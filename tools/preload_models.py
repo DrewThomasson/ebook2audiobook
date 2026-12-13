@@ -390,7 +390,12 @@ for engine in audiocpp_engines:
         files = list(cfg['files']) + [f for lang, lang_files in cfg.get('files_by_language', {}).items() if wanted(lang) for f in lang_files]
         local_dir = os.path.join(tts_dir, 'audiocpp', cfg['repo'].replace('/', '--'))
         for file in files:
-            add('audiocpp', f"{cfg['repo']}/{file}", lambda repo=cfg['repo'], file=file, local_dir=local_dir: hf_file(repo, file, local_dir))
+            add('audiocpp', f"{cfg['repo']}/{file}", lambda repo=cfg['repo'], file=file, local_dir=local_dir, revision=cfg.get('revision'): hf_file(repo, file, local_dir, revision))
+    # the files a session option names by their folder (gigaedge_tts: its CC BY-SA dictionaries), where AudioCpp looks for them
+    for data in default_engine_settings[engine]['audiocpp']['session_files'].values():
+        local_dir = os.path.join(tts_dir, 'audiocpp', data['repo'].replace('/', '--'))
+        for file in data['files']:
+            add('audiocpp', f"{data['repo']}/{file}", lambda repo=data['repo'], file=file, local_dir=local_dir, revision=data.get('revision'): hf_file(repo, file, local_dir, revision))
 for file in audiocpp_asr['files']:
     add('audiocpp', f'{audiocpp_repo}/{file}', lambda file=file: hf_file(audiocpp_repo, file, acpp_dir))
 # the voice conversions taking an engine's internal preset (chatterbox_vc, qwen3_tts), even when that engine itself is not
@@ -413,7 +418,7 @@ if 'audiocpp_server' in selected:
         vc_spec.loader.exec_module(vc_module)
         # every package version an engine asks for (min_version): the newest families may need another package
         from lib.conf_models import audiocpp_families
-        min_versions = sorted({cfg['min_version'] for cfg in audiocpp_families.values()} | {cfg.get('min_version', '0.0') for cfg in TTS_VOICE_CONVERSION.values()} | {default_voice_isolator_model['min_version']}, key=vc_module.VoiceConversion.version)
+        min_versions = sorted({cfg['min_version'] for cfg in audiocpp_families.values()} | {version for cfg in audiocpp_families.values() for version in cfg['min_version_by_language'].values()} | {cfg.get('min_version', '0.0') for cfg in TTS_VOICE_CONVERSION.values()} | {default_voice_isolator_model['min_version']}, key=vc_module.VoiceConversion.version)
         acpp_packages = []
         for device in (conf.devices['CPU']['proc'], conf.devices['CUDA']['proc'], conf.devices['VULKAN']['proc']):
             for min_version in min_versions:

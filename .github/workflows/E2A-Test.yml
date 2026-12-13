@@ -24,19 +24,6 @@ on:
       - .github/workflows/stale.yml
       - .github/workflows/custom-command.yml
 
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - CODE_OF_CONDUCT.md
-      - LICENSE
-      - README.md
-      - readme/**
-      - dockerfiles/**
-      - Notebooks/**
-      - .github/workflows/stale.yml
-      - .github/workflows/custom-command.yml
-
   release:
     types:
       - published

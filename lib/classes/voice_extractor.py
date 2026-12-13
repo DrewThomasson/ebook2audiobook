@@ -1,4 +1,4 @@
-import os, sys, subprocess, shutil, tempfile, gradio as gr
+import os, sys, errno, subprocess, shutil, tempfile, time, gradio as gr
 
 from typing import Any
 from pydub import AudioSegment, silence
@@ -11,6 +11,86 @@ from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.conf import systems, devices, voice_formats, default_audio_proc_samplerate, default_voice_separation_engine, tts_dir
 from lib.conf_models import TTS_ENGINES, default_voice_separation_model, default_voice_isolator_model, audiocpp_packages
 from lib.lang import legends
+
+# each run's private scratch dir beside its final voice file, and the OS lock the run holds in it until it ends: the OS
+# drops it when the process dies, so a dir whose lock can be taken is a crashed or killed run's, in any process
+voice_scratch_prefix = '.e2a_voice_'
+voice_scratch_lock = '.lock'
+# a free lock: idle this long first, a run creates its dir a moment before it locks it
+voice_scratch_grace = 60
+# no lock to read (no lock file: an older e2a or a run killed before it locked, or no OS locks on this filesystem)
+voice_scratch_max_age = 24 * 60 * 60
+
+def _take_scratch_lock(lock_path:str, create:bool=False)->tuple:
+    # (file, False) taken, (None, True) held by a live run, (None, False) no lock to read
+    try:
+        # the sweep never creates one: a lock file it made in a dir just created would be taken before its run's
+        lock_file = open(lock_path, 'a+' if create else 'r+')
+    except OSError:
+        return None, False
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lock_file, False
+    except OSError as e:
+        lock_file.close()
+        return None, isinstance(e, BlockingIOError) or e.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)
+
+def _release_scratch_lock(lock_file:object)->None:
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        lock_file.close()
+
+def _scratch_idle(path:str)->float:
+    # seconds since anything in the dir last changed: a run without a lock (no OS locks) still writes its work files
+    newest = os.path.getmtime(path)
+    for root, dirs, files in os.walk(path):
+        for name in dirs + files:
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(root, name)))
+            except OSError:
+                pass
+    return time.time() - newest
+
+def delete_stale_voice_scratch(root_dir:str)->None:
+    # the scratch dirs under root_dir a crashed or killed run left behind: a live run holds its lock and stays
+    if not os.path.isdir(root_dir):
+        return
+    for root, dirs, files in os.walk(root_dir):
+        scratch_dirs = [d for d in dirs if d.startswith(voice_scratch_prefix)]
+        # never walk into a scratch dir: its own htdemucs is no other run's
+        dirs[:] = [d for d in dirs if not d.startswith(voice_scratch_prefix)]
+        for d in scratch_dirs:
+            path = os.path.join(root, d)
+            try:
+                lock_file, held = _take_scratch_lock(os.path.join(path, voice_scratch_lock))
+                if held:
+                    continue
+                if lock_file is not None:
+                    # closed before rmtree: windows can't delete an open file
+                    _release_scratch_lock(lock_file)
+                    max_idle = voice_scratch_grace
+                else:
+                    max_idle = voice_scratch_max_age
+                if _scratch_idle(path) >= max_idle:
+                    shutil.rmtree(path, ignore_errors=True)
+            except Exception as e:
+                error = f'delete_stale_voice_scratch(): {path}: {e}'
+                print(error)
 
 class VoiceExtractor:
 
@@ -46,8 +126,13 @@ class VoiceExtractor:
         # by that last os.replace(): never the ffmpeg output of its own input, never a half-processed voice
         final_dir = os.path.dirname(self.final_voice_file)
         os.makedirs(final_dir, exist_ok=True)
+        # the scratch earlier runs left beside it (crash, kill): a live run holds its lock and stays
+        delete_stale_voice_scratch(final_dir)
         # fixed short prefix: the dir name never grows with voice_name (NAME_MAX, windows MAX_PATH)
-        self.work_dir = tempfile.mkdtemp(prefix='.e2a_voice_', dir=final_dir)
+        self.work_dir = tempfile.mkdtemp(prefix=voice_scratch_prefix, dir=final_dir)
+        # held for the whole run: no sweep takes this dir meanwhile, in any process. None when this filesystem has no
+        # OS locks: the run goes on, a sweep then waits voice_scratch_max_age of idle
+        self.work_lock, _ = _take_scratch_lock(os.path.join(self.work_dir, voice_scratch_lock), create=True)
         self.demucs_dir = os.path.join(self.work_dir, 'htdemucs')
         self.voice_track = os.path.join(self.demucs_dir, 'vocals.wav')
         self.work_voice_file = os.path.join(self.work_dir, 'work.wav')
@@ -574,5 +659,11 @@ class VoiceExtractor:
         except Exception as e:
             result = False
             msg = f'extract_voice() error: {e}'
-        shutil.rmtree(self.work_dir, ignore_errors = True)
+        finally:
+            # also on a cancel (CancelledError, KeyboardInterrupt are no Exception). Unlocked and closed first: windows
+            # can't delete an open file
+            if self.work_lock is not None:
+                _release_scratch_lock(self.work_lock)
+                self.work_lock = None
+            shutil.rmtree(self.work_dir, ignore_errors = True)
         return result, msg

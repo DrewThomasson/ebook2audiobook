@@ -45,7 +45,7 @@ This repository supports text-to-speech for the following languages.
 | `aal` | Afade | Afade | latin |
 | `afr` | Afrikaans | Afrikaans | latin |
 | `agd` | Agarabi | Agarabi | latin |
-| `agx` | Aghul | Aghul | latin |
+| `agx` | Aghul | Aghul | cyrillic |
 | `agn` | Agutaynen | Agutaynen | latin |
 | `yay` | Agwagwune | Agwagwune | latin |
 | `aha` | Ahanta | Ahanta | latin |
@@ -86,7 +86,7 @@ This repository supports text-to-speech for the following languages.
 | `qxu` | Arequipa-La Unión Quechua | Arequipa-La Unión Quechua | latin |
 | `luc` | Aringa | Aringa | latin |
 | `hye` | Armenian | հայերեն | armenian |
-| `hyw` | Armenian, Western | Հայերեն | latin |
+| `hyw` | Armenian, Western | Հայերեն | armenian |
 | `apr` | Arop-Lokep | Arop-Lokep | latin |
 | `aia` | Arosi | Arosi | latin |
 | `msy` | Aruamu | Aruamu | latin |
@@ -107,7 +107,7 @@ This repository supports text-to-speech for the following languages.
 | `ava` | Avar | Авар | cyrillic |
 | `avn` | Avatime | Avatime | latin |
 | `avu` | Avokaya | Avokaya | latin |
-| `awb` | Awa | Awa | devanagari |
+| `awb` | Awa | Awa | latin |
 | `kwi` | Awa-Cuaiquer | Awa-Cuaiquer | latin |
 | `awa` | Awadhi | अवधी | devanagari |
 | `agr` | Awajún | Awajún | latin |
@@ -132,9 +132,9 @@ This repository supports text-to-speech for the following languages.
 | `bfy` | Bagheli | बघेली | devanagari |
 | `fui` | Bagirmi Fulfulde | Bagirmi Fulfulde | latin |
 | `bqg` | Bago-Kusuntu | Bago-Kusuntu | latin |
-| `bgq` | Bagri | बागड़ी | latin |
+| `bgq` | Bagri | बागड़ी | devanagari |
 | `abv` | Baharna Arabic | Baharna Arabic | arabic |
-| `bdq` | Bahnora | Bahnora | latin |
+| `bdq` | Bahnar | Bahnar | latin |
 | `bdh` | Baka | Baka | latin |
 | `bqi` | Bakhtiâri | بختیاری | arabic |
 | `bkh` | Bakoko | Bakoko | latin |
@@ -184,13 +184,13 @@ This repository supports text-to-speech for the following languages.
 | `bel` | Belarusian | Беларуская | cyrillic |
 | `bzj` | Belize English Creole | Kriol | latin |
 | `bem` | Bemba | Ichibemba | latin |
-| `bng` | Benga | Benga | latin |
+| `bng` | Benga | Benga | bengali |
 | `bom` | Berom | Berom | latin |
 | `bew` | Betawi | Betawi | latin |
 | `btt` | Bete-Bendi | Bete-Bendi | latin |
-| `bha` | Bharia | Bharia | latin |
-| `bgw` | Bhatri | Bhatri | latin |
-| `bht` | Bhattiyali | Bhattiyali | latin |
+| `bha` | Bharia | Bharia | devanagari |
+| `bgw` | Bhatri | Bhatri | devanagari |
+| `bht` | Bhattiyali | Bhattiyali | devanagari |
 | `bhb` | Bhili | Bhili | devanagari |
 | `bho` | Bhojpuri | भोजपुरी | devanagari |
 | `beh` | Biali | Biali | latin |
@@ -206,13 +206,13 @@ This repository supports text-to-speech for the following languages.
 | `biv` | Birifor, Southern | Birifor Southern | latin |
 | `bib` | Bisa | Bisa | latin |
 | `bis` | Bislama | Bislama | latin |
-| `bzi` | Bisu | Bisu | latin |
+| `bzi` | Bisu | Bisu | thai |
 | `bqp` | Bisã | Bisã | latin |
 | `bpr` | Blaan, Koronadal | Blaan Koronadal | latin |
 | `bps` | Blaan, Sarangani | Blaan Sarangani | latin |
 | `bwq` | Bobo Madaré, Southern | Bobo Madaré Southern | latin |
 | `brx` | Bodo | बर’ | devanagari |
-| `bdv` | Bodo Parja | Bodo Parja | latin |
+| `bdv` | Bodo Parja | Bodo Parja | odia |
 | `bux` | Boghom | Boghom | latin |
 | `bqc` | Boko | Boko | latin |
 | `bus` | Bokobaru | Bokobaru | latin |
@@ -321,7 +321,7 @@ This repository supports text-to-speech for the following languages.
 | `cac-dialect_sanmateoixtatán` | Chuj - San Mateo Ixtatán | Chuj | latin |
 | `ckt` | Chukchi | Чукотский | cyrillic |
 | `ncu` | Chumburung | Chumburung | latin |
-| `cdj` | Churahi | Churahi | latin |
+| `cdj` | Churahi | Churahi | devanagari |
 | `chv` | Chuvash | Чӑвашла | cyrillic |
 | `caa` | Ch’orti’ | Ch’orti’ | latin |
 | `ckl` | Cibak | Cibak | latin |
@@ -334,7 +334,7 @@ This repository supports text-to-speech for the following languages.
 | `cor` | Cornish | kernewek | latin |
 | `qwa` | Corongo Ancash Quechua | Corongo Ancash Quechua | latin |
 | `crk-script_latin` | Cree, Plains - Latin | Nēhiyawēwin | latin |
-| `crk-script_syllabics` | Cree, Plains - Syllabsics | ᓀᐦᐃᔭᐍᐏᐣ | latin |
+| `crk-script_syllabics` | Cree, Plains - Syllabsics | ᓀᐦᐃᔭᐍᐏᐣ | syllabics |
 | `crh` | Crimean Tatar | Къырымтатарджа | cyrillic |
 | `hrv` | Croatian | hrvatski | latin |
 | `mfn` | Cross River Mbembe | Cross River Mbembe | latin |
@@ -367,11 +367,11 @@ This repository supports text-to-speech for the following languages.
 | `ddn` | Dendi | Dendi | latin |
 | `kna` | Dera (Nigeria) | Dera (Nigeria) | latin |
 | `des` | Desano | Desano | latin |
-| `dso` | Desiya | Desiya | latin |
+| `dso` | Desiya | Desiya | odia |
 | `dgh` | Dghwede | Dghwede | latin |
 | `nfa` | Dhao | Dhao | latin |
 | `mki` | Dhatki | Dhatki | arabic |
-| `dhi` | Dhimal | Dhimal | latin |
+| `dhi` | Dhimal | Dhimal | devanagari |
 | `adf` | Dhofari Arabic | Dhofari Arabic | arabic |
 | `gud` | Dida, Yocoboué | Dida | latin |
 | `did` | Didinga | Didinga | latin |
@@ -437,8 +437,8 @@ This repository supports text-to-speech for the following languages.
 | `frd` | Fordata | Fordata | latin |
 | `ful` | Fulah | Fulfulde | latin |
 | `flr` | Fuliiru | Fuliiru | latin |
-| `gau` | Gadaba, Mudhili | Gadaba | latin |
-| `gbk` | Gaddi | Gaddi | latin |
+| `gau` | Gadaba, Mudhili | Gadaba | telugu |
+| `gbk` | Gaddi | Gaddi | devanagari |
 | `gag-script_cyrillic` | Gagauz - Cyrillic | Гагаузча | cyrillic |
 | `gag-script_latin` | Gagauz - Latin | Gagauz | latin |
 | `gbi` | Galela | Galela | latin |
@@ -449,7 +449,7 @@ This repository supports text-to-speech for the following languages.
 | `pwg` | Gapapaiwa | Gapapaiwa | latin |
 | `gbm` | Garhwali | गढ़वाळी | devanagari |
 | `cab` | Garifuna | Garifuna | latin |
-| `grt` | Garo | Garo | latin |
+| `grt` | Garo | Garo | bengali |
 | `gwt` | Gawar-Bati | Gawar-Bati | arabic |
 | `gwc` | Gawri | Gawri | arabic |
 | `gbr` | Gbagyi | Gbagyi | latin |
@@ -476,7 +476,7 @@ This repository supports text-to-speech for the following languages.
 | `gog` | Gogo | Gogo | latin |
 | `gkn` | Gokana | Gokana | latin |
 | `gol` | Gola | Gola | latin |
-| `wsg` | Gondi, Adilabad | Gondi | latin |
+| `wsg` | Gondi, Adilabad | Gondi | telugu |
 | `gjn` | Gonja | Gonja | latin |
 | `gqr` | Gor | Gor | latin |
 | `gor` | Gorontalo | Gorontalo | latin |
@@ -497,7 +497,7 @@ This repository supports text-to-speech for the following languages.
 | `gju` | Gujari | Gujari | arabic |
 | `gvl` | Gulay | Gulay | latin |
 | `afb` | Gulf Arabic | Gulf Arabic | arabic |
-| `guk` | Gumuz | Gumuz | latin |
+| `guk` | Gumuz | Gumuz | ethiopic |
 | `rub` | Gungu | Gungu | latin |
 | `ggg` | Gurgula | Gurgula | arabic |
 | `guz` | Gusii | Ekegusii | latin |
@@ -510,7 +510,7 @@ This repository supports text-to-speech for the following languages.
 | `hah` | Hahon | Hahon | latin |
 | `hat` | Haitian Creole | Kreyòl Ayisyen | latin |
 | `hao` | Hakö | Hakö | latin |
-| `hlb` | Halbi | Halbi | latin |
+| `hlb` | Halbi | Halbi | devanagari |
 | `hla` | Halia | Halia | latin |
 | `amf` | Hamer-Banna | Hamer-Banna | latin |
 | `hag` | Hanga | Hanga | latin |
@@ -533,8 +533,8 @@ This repository supports text-to-speech for the following languages.
 | `hil` | Hiligaynon | Ilonggo | latin |
 | `hif` | Hindi, Fiji | फ़िजी हिंदी | latin |
 | `hns` | Hindustani, Sarnami | सरनामी | latin |
-| `hoc` | Ho | हो | latin |
-| `hoy` | Holiya | Holiya | latin |
+| `hoc` | Ho | हो | devanagari |
+| `hoy` | Holiya | Holiya | devanagari |
 | `var` | Huarijio | Huarijio | latin |
 | `hus-dialect_westernpotosino` | Huastec - Western Potosino | Teenek | latin |
 | `hus-dialect_centralveracruz` | Huastec - Central Veracruz | Teenek | latin |
@@ -581,7 +581,7 @@ This repository supports text-to-speech for the following languages.
 | `icr` | Islander English Creole | Islander Creole | latin |
 | `iso` | Isoko | Isoko | latin |
 | `itv` | Itawit | Itawit | latin |
-| `itl` | Itelmen | Itelmen | latin |
+| `itl` | Itelmen | Itelmen | cyrillic |
 | `itw` | Ito | Ito | latin |
 | `itz` | Itzá | Itzá | latin |
 | `atg` | Ivbie North-Okpela-Arhe | Ivbie North-Okpela-Arhe | latin |
@@ -606,12 +606,12 @@ This repository supports text-to-speech for the following languages.
 | `dyo` | Jola-Fonyi | Joola Foñi | latin |
 | `csk` | Jola-Kasa | Joola Kasa | latin |
 | `adh` | Jopadhola | Jopadhola | latin |
-| `jun` | Juang | Juang | latin |
+| `jun` | Juang | Juang | odia |
 | `aju` | Judeo-Moroccan Arabic | Judeo-Arabic | arabic |
 | `jbu` | Jukun Takum | Jukun Takum | latin |
 | `dyu` | Jula | Julakan | latin |
 | `bex` | Jur Modo | Jur Modo | latin |
-| `juy` | Juray | Juray | latin |
+| `juy` | Juray | Juray | odia |
 | `vmc` | Juxtlahuaca Mixtec | Juxtlahuaca Mixtec | latin |
 | `gna` | Kaansa | Kaansa | latin |
 | `urb` | Kaapor | Kaapor | latin |
@@ -647,14 +647,14 @@ This repository supports text-to-speech for the following languages.
 | `kbq` | Kamano | Kamano | latin |
 | `kay` | Kamayurá | Kamayurá | latin |
 | `kam` | Kamba | Kikamba | latin |
-| `ktb` | Kambaata | Kambaata | latin |
+| `ktb` | Kambaata | Kambaata | ethiopic |
 | `kcq` | Kamo | Kamo | latin |
 | `hig` | Kamwe | Kamwe | latin |
 | `bjj` | Kanauji | Kanauji | devanagari |
 | `gam` | Kandawo | Kandawo | latin |
 | `cbu` | Kandozi-Chapra | Kandozi-Chapra | latin |
 | `kbl` | Kanembu | Kanembu | latin |
-| `xnr` | Kangri | Kangri | latin |
+| `xnr` | Kangri | Kangri | devanagari |
 | `kmu` | Kanite | Kanite | latin |
 | `kne` | Kankanaey | Kankanaey | latin |
 | `kan` | Kannada | ಕನ್ನಡ | kannada |
@@ -668,10 +668,10 @@ This repository supports text-to-speech for the following languages.
 | `cak-dialect_central` | Kaqchikel - Dialect Central | Kaqchikel | latin |
 | `xrb` | Karaboro, Eastern | Karaboro | latin |
 | `krc` | Karachay-Balkar | Къарачай-Малкъар | cyrillic |
-| `kaa` | Karakalpak | Qaraqalpaq | latin |
+| `kaa` | Karakalpak | Qaraqalpaq | cyrillic |
 | `kai` | Karekare | Karekare | latin |
 | `krl` | Karelian | Karjala | latin |
-| `pww` | Karen, Pwo Northern | Pwo Karen | latin |
+| `pww` | Karen, Pwo Northern | Pwo Karen | thai |
 | `xsm` | Kasem | Kasem | latin |
 | `cbs` | Kashinawa | Kashinawa | latin |
 | `kas` | Kashmiri | کٲشُر | arabic |
@@ -680,7 +680,7 @@ This repository supports text-to-speech for the following languages.
 | `pss` | Kaulong | Kaulong | latin |
 | `kxf` | Kawyaw | Kawyaw | latin |
 | `kyz` | Kayabí | Kayabí | latin |
-| `kyu` | Kayah, Western | Kayah | latin |
+| `kyu` | Kayah, Western | Kayah | kayah_li |
 | `txu` | Kayapó | Kayapó | latin |
 | `kaz` | Kazakh | Қазақ тілі | cyrillic |
 | `ndp` | Kebu | Kebu | latin |
@@ -723,7 +723,7 @@ This repository supports text-to-speech for the following languages.
 | `bcs` | Kohumono | Kohumono | latin |
 | `trp` | Kok Borok | Kok Borok | bengali |
 | `kol` | Kol (Papua New Guinea) | Kol (Papua New Guinea) | latin |
-| `kfb` | Kolami, Northwestern | Kolami | latin |
+| `kfb` | Kolami, Northwestern | Kolami | devanagari |
 | `bkm` | Kom (Cameroon) | Kom (Cameroon) | latin |
 | `kmy` | Koma | Koma | latin |
 | `kpv` | Komi-Zyrian | Коми | cyrillic |
@@ -732,10 +732,10 @@ This repository supports text-to-speech for the following languages.
 | `xon` | Konkomba | Konkomba | latin |
 | `kma` | Konni | Konni | latin |
 | `kno` | Kono | Kono | latin |
-| `kxc` | Konso | Konso | latin |
+| `kxc` | Konso | Konso | ethiopic |
 | `koo` | Konzo | Konzo | latin |
 | `ozm` | Koonzime | Koonzime | latin |
-| `kqy` | Koorete | Koorete | latin |
+| `kqy` | Koorete | Koorete | ethiopic |
 | `coe` | Koreguaje | Koreguaje | latin |
 | `kpq` | Korupun-Sela | Korupun-Sela | latin |
 | `kfp` | Korwa | Korwa | devanagari |
@@ -743,19 +743,19 @@ This repository supports text-to-speech for the following languages.
 | `kfe` | Kota (India) | Kota (India) | tamil |
 | `eko` | Koti | Koti | latin |
 | `kyf` | Kouya | Kouya | latin |
-| `kff-script_telugu` | Koya | కోయా | latin |
+| `kff-script_telugu` | Koya | కోయా | telugu |
 | `kri` | Krio | Krio | latin |
 | `rop` | Kriol | Kriol | latin |
 | `ktj` | Krumen, Plapo | Krumen, Plapo | latin |
 | `ted` | Krumen, Tepo | Krumen, Tepo | latin |
-| `krr` | Krung | Krung | latin |
+| `krr` | Krung | Krung | khmer |
 | `ksd` | Kuanua | Kuanua | latin |
 | `kua` | Kuanyama | Kuanyama | latin |
-| `kdt` | Kuay | Kuay | latin |
+| `kdt` | Kuay | Kuay | khmer |
 | `uki` | Kui (India) | Kui (India) | odia |
 | `kez` | Kukele | Kukele | latin |
 | `cul` | Kulina | Kulina | latin |
-| `kle` | Kulung | Kulung | latin |
+| `kle` | Kulung | Kulung | devanagari |
 | `bbu` | Kulung (Nigeria) | Kulung (Nigeria) | latin |
 | `kdi` | Kumam | Kumam | latin |
 | `kue` | Kuman | Kuman | latin |
@@ -765,19 +765,19 @@ This repository supports text-to-speech for the following languages.
 | `kdn` | Kunda | Kunda | latin |
 | `xuo` | Kuo | Kuo | latin |
 | `kto` | Kuot | Kuot | latin |
-| `key` | Kupia | Kupia | latin |
+| `key` | Kupia | Kupia | telugu |
 | `kpz` | Kupsapiiny | Kupsapiiny | latin |
 | `knk` | Kuranko | Kuranko | latin |
 | `kmr-script_latin` | Kurdish, Northern - Latin | Kurmancî | latin |
 | `kmr-script_arabic` | Kurdish, Northern - Arabic | کورمانجی | arabic |
 | `kmr-script_cyrillic` | Kurdish, Northern - Cyrillic | Курманджи | cyrillic |
-| `xua` | Kurumba, Alu | Kurumba | latin |
-| `kru` | Kurux | कुड़ुख | latin |
+| `xua` | Kurumba, Alu | Kurumba | tamil |
+| `kru` | Kurux | कुड़ुख | devanagari |
 | `kus` | Kusaal | Kusaal | latin |
 | `kuh` | Kushi | Kushi | latin |
 | `kub` | Kutep | Kutep | latin |
 | `kdc` | Kutu | Kutu | latin |
-| `kxv` | Kuvi | Kuvi | latin |
+| `kxv` | Kuvi | Kuvi | odia |
 | `blh` | Kuwaa | Kuwaa | latin |
 | `cwt` | Kuwaataay | Kuwaataay | latin |
 | `kwd` | Kwaio | Kwaio | latin |
@@ -794,7 +794,7 @@ This repository supports text-to-speech for the following languages.
 | `quc-dialect_central` | K’iche’ - dialect Central | K’iche’ | latin |
 | `lac` | Lacandon | Lacandon | latin |
 | `lsi` | Lacid | Lacid | latin |
-| `lbj` | Ladakhi | Ladakhi | latin |
+| `lbj` | Ladakhi | Ladakhi | tibetan |
 | `lhu` | Lahu | Lahu | latin |
 | `lla` | Lala-Roba | Lala-Roba | latin |
 | `las` | Lama | Lama | latin |
@@ -803,14 +803,14 @@ This repository supports text-to-speech for the following languages.
 | `lns` | Lamnso’ | Lamnso’ | latin |
 | `ljp` | Lampung Api | Lampung Api | latin |
 | `laj` | Lango | Lango | latin |
-| `lao` | Lao | ລາວ | latin |
+| `lao` | Lao | ລາວ | lao |
 | `alo` | Larike-Wakasihu | Larike-Wakasihu | latin |
 | `lss` | Lasi | Lasi | arabic |
 | `ltg` | Latgalian | Latgalian | latin |
 | `lat` | Latin | Latina | latin |
 | `lav` | Latvian | Latviešu | latin |
 | `law` | Lauje | Lauje | latin |
-| `lcp` | Lawa, Western | Lawa | latin |
+| `lcp` | Lawa, Western | Lawa | thai |
 | `lzz` | Laz | ლაზური | latin |
 | `lln` | Lele | Lele | latin |
 | `lef` | Lelemi | Lelemi | latin |
@@ -826,10 +826,10 @@ This repository supports text-to-speech for the following languages.
 | `mgi` | Lijili | Lijili | latin |
 | `eip` | Lik | Lik | latin |
 | `lia` | Limba, West-Central | Limba | latin |
-| `lif` | Limbu | ᤕᤠᤰᤌᤢᤱ | latin |
+| `lif` | Limbu | ᤕᤠᤰᤌᤢᤱ | limbu |
 | `lin` | Lingala | Lingála | latin |
 | `onb` | Lingao | Lingao | latin |
-| `lis` | Lisu | ꓡꓲꓢꓳ | latin |
+| `lis` | Lisu | ꓡꓲꓢꓳ | lisu |
 | `lit` | Lithuanian | Lietuvių | latin |
 | `lrk` | Loarki | Loarki | arabic |
 | `loq` | Lobala | Lobala | latin |
@@ -872,9 +872,9 @@ This repository supports text-to-speech for the following languages.
 | `mxu` | Mada (Cameroon) | Mada (Cameroon) | latin |
 | `mad` | Madura | Madura | latin |
 | `maf` | Mafa | Mafa | latin |
-| `mag` | Magahi | Magahi | latin |
+| `mag` | Magahi | Magahi | devanagari |
 | `ayz` | Mai Brat | Mai Brat | latin |
-| `mai` | Maithili | मैथिली | latin |
+| `mai` | Maithili | मैथिली | devanagari |
 | `mca` | Maka | Maka | latin |
 | `mcp` | Makaa | Makaa | latin |
 | `mak` | Makasar | Makasar | latin |
@@ -886,14 +886,14 @@ This repository supports text-to-speech for the following languages.
 | `pse` | Malay, Central | Bahasa Melayu Tengah | latin |
 | `mkn` | Malay, Kupang | Bahasa Melayu Kupang | latin |
 | `xmm` | Malay, Manado | Bahasa Melayu Manado | latin |
-| `mal` | Malayalam | മലയാളം | latin |
+| `mal` | Malayalam | മലയാളം | malayalam |
 | `xdy` | Malayic Dayak | Dayak Melayu | latin |
-| `div` | Maldivian | ދިވެހި | latin |
-| `mdy` | Male | Male | latin |
+| `div` | Maldivian | ދިވެހި | thaana |
+| `mdy` | Male | Male | ethiopic |
 | `gcc` | Mali | Mali | latin |
 | `tcf` | Malinaltepec Me'phaa | Malinaltepec Me'phaa | latin |
 | `mlt` | Maltese | Malti | latin |
-| `mup` | Malvi | Malvi | latin |
+| `mup` | Malvi | Malvi | devanagari |
 | `mam-dialect_central` | Mam - dialect Central | Mam | latin |
 | `mam-dialect_northern` | Mam - dialect Northern | Mam | latin |
 | `mam-dialect_southern` | Mam - dialect Southern | Mam | latin |
@@ -903,7 +903,7 @@ This repository supports text-to-speech for the following languages.
 | `mzk` | Mambila, Nigeria | Mambila | latin |
 | `maw` | Mampruli | Mampruli | latin |
 | `tbf` | Mandara | Mandara | latin |
-| `mjl` | Mandeali | Mandeali | latin |
+| `mjl` | Mandeali | Mandeali | devanagari |
 | `mnk` | Mandinka | Mandinka | latin |
 | `mfv` | Mandjak | Mandjak | latin |
 | `mqy` | Manggarai | Manggarai | latin |
@@ -911,7 +911,7 @@ This repository supports text-to-speech for the following languages.
 | `mbh` | Mangseng | Mangseng | latin |
 | `mni` | Manipuri | মৈতৈলোন্ | bengali |
 | `knf` | Mankanya | Mankanya | latin |
-| `mjv` | Mannan | Mannan | latin |
+| `mjv` | Mannan | Mannan | malayalam |
 | `mbt` | Manobo, Matigsalug | Manobo | latin |
 | `obo` | Manobo, Obo | Manobo | latin |
 | `mbb` | Manobo, Western Bukidnon | Manobo | latin |
@@ -1008,7 +1008,7 @@ This repository supports text-to-speech for the following languages.
 | `mkf` | Miya | Miya | latin |
 | `soy` | Miyobe | Miyobe | latin |
 | `cmo-script_latin` | Mnong, Central - Latin | Mnong, Central | latin |
-| `cmo-script_khmer` | Mnong, Central - Khmer | Mnong, Central | latin |
+| `cmo-script_khmer` | Mnong, Central - Khmer | Mnong, Central | khmer |
 | `mfq` | Moba | Moba | latin |
 | `old` | Mochi | Mochi | latin |
 | `mfk` | Mofu, North | Mofu, North | latin |
@@ -1020,7 +1020,7 @@ This repository supports text-to-speech for the following languages.
 | `ver` | Mom Jango | Mom Jango | latin |
 | `myl` | Moma | Moma | latin |
 | `mqf` | Momuna | Momuna | latin |
-| `mnw` | Mon | မွန် | latin |
+| `mnw` | Mon | မွန် | myanmar |
 | `mon` | Mongolian | Монгол | cyrillic |
 | `mog` | Mongondow | Mongondow | latin |
 | `mfe` | Morisyen | Morisyen | latin |
@@ -1040,15 +1040,15 @@ This repository supports text-to-speech for the following languages.
 | `mnb` | Muna | Muna | latin |
 | `mua` | Mundang | MUNDAŊ | latin |
 | `mnf` | Mundani | Mundani | latin |
-| `unr` | Mundari | Mundari | latin |
+| `unr` | Mundari | Mundari | odia |
 | `mhk` | Mungaka | Mungaka | latin |
-| `fmu` | Muria, Far Western | Muria, Far Western | latin |
+| `fmu` | Muria, Far Western | Muria, Far Western | devanagari |
 | `mur` | Murle | Murle | latin |
 | `tih` | Murut, Timugon | Murut, Timugon | latin |
 | `mse` | Musey | Musey | latin |
 | `mug` | Musgu | Musgu | latin |
 | `mui` | Musi | Musi | latin |
-| `muv` | Muthuvan | Muthuvan | latin |
+| `muv` | Muthuvan | Muthuvan | malayalam |
 | `muy` | Muyang | Muyang | latin |
 | `sur` | Mwaghavul | Mwaghavul | latin |
 | `moa` | Mwan | Mwan | latin |
@@ -1095,7 +1095,7 @@ This repository supports text-to-speech for the following languages.
 | `ndv` | Ndut | Ndut | latin |
 | `nap` | Neapolitan | Neapolitan | latin |
 | `npi` | Nepali | नेपाली | devanagari |
-| `new` | Newar | नेपाल भाषा | latin |
+| `new` | Newar | नेपाल भाषा | devanagari |
 | `nij` | Ngaju | Ngaju | latin |
 | `sba` | Ngambay | Ngambay | latin |
 | `nbh` | Ngamo | Ngamo | latin |
@@ -1117,7 +1117,7 @@ This repository supports text-to-speech for the following languages.
 | `nin` | Ninzo | Ninzo | latin |
 | `nko` | Nkonya | Nkonya | latin |
 | `fia` | Nobiin | Nobiin | arabic |
-| `nog` | Nogai | Nogai | latin |
+| `nog` | Nogai | Nogai | cyrillic |
 | `lem` | Nomaande | Nomaande | latin |
 | `not` | Nomatsigenga | Nomatsigenga | latin |
 | `nhu` | Noone | Noone | latin |
@@ -1153,10 +1153,10 @@ This repository supports text-to-speech for the following languages.
 | `ann` | Obolo | Obolo | latin |
 | `oci` | Occitan | Occitan | latin |
 | `odk` | Od | Od | arabic |
-| `ory` | Odia | ଓଡ଼ିଆ | latin |
+| `ory` | Odia | ଓଡ଼ିଆ | odia |
 | `odu` | Odual | Odual | latin |
 | `ojb-script_latin` | Ojibwa, Northwestern - Latin | Ojibwa | latin |
-| `ojb-script_syllabics` | Ojibwa, Northwestern - Syllabics | ᐊᒋᒧᐎᓐ | latin |
+| `ojb-script_syllabics` | Ojibwa, Northwestern - Syllabics | ᐊᒋᒧᐎᓐ | syllabics |
 | `oku` | Oku | Oku | latin |
 | `acx` | Omani Arabic | Omani Arabic | arabic |
 | `aom` | Ömie | Ömie | latin |
@@ -1172,14 +1172,14 @@ This repository supports text-to-speech for the following languages.
 | `otq` | Otomi, Querétaro | Ñañhö | latin |
 | `stn` | Owa | Owa | latin |
 | `sig` | Paasaal | Paasaal | latin |
-| `kfx` | Pahari, Kullu | कुल्लू पहाड़ी | latin |
-| `bfz` | Pahari, Mahasu | महासू पहाड़ी | latin |
+| `kfx` | Pahari, Kullu | कुल्लू पहाड़ी | devanagari |
+| `bfz` | Pahari, Mahasu | महासू पहाड़ी | devanagari |
 | `phr` | Pahari-Potwari | Pahari-Potwari | arabic |
 | `sey` | Paicoca | Paicoca | latin |
 | `pao` | Paiute, Northern | Numu | latin |
 | `pwn` | Paiwan | Paiwan | latin |
 | `pau` | Palauan | Palauan | latin |
-| `pce` | Palaung, Ruching | Ruching | latin |
+| `pce` | Palaung, Ruching | Ruching | thai |
 | `plw` | Palawano, Brooke’s Point | Palawano | latin |
 | `pmf` | Pamona | Pamona | latin |
 | `pag` | Pangasinan | Pangasinan | latin |
@@ -1194,7 +1194,7 @@ This repository supports text-to-speech for the following languages.
 | `nso` | Pedi | Sesotho sa Leboa | latin |
 | `ata` | Pele-Ata | Pele-Ata | latin |
 | `pez` | Penan, Eastern | Penan | latin |
-| `peg` | Pengo | Pengo | latin |
+| `peg` | Pengo | Pengo | odia |
 | `pip` | Pero | Pero | latin |
 | `pex` | Petats | Petats | latin |
 | `phl` | Phalura | Phalura | arabic |
@@ -1213,11 +1213,11 @@ This repository supports text-to-speech for the following languages.
 | `poc` | Poqomam | Poqomam | latin |
 | `poh-dialect_eastern` | Poqomchi’ - dialect Eastern | Poqomchi’ | latin |
 | `poh-dialect_western` | Poqomchi’ - dialect Western | Poqomchi’ | latin |
-| `prt` | Prai | Prai | latin |
+| `prt` | Prai | Prai | thai |
 | `pui` | Puinave | Puinave | latin |
 | `fuc` | Pulaar | Pulaar | latin |
 | `fuf` | Pular | Pular | latin |
-| `pan` | Punjabi, Eastern | ਪੰਜਾਬੀ | latin |
+| `pan` | Punjabi, Eastern | ਪੰਜਾਬੀ | gurmukhi |
 | `qxp` | Puno Quechua | Puno Quechua | latin |
 | `tsz` | Purepecha | Purépecha | latin |
 | `suv` | Puroik | Puroik | latin |
@@ -1249,18 +1249,18 @@ This repository supports text-to-speech for the following languages.
 | `chq` | Quiotepec Chinantec | Quiotepec Chinantec | latin |
 | `kjb` | Q’anjob’al | Q’anjob’al | latin |
 | `kek` | Q’eqchi’ | Q’eqchi’ | latin |
-| `rah` | Rabha | Rabha | latin |
-| `rjs` | Rajbanshi | Rajbanshi | latin |
+| `rah` | Rabha | Rabha | bengali |
+| `rjs` | Rajbanshi | Rajbanshi | devanagari |
 | `rai` | Ramoaaina | Ramoaaina | latin |
 | `lje` | Rampi | Rampi | latin |
 | `thr` | Rana Tharu | Rana Tharu | devanagari |
 | `lag` | Rangi | Kɨlaangi | latin |
 | `rnl` | Ranglong | Ranglong | latin |
-| `rkt` | Rangpuri | Rangpuri | latin |
+| `rkt` | Rangpuri | Rangpuri | bengali |
 | `rap` | Rapa Nui | Rapa Nui | latin |
 | `kyx` | Rapoisi | Rapoisi | latin |
 | `rth` | Ratahan | Ratahan | latin |
-| `yea` | Ravula | Ravula | latin |
+| `yea` | Ravula | Ravula | malayalam |
 | `raw` | Rawang | Rawang | latin |
 | `zor` | Rayón Zoque | Rayón Zoque | latin |
 | `rej` | Rejang | Rejang | latin |
@@ -1287,7 +1287,7 @@ This repository supports text-to-speech for the following languages.
 | `lsm` | Saamya-Gwe | Saamya-Gwe | latin |
 | `spy` | Sabaot | Sabaot | latin |
 | `quv` | Sacapulteco | Sacapulteco | latin |
-| `sck` | Sadri | Sadri | latin |
+| `sck` | Sadri | Sadri | devanagari |
 | `saj` | Sahu | Sahu | latin |
 | `aec` | Saidi Arabic | Saidi Arabic | arabic |
 | `sch` | Sakachep | Sakachep | latin |
@@ -1302,7 +1302,7 @@ This repository supports text-to-speech for the following languages.
 | `saq` | Samburu | Samburu | latin |
 | `sbd` | Samo, Southern | Samo | latin |
 | `smo` | Samoan | Gagana fa'a Samoa | latin |
-| `rav` | Sampang | Sampang | latin |
+| `rav` | Sampang | Sampang | devanagari |
 | `pow` | San Felipe Otlaltepec Popoloca | San Felipe Otlaltepec Popoloca | latin |
 | `hue` | San Francisco Del Mar Huave | San Francisco Del Mar Huave | latin |
 | `poe` | San Juan Atzingo Popoloca | San Juan Atzingo Popoloca | latin |
@@ -1325,7 +1325,7 @@ This repository supports text-to-speech for the following languages.
 | `sas` | Sasak | Sasak | latin |
 | `say` | Saya | Saya | latin |
 | `apb` | Sa’a | Sa’a | latin |
-| `sgw` | Sebat Bet Gurage | Sebat Bet Gurage | latin |
+| `sgw` | Sebat Bet Gurage | Sebat Bet Gurage | ethiopic |
 | `trv` | Sediq | patas Taroko | latin |
 | `tvw` | Sedoa | Sedoa | latin |
 | `lip` | Sekpele | Sekpele | latin |
@@ -1338,11 +1338,11 @@ This repository supports text-to-speech for the following languages.
 | `sei` | Seri | Seri | latin |
 | `crs` | Seychelles French Creole | Kreol Seselwa | latin |
 | `ksb` | Shambala | Kishambala | latin |
-| `shn` | Shan | Shan | latin |
+| `shn` | Shan | Shan | myanmar |
 | `sho` | Shanga | Shanga | latin |
 | `mcd` | Sharanahua | Sharanahua | latin |
 | `cbt` | Shawi | Shawi | latin |
-| `xsr` | Sherpa | ཤར་པཱ | latin |
+| `xsr` | Sherpa | ཤར་པཱ | tibetan |
 | `shk` | Shilluk | Shilluk | latin |
 | `scl` | Shina | Shina | arabic |
 | `shp` | Shipibo-Conibo | Shipibo-Conibo | latin |
@@ -1365,7 +1365,7 @@ This repository supports text-to-speech for the following languages.
 | `snn` | Siona | Siona | latin |
 | `qum` | Sipacapense | Sipacapense | latin |
 | `sri` | Siriano | Siriano | latin |
-| `srx` | Sirmauri | Sirmauri | latin |
+| `srx` | Sirmauri | Sirmauri | devanagari |
 | `sil` | Sisaala, Tumulung | Sisaala, Tumulung | latin |
 | `sld` | Sissala | Sissala | latin |
 | `siw` | Siwai | Siwai | latin |
@@ -1396,8 +1396,8 @@ This repository supports text-to-speech for the following languages.
 | `suk` | Sukuma | Sukuma | latin |
 | `sua` | Sulka | Sulka | latin |
 | `sun` | Sunda | Basa Sunda | latin |
-| `suz` | Sunwar | Sunwar | latin |
-| `sgj` | Surgujia | Surgujia | latin |
+| `suz` | Sunwar | Sunwar | devanagari |
+| `sgj` | Surgujia | Surgujia | devanagari |
 | `sus` | Susu | Susu | latin |
 | `sva` | Svan | Svan | georgian |
 | `swh` | Swahili | Kiswahili | latin |
@@ -1424,9 +1424,9 @@ This repository supports text-to-speech for the following languages.
 | `tdj` | Tajio | Tajio | latin |
 | `tbc` | Takia | Takia | latin |
 | `tlj` | Talinga-Bwisi | Talinga-Bwisi | latin |
-| `tly` | Talysh | Толыши | cyrillic |
-| `ttq-script_tifinagh` | Tamajaq, Tawallammat | ⵜⴰⵎⴰⵌⴰⵇ | latin |
-| `taj` | Tamang, Eastern | तामाङ | latin |
+| `tly` | Talysh | Tolışi | latin |
+| `ttq-script_tifinagh` | Tamajaq, Tawallammat | ⵜⴰⵎⴰⵌⴰⵇ | tifinagh |
+| `taj` | Tamang, Eastern | तामाङ | devanagari |
 | `taq` | Tamasheq | ⵜⴰⵎⴰⵛⵍⵈⵜ | latin |
 | `tpm` | Tampulma | Tampulma | latin |
 | `tdx` | Tandroy-Mahafaly Malagasy | Tandroy-Mahafaly Malagasy | latin |
@@ -1436,7 +1436,7 @@ This repository supports text-to-speech for the following languages.
 | `txy` | Tanosy Malagasy | Tanosy Malagasy | latin |
 | `tac` | Tarahumara, Western | Tarahumara | latin |
 | `rif-script_latin` | Tarifit - Latin | Tarifit | latin |
-| `rif-script_arabic` | Tarifit - Arabic | ⵜⴰⵔⵉⴼⵉⵜ | latin |
+| `rif-script_arabic` | Tarifit - Arabic | ⵜⴰⵔⵉⴼⵉⵜ | arabic |
 | `yer` | Tarok | Tarok | latin |
 | `tat` | Tatar | татар теле | cyrillic |
 | `tav` | Tatuyo | Tatuyo | latin |
@@ -1465,19 +1465,19 @@ This repository supports text-to-speech for the following languages.
 | `nhg` | Tetelcingo Nahuatl | Tetelcingo Nahuatl | latin |
 | `cut` | Teutila Cuicatec | Teutila Cuicatec | latin |
 | `tew` | Tewa | Tewa | latin |
-| `tha` | Thai | ไทย | latin |
-| `nod` | Thai, Northern | คำเมือง | latin |
-| `thl` | Tharu, Dangaura | थारू | latin |
+| `tha` | Thai | ไทย | thai |
+| `nod` | Thai, Northern | คำเมือง | thai |
+| `thl` | Tharu, Dangaura | थारू | devanagari |
 | `tem` | Themne | Themne | latin |
-| `adx` | Tibetan, Amdo | ཨ་མདོ | latin |
-| `bod` | Tibetan, Central | བོད | latin |
-| `khg` | Tibetan, Khams | ཁམས | latin |
+| `adx` | Tibetan, Amdo | ཨ་མདོ | tibetan |
+| `bod` | Tibetan, Central | བོད | tibetan |
+| `khg` | Tibetan, Khams | ཁམས | tibetan |
 | `tca` | Ticuna | Ticuna | latin |
 | `mtx` | Tidaá Mixtec | Tidaá Mixtec | latin |
 | `tvo` | Tidore | Tidore | latin |
 | `tgc` | Tigak | Tigak | latin |
 | `tig` | Tigre | Tigre | ethiopic |
-| `tir` | Tigrigna | ትግርኛ | latin |
+| `tir` | Tigrigna | ትግርኛ | ethiopic |
 | `txq` | Tii | Tii | latin |
 | `tik` | Tikar | Tikar | latin |
 | `zts` | Tilquiapan Zapotec | Tilquiapan Zapotec | latin |
@@ -1553,7 +1553,7 @@ This repository supports text-to-speech for the following languages.
 | `tzj-dialect_eastern` | Tz’utujil - dialect Eastern | Tz’utujil | latin |
 | `aoz` | Uab Meto | Uab Meto | latin |
 | `byc` | Ubaghara | Ubaghara | latin |
-| `udm` | Udmurt | Udmurt | latin |
+| `udm` | Udmurt | Udmurt | cyrillic |
 | `udu` | Uduk | Uduk | latin |
 | `uig` | Uighur | ئۇيغۇرچە | arabic |
 | `ukr` | Ukrainian | Українська | cyrillic |
@@ -1561,17 +1561,17 @@ This repository supports text-to-speech for the following languages.
 | `ubu` | Umbu-Ungu | Umbu-Ungu | latin |
 | `umb` | Umbundu | Umbundu | latin |
 | `hsb` | Upper Sorbian | hornjoserbšćina | latin |
-| `urk` | Urak Lawoi’ | Urak Lawoi’ | latin |
+| `urk` | Urak Lawoi’ | Urak Lawoi’ | thai |
 | `ura` | Urarina | Urarina | latin |
 | `urt` | Urat | Urat | latin |
 | `urd` | Urdu | اردو | arabic |
-| `urd-script_devanagari` | Urdu - Devanagari | उर्दू | latin |
+| `urd-script_devanagari` | Urdu - Devanagari | उर्दू | devanagari |
 | `urd-script_arabic` | Urdu - Arabic | اردو | arabic |
 | `urd-script_latin` | Urdu - Latin | Urdu | latin |
 | `upv` | Uripiv-Wala-Rano-Atchin | Uripiv-Wala-Rano-Atchin | latin |
 | `ush` | Ushojo | Ushojo | arabic |
 | `usp` | Uspanteko | Uspanteko | latin |
-| `uig-script_arabic` | Uyghur - Arabic | ئۆيغۇر | arabic |
+| `uig-script_arabic` | Uyghur - Arabic | ئۇيغۇر | arabic |
 | `uig-script_cyrillic` | Uyghur - Cyrillic | Уйғур | cyrillic |
 | `uzb` | Uzbek | o‘zbek | latin |
 | `uzb-script_cyrillic` | Uzbek | Ўзбек | cyrillic |
@@ -1622,7 +1622,7 @@ This repository supports text-to-speech for the following languages.
 | `hto` | Witoto, Minika | Witoto, Minika | latin |
 | `huu` | Witoto, Murui | Witoto, Murui | latin |
 | `wal-script_latin` | Wolaytta - Latin | Wolaytta | latin |
-| `wal-script_ethiopic` | Wolaytta - Ethiopic | ወላይታ | latin |
+| `wal-script_ethiopic` | Wolaytta - Ethiopic | ወላይታ | ethiopic |
 | `wlo` | Wolio | Wolio | latin |
 | `wol` | Wolof | Wolof | latin |
 | `noa` | Woun Meu | Woun Meu | latin |

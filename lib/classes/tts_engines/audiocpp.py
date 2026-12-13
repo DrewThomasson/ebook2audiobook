@@ -84,10 +84,11 @@ class AudioCpp(TTSUtils):
             if self.knnvc:
                 self.vc_model = default_vc_model_cpu.rsplit('/', 1)[-1]
             # --- the audiocpp_server package for this machine (VoiceConversion: shared with the VC stage of the built-in voice engines),
-            # holding this family and, for a built-in voice engine, the VC model's ---
-            min_version = max(self.family_cfg['min_version'], self.vc_cfg.get('min_version', '0.0') if vc_files else '0.0', key=VoiceConversion.version)
+            # holding this family (in this language) and, for a built-in voice engine, the VC model's ---
+            min_version = max(self.family_cfg['min_version'], self.family_cfg['min_version_by_language'].get(self.language, '0.0'), self.vc_cfg.get('min_version', '0.0') if vc_files else '0.0', key=VoiceConversion.version)
             attempts, gpu_wanted = VoiceConversion.packages(self.session['device'], tts_engine, min_version=min_version)
-            msg = legends['msg_zonos2_models'].format(engine=tts_engine, files=', '.join(os.path.basename(f) for f in model_files + asr_files + vc_files))
+            session_files = [f for data in self.family_cfg['session_files'].values() for f in data['files']]
+            msg = legends['msg_zonos2_models'].format(engine=tts_engine, files=', '.join(os.path.basename(f) for f in model_files + asr_files + vc_files + session_files))
             print(msg)
             if progress_bar is not None:
                 progress_bar(0.0, desc=msg)
@@ -96,7 +97,7 @@ class AudioCpp(TTSUtils):
             # resolves symlinks (weakly_canonical) then picks the tensor format from the file extension, so it rejects the
             # blob ("unsupported tensor source format"). local_dir keeps the repo layout, so sidecars (pocket_tts
             # embeddings/) land beside the model file, and a file already in the cache is copied instead of downloaded
-            self.model_path = [hf_download(progress_bar, msg, repo_id=self.model_repo, filename=f, cache_dir=self.cache_dir, local_dir=os.path.join(self.cache_dir, 'audiocpp', self.model_repo.replace('/', '--'))) for f in model_files][0]
+            self.model_path = [hf_download(progress_bar, msg, repo_id=self.model_repo, filename=f, revision=model_cfg.get('revision'), cache_dir=self.cache_dir, local_dir=os.path.join(self.cache_dir, 'audiocpp', self.model_repo.replace('/', '--'))) for f in model_files][0]
             self.asr_path = [hf_download(progress_bar, msg, repo_id=audiocpp_repo, filename=f, cache_dir=self.cache_dir, local_dir=os.path.join(self.cache_dir, 'audiocpp', audiocpp_repo.replace('/', '--'))) for f in asr_files][0] if asr_files else ''
             self.vc_path = [hf_download(progress_bar, msg, repo_id=vc_preset['repo'], filename=f, cache_dir=self.cache_dir, local_dir=os.path.join(self.cache_dir, 'audiocpp', vc_preset['repo'].replace('/', '--'))) for f in vc_files][0] if vc_files else ''
             engine_dir = os.path.dirname(os.path.abspath(__file__))
@@ -105,6 +106,14 @@ class AudioCpp(TTSUtils):
             self.worker_env = {k: v for k, v in os.environ.items() if k not in ('PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', '__PYVENV_LAUNCHER__', 'OMP_NUM_THREADS')}
             self.worker_env['PYTHONUNBUFFERED'] = '1'
             self.session_options = dict(self.family_cfg['session'])
+            for option, data in self.family_cfg['session_files'].items():
+                # files the GGUF does not carry, given to the session option as their folder (gigaedge_tts: its CC BY-SA
+                # dictionaries). The model runs without them: left out, with a note, when they cannot be had (offline)
+                try:
+                    data_paths = [hf_download(progress_bar, msg, repo_id=data['repo'], filename=f, revision=data.get('revision'), cache_dir=self.cache_dir, local_dir=os.path.join(self.cache_dir, 'audiocpp', data['repo'].replace('/', '--'))) for f in data['files']]
+                    self.session_options[option] = os.path.dirname(os.path.abspath(data_paths[0]))
+                except Exception as e:
+                    print(f'{tts_engine}: {option} left out, {", ".join(os.path.basename(f) for f in data["files"])} not available: {e}')
             if self.family_cfg['espeak']:
                 # the family phonemizes through eSpeak-ng: the library and data lib/conf.py resolves (else eSpeak's own
                 # defaults), in the environment for Kokoro, in the session options for kale_tts and kitten_tts2 (family
