@@ -918,6 +918,15 @@ audio:-moz-read-only {
 		margin-right: 0 !important;
 	}
 }
+/* the ▶ of a block shown only with a sample to play (header.js set_blocks_voice_buttons()): none for the built-in voice
+   or a voice file gone. wait: the sample of the voice just picked is on its way, the ▶ inert until it lands */
+.accordion-block-voice-play[data-voice-sample="off"] {
+	display: none !important;
+}
+.accordion-block-voice-play[data-voice-sample="wait"] {
+	opacity: 0.5 !important;
+	cursor: progress !important;
+}
 .spinner {
 	margin: 15px auto !important;
 	border: 4px solid rgba(255, 255, 255, 0.2) !important;

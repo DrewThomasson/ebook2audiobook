@@ -161,6 +161,8 @@ def build_interface(args:dict)->gr.Blocks:
             for lang, details in language_mapping.items()
         ]
         translate_options = []
+        # the choices of the voice lists when the interface is built only: shared by every session, the list of each
+        # session is session['voice_options'] (_update_gr_voice_list())
         voice_options = []
         tts_engine_options = []
         custom_model_options = []
@@ -681,7 +683,9 @@ def build_interface(args:dict)->gr.Blocks:
             gr_blocks_expands = gr.JSON(value=[False] * page_size, visible=False)
             # the voice data of the blocks page for header.js set_blocks_voice_data(): labels, the voice labels (the lists as
             # wide as the longest), files, the voice sample of each block in gradio's cache, played by the ▶ with no server
-            # event (header.js click_block_voice_play()). slot and file: the sample of one block, after a voice change
+            # event (header.js click_block_voice_play()) and shown only when its block has one. slot, file and seq: the sample
+            # of one block, after a voice change. page: the page of both, a voice change answered after ◀ ▶ is not taken for
+            # the same slot of the next page
             gr_blocks_voice_data = gr.JSON(value={}, visible=False)
 
             with gr.Group(visible=False, elem_id='gr_group_blocks', elem_classes='gr-group-main') as gr_group_blocks:
@@ -751,20 +755,23 @@ def build_interface(args:dict)->gr.Blocks:
                                 interactive=True
                             )
                             acc_reset_btn.click(
-                                fn=lambda session, _i=i: _click_reset_block(session, _i),
-                                inputs=[gr_session],
+                                fn=lambda session_id, page, _i=i: _click_reset_block(session_id, page, _i),
+                                inputs=[gr_session, gr_blocks_page],
                                 outputs=[acc_text]
                             )
                             # the ▶ runs no event: header.js click_block_voice_play() plays the sample of the block (gr_blocks_voice_data
-                            # files), a voice change sends the sample of the new voice
+                            # files), a voice change sends the sample of the new voice. header.js shows the ▶ (set_blocks_voice_buttons()),
+                            # not gradio: a reply landing after ◀ ▶ set the ▶ of the same slot of the next page. js: args, the inputs, all
+                            # given back (several inputs, gradio does not wrap a single value), args[2] the voice picked
                             acc_voice_list.input(
-                                fn=lambda voice, _i=i: (gr.update(visible=voice is not None), {'slot': _i, 'file': _block_voice_file(voice)}),
-                                inputs=[acc_voice_list],
-                                outputs=[acc_voice_play_btn, gr_blocks_voice_data],
-                                js=f'(voice)=>{{window.stop_block_voice_play({i});return voice;}}',
+                                fn=lambda session_id, page, voice, _i=i: _change_block_voice(session_id, page, voice, _i),
+                                inputs=[gr_session, gr_blocks_page, acc_voice_list],
+                                outputs=[gr_blocks_voice_data],
+                                js=f'(...args)=>{{window.stop_block_voice_play({i},args[2]);return args;}}',
                                 show_progress='hidden'
                             )
-                        block_components.append((acc, acc_keep, acc_voice_list, acc_text, acc_voice_play_btn))
+                        # the ▶ is not among them: no server update, header.js shows it when its block has a sample
+                        block_components.append((acc, acc_keep, acc_voice_list, acc_text))
 
                 with gr.Row(elem_id='gr_row_buttons', visible=True) as gr_row_buttons:
                     gr_blocks_cancel_btn = gr.Button('🡄', elem_id='gr_blocks_cancel_btn', elem_classes=['gr-blocks-buttons'], variant='stop', scale=0, size='md')
@@ -1339,7 +1346,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(value=session.get('ui_language') or system_language),
                             gr.update(label=legends['gr_theme']),
                             gr.update(label=legends['gr_tooltips'], value=bool(session.get('tooltips'))),
-                            gr.update(value={elem_id: legends[f'tooltip_{elem_id}'] for elem_id in tooltips_buttons} | {f'block_voice_play_{i}': legends['tooltip_gr_voice_play'] for i in range(page_size)}),
+                            gr.update(value={'labels': {elem_id: legends[f'tooltip_{elem_id}'] for elem_id in tooltips_buttons} | {f'block_voice_play_{i}': legends['tooltip_gr_voice_play'] for i in range(page_size)}, 'pause': {elem_id: legends['tooltip_gr_voice_pause'] for elem_id in tooltips_play_buttons}}),
                             gr.update(value={'ids': upload_text_files, 'drop_file': legends['gr_upload_drop_file'], 'or': legends['gr_upload_or'], 'click_to_upload': legends['gr_upload_click_to_upload']}),
                         )
                 except Exception as e:
@@ -1697,7 +1704,17 @@ def build_interface(args:dict)->gr.Blocks:
                 try:
                     state = {}
                     if f is not None:
-                        if len(voice_options) > max_custom_voices:
+                        session = context.get_session(session_id)
+                        # only the user's uploads count: voice_options also holds the built-in and engine voices
+                        # (voices/eng alone has thousands). Uploads land at the top of voice_dir, the extractor's
+                        # scratch .e2a_voice_* dirs hold work wavs and must not count
+                        voice_count = 0
+                        voice_dir = session.get('voice_dir') if session and session.get('id', False) else None
+                        if voice_dir and os.path.isdir(voice_dir):
+                            with os.scandir(voice_dir) as entries:
+                                # same files _update_gr_voice_list offers: top level *.wav, no hidden name
+                                voice_count = sum(1 for e in entries if e.is_file() and e.name.endswith('.wav') and not e.name.startswith('.'))
+                        if voice_count >= max_custom_voices:
                             error = legends['error_max_custom_voices'].format(max=max_custom_voices)
                             state['type'] = 'warning'
                             state['msg'] = error
@@ -1705,8 +1722,7 @@ def build_interface(args:dict)->gr.Blocks:
                             error = legends['error_audio_format_invalid']
                             state['type'] = 'warning'
                             state['msg'] = error
-                        else:                  
-                            session = context.get_session(session_id)
+                        else:
                             if session and session.get('id', False) and session['status'] not in [status_tags['READY'], status_tags['END']]:
                                 error = _lock_error(session_id)
                                 state['type'] = 'warning'
@@ -1747,12 +1763,15 @@ def build_interface(args:dict)->gr.Blocks:
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False):
-                        if not voice_options or selected is None:
+                        # this session's list: another session's language or engine change took a valid voice for an
+                        # unknown one and set the first voice of its own list instead
+                        options = session.get('voice_options') or []
+                        if not options or selected is None:
                             new_voice = None
                         else:
-                            voice_value = voice_options[0][1]
+                            voice_value = options[0][1]
                             new_voice = next(
-                                (value for label, value in voice_options if value == selected),
+                                (value for label, value in options if value == selected),
                                 voice_value,
                             )
                         if session.get('ebook_mode') == ebook_modes['DIRECTORY'] and session.get('ebook_selected'):
@@ -2119,7 +2138,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     msg = legends['msg_interlude_generated']
                                     print(msg)
                                     progress_bar(1.0, desc=msg)
-                                    return gr.update(value=preview_file), gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True)
+                                    return gr.update(value=preview_file), gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True), gr.update()
                                 error = legends['error_interlude_generation_failed']
                             finally:
                                 # MusicGen runs in this process: release it right away
@@ -2134,7 +2153,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     pass
                                 _release_lock(session_id)
                         show_alert(session_id, {"type": "warning", "msg": error})
-                        return gr.update(), gr.update(interactive=True), gr.update(interactive=bool(session.get('audiobook_edit_preview'))), gr.update(interactive=True)
+                        return gr.update(), gr.update(interactive=True), gr.update(interactive=bool(session.get('audiobook_edit_preview'))), gr.update(interactive=True), gr.update()
                     if session and session.get('id', False):
                         error = None
                         raw_text = ' '.join(str(text or '').split())
@@ -2142,11 +2161,16 @@ def build_interface(args:dict)->gr.Blocks:
                         block_id = session.get('audiobook_edit_block_id')
                         blocks_saved = session.get('blocks_saved') or {}
                         block = next((b for b in blocks_saved.get('blocks', []) if b['id'] == block_id), None)
-                        lang = session['language']
+                        lang, lang_iso1 = session['language'], session['language_iso1']
                         if session.get('translate_enabled') and session.get('translate'):
-                            lang = session['translate']
-                        max_chars = int(language_mapping[lang]['max_chars'] / 1.5)
-                        sentence_len = len(' '.join(SML_TAG_PATTERN.sub('', text).split()))
+                            lang, lang_iso1 = session['translate'], session['translate_iso1']
+                        max_chars = get_sentence_max_chars(lang)
+                        box = gr.update()
+                        # a sentence split longer by a former conversion can still be edited up to its own length
+                        sentence_idx = session.get('audiobook_edit_sentence_idx')
+                        sentences = block.get('sentences', []) if block else []
+                        if sentence_idx is not None and sentence_idx < len(sentences):
+                            max_chars = max(max_chars, len(' '.join(SML_TAG_PATTERN.sub('', str(sentences[sentence_idx])).split())))
                         if session['status'] not in [status_tags['READY'], status_tags['END']]:
                             error = _lock_error(session_id)
                         elif block is None or not session.get('process_dir'):
@@ -2155,11 +2179,18 @@ def build_interface(args:dict)->gr.Blocks:
                             error = legends['error_sentence_field_limit']
                         elif res is False:
                             error = text
-                        elif not any(c.isalnum() for c in text):
-                            error = legends['error_sentence_no_alnum']
-                        elif sentence_len > max_chars:
-                            error = legends['error_sentence_too_long'].format(lang=lang, length=sentence_len, max=max_chars)
                         else:
+                            # numbers read as in the book (1960s -> nineteen sixties): the length check, the preview and ✔ go by the words
+                            # spoken, shown in the box as ✔ saves only the text ◉ converted
+                            words = sentence2words(text, lang, lang_iso1, block.get('tts_engine') or session['tts_engine'])
+                            if words != text:
+                                text, box = words, gr.update(value=words)
+                            sentence_len = len(' '.join(SML_TAG_PATTERN.sub('', text).split()))
+                            if not any(c.isalnum() for c in text):
+                                error = legends['error_sentence_no_alnum']
+                            elif sentence_len > max_chars:
+                                error = legends['error_sentence_too_long'].format(lang=lang, length=sentence_len, max=max_chars)
+                        if error is None:
                             # a duration normalize_sml_tags() could not read falls back to the default one: say so
                             dropped = (
                                 sum(1 for m in SML_TAG_PATTERN.finditer(raw_text) if not TTS_SML.get(m.group('tag'), {}).get('paired') and (m.group('value') or '').strip())
@@ -2197,7 +2228,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     msg = legends['msg_edited_sentence_converted']
                                     print(msg)
                                     progress_bar(1.0, desc=msg)
-                                    return gr.update(value=preview_file), gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True)
+                                    return gr.update(value=preview_file), gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True), box
                             finally:
                                 if not converted:
                                     unload_tts_manager(tts_manager)
@@ -2205,11 +2236,11 @@ def build_interface(args:dict)->gr.Blocks:
                                 _release_lock(session_id)
                         if error is not None:
                             show_alert(session_id, {"type": "warning", "msg": error})
-                        return gr.update(), gr.update(interactive=True), gr.update(interactive=bool(session.get('audiobook_edit_preview'))), gr.update(interactive=True)
+                        return gr.update(), gr.update(interactive=True), gr.update(interactive=bool(session.get('audiobook_edit_preview'))), gr.update(interactive=True), box
                 except Exception as e:
                     error = f'_click_gr_audiobook_edit_sentence_btn(): {e}'
                     exception_alert(session_id, error)
-                return gr.update(), gr.update(interactive=True), gr.update(interactive=False), gr.update(interactive=True)
+                return gr.update(), gr.update(interactive=True), gr.update(interactive=False), gr.update(interactive=True), gr.update()
 
             def _click_gr_audiobook_edit_save_btn(session_id:str, text:str|None)->tuple:
                 try:
@@ -2571,7 +2602,7 @@ def build_interface(args:dict)->gr.Blocks:
             def _click_gr_deletion(session_id:str, voice_path:str, custom_model:str, audiobook:str, method:str|None=None)->tuple:
                 deleting = False
                 try:
-                    nonlocal models, voice_options
+                    nonlocal models
                     if method is None:
                         # ✗: the modal is closed, the lock taken by 🗑 must be released too
                         session = context.get_session(session_id)
@@ -2610,7 +2641,7 @@ def build_interface(args:dict)->gr.Blocks:
                                         session['blocks_current'] = blocks_current
                                         save_db_blocks(session_id)
                                     session['voice'] = fallback
-                                    voice_options = [(i, v) for i, v in voice_options if v != deleted_voice]
+                                    # the voice list is built again from the disk below (_update_gr_voice_list())
                                     msg = legends['msg_voice_deleted'].format(name=re.sub(r".wav$", "", selected_name))
                                     show_alert(session_id, {'type': 'info', 'msg': msg})
                                     return gr.update(value='', visible=False), gr.update(), gr.update(), _update_gr_voice_list(session_id)
@@ -2661,7 +2692,7 @@ def build_interface(args:dict)->gr.Blocks:
 
             def _update_gr_voice_list(session_id:str)->dict:
                 try:
-                    nonlocal models, voice_options
+                    nonlocal models
                     session = context.get_session(session_id)
                     if session and session.get('id', False):
                         models = load_engine_presets(session['tts_engine'])
@@ -2716,16 +2747,22 @@ def build_interface(args:dict)->gr.Blocks:
                         voice_dir = os.path.join(voices_dir, '__sessions', f'voice-{session_id}', language)
                         session['voice_dir'] = voice_dir
                         os.makedirs(voice_dir, exist_ok=True)
+                        # uploads land at the top of voice_dir only: its sub dirs are the extractor's scratch
+                        # .e2a_voice_* (work.wav, proc.wav, htdemucs/vocals.wav, left behind by a crash) and bark's
+                        # npz caches, never a voice to offer
                         options += [
                             (os.path.splitext(f.name)[0], str(f))
-                            for f in Path(voice_dir).rglob(file_pattern)
-                            if f.is_file()
+                            for f in Path(voice_dir).glob(file_pattern)
+                            if f.is_file() and not f.name.startswith('.')
                         ]
                         if session.get('custom_model_dir'):
+                            # a model's voice is <engine>/<model>/<model>.wav: no hidden part on the way, the
+                            # extractor's scratch .e2a_voice_* in a model dir (ref.wav extraction) holds work wavs
+                            custom_model_dir = Path(session['custom_model_dir'])
                             options.extend(
                                 (f.stem, str(f))
-                                for f in Path(session['custom_model_dir']).rglob('*.wav')
-                                if f.is_file()
+                                for f in custom_model_dir.rglob('*.wav')
+                                if f.is_file() and not any(p.startswith('.') for p in f.relative_to(custom_model_dir).parts)
                             )
                         if session['tts_engine'] in tts_engines_with_inner_speaker:
                             options = [(legends['gr_voice_list_default'], None)] + sorted(options, key=lambda x: x[0].lower())
@@ -2804,7 +2841,10 @@ def build_interface(args:dict)->gr.Blocks:
                         selected_voice = session['voice']
                         if session.get('ebook_mode') == ebook_modes['DIRECTORY'] and session.get('ebook_selected'):
                             selected_voice = (session.get('voice_map') or {}).get(session['ebook_selected'], session['voice'])
-                        voice_options = options
+                        # this session's list, not the interface's voice_options shared by every session: the block lists,
+                        # their ▶ (_block_voice_file()) and _change_gr_voice_list() take it, another session's language or
+                        # engine change no longer offers its voices (its own uploaded ones too) to this one
+                        session['voice_options'] = options
                         # only the engine's default voice (conf_models.py default_speaker, voices/eng) for the TTS language,
                         # the source one or the translation's, and not an XTTS language (whose conversion fixes the accent):
                         # the speech gets that voice's accent until a voice in the language is added. Told once per
@@ -3650,23 +3690,37 @@ def build_interface(args:dict)->gr.Blocks:
                     exception_alert(session_id, error)
                 return gr.update(), event, gr.update(), gr.update(), gr.update()
 
-            def _block_voice_file(voice:str|None)->str|None:
+            def _block_voice_file(voice:str|None, options:list)->str|None:
                 # the voice sample in gradio's cache (served at /gradio_api/file=), played by the ▶ of a block with no server
-                # event (header.js click_block_voice_play()). Only a voice of the lists: the value comes from the browser
+                # event (header.js click_block_voice_play()). Only a voice of options, the session's own list
+                # (session['voice_options']): the value comes from the browser
                 try:
-                    if voice and any(v == voice for _, v in voice_options) and os.path.isfile(voice):
+                    if voice and any(v == voice for _, v in options) and os.path.isfile(voice):
                         return gr_blocks_voice_data.move_resource_to_block_cache(voice)
                 except Exception as e:
                     print(f'_block_voice_file(): {e}')
                 return None
 
+            # seq of the voice change replies: gr_blocks_voice_data fires change on a new value only, two equal replies in a
+            # row (two voices with no sample on one slot) left the ▶ of the second waiting for a reply never taken
+            block_voice_seq = [0]
+
+            def _change_block_voice(session_id:str, page:int, voice:str|None, slot:int)->dict:
+                # a block voice changed: the sample of the new voice for header.js set_blocks_voice_data(), which shows its ▶
+                # (none without a sample), with the page it was picked on, a reply landing after ◀ ▶ is dropped there
+                session = context.get_session(session_id)
+                options = (session.get('voice_options') or []) if session and session.get('id', False) else []
+                block_voice_seq[0] += 1
+                return {'page': int(page or 0), 'slot': slot, 'file': _block_voice_file(voice, options), 'seq': block_voice_seq[0]}
+
             def _populate_page(session_id:str, page:int, blocks:list[dict], with_open:bool=True, with_choices:bool=True)->tuple:
-                # with_choices: the voice lists get their choices, the voice labels go to header.js. Not when paging (◀ ▶):
-                # the voices cannot change while the blocks are shown, gradio keeps the choices sent before
+                # with_choices: the voice lists get their choices, the hidden ones too, the voice labels go to header.js. Not
+                # when paging (◀ ▶): the voices cannot change while the blocks are shown, gradio keeps the choices sent before
                 session = context.get_session(session_id)
                 if session and session.get('id', False):
                     if session['status'] in [status_tags['EDIT']]:
                         start = int(page) * page_size
+                        options = session.get('voice_options') or []
                         updates = []
                         expands = []
                         files = []
@@ -3686,28 +3740,29 @@ def build_interface(args:dict)->gr.Blocks:
                                     updates.append(gr.update(label=legends['block_label'].format(idx=idx), visible=True, elem_classes=acc_classes))
                                 updates.append(gr.update(value=b['keep']))
                                 if with_choices:
-                                    updates.append(gr.update(value=b.get('voice'), choices=voice_options))
+                                    updates.append(gr.update(value=b.get('voice'), choices=options))
                                 else:
                                     updates.append(gr.update(value=b.get('voice')))
                                 updates.append(gr.update(value=b['text']))
-                                updates.append(gr.update(visible=b.get('voice') is not None))
                                 voice = b.get('voice')
                                 if voice not in voice_files:
-                                    voice_files[voice] = _block_voice_file(voice)
+                                    voice_files[voice] = _block_voice_file(voice, options)
                                 files.append(voice_files[voice])
                             else:
                                 expands.append(False)
                                 files.append(None)
                                 updates.append(gr.update(visible=False))
                                 updates.append(gr.update())
-                                updates.append(gr.update())
-                                updates.append(gr.update())
+                                # a hidden list keeps its choices for paging, which sends the value only: without them a
+                                # last page restored with fewer blocks left the others with the empty choices of the
+                                # build (or the list of a former language), and ◀ filled them with a voice and no menu
+                                updates.append(gr.update(value=None, choices=options) if with_choices else gr.update())
                                 updates.append(gr.update())
                         end = min(start + page_size, len(blocks))
                         header = gr.update(value=legends['gr_blocks_header'].format(start=start, end=end-1, total=len(blocks)-1))
-                        voice_data = {'files': files}
+                        voice_data = {'page': int(page), 'files': files}
                         if with_choices:
-                            voice_data['labels'] = [str(label) for label, value in voice_options]
+                            voice_data['labels'] = [str(label) for label, value in options]
                         return (*updates, header, expands, voice_data)
                 return tuple(gr.update() for _ in range(len(blocks_components_flat) + 3))
 
@@ -3772,11 +3827,14 @@ def build_interface(args:dict)->gr.Blocks:
                 n = len(blocks_components_flat) + 1
                 return tuple(gr.update() for _ in range(9 + n + 2))
 
-            def _click_reset_block(session_id:str, block_id:int)->dict:
+            def _click_reset_block(session_id:str, page:int, slot:int)->dict:
+                # slot: the block on the page, the block itself is page * page_size + slot
                 session = context.get_session(session_id)
                 if session and session.get('id', False):
-                    text = session['blocks_orig']['blocks'][block_id]['text']
-                    return gr.update(value=text)
+                    blocks = session['blocks_orig'].get('blocks', [])
+                    idx = int(page or 0) * page_size + slot
+                    if idx < len(blocks):
+                        return gr.update(value=blocks[idx]['text'])
                 return gr.update()
 
             def _collect_page(page:int, blocks:list[dict], *args)->list[dict]:
@@ -4136,13 +4194,22 @@ def build_interface(args:dict)->gr.Blocks:
                 'gr_convert_btn', 'gr_abs_search_btn', 'gr_abs_upload_btn', 'gr_blocks_back_btn', 'gr_blocks_next_btn',
                 'gr_blocks_cancel_btn', 'gr_blocks_confirm_btn'
             ]
+            # the ▶ toggled to ⏸ while its voice plays (header.js): its accessible name and tooltip read the pause legend then
+            tooltips_play_buttons = ['gr_voice_play'] + [f'block_voice_play_{i}' for i in range(page_size)]
             tooltips_js = r'''(enabled,data)=>{
-                window.gr_tooltips_state={enabled:!!enabled,data:data||{}};
+                window.gr_tooltips_state={enabled:!!enabled,data:data?.labels||{},pause:data?.pause||{}};
+                // the label of a button by its playback state: the observer below runs on each ▶ ⏸ swap, so the Pause name stays
+                const label_of=(id,btn)=>{
+                    const state=window.gr_tooltips_state;
+                    const pause=state?.pause?.[id];
+                    return (pause&&btn?.textContent.trim()==='⏸')?pause:state?.data?.[id];
+                };
                 const applyAccessibleNames=()=>{
                     const labels=window.gr_tooltips_state?.data||{};
-                    for(const [id,label] of Object.entries(labels)){
+                    for(const id of Object.keys(labels)){
                         const root=document.getElementById(id);
                         const btn=root?.matches('button')?root:root?.querySelector('button');
+                        const label=label_of(id,btn);
                         if(btn&&typeof label==='string'&&label.trim()){
                             if(btn.getAttribute('aria-label')!==label){
                                 btn.setAttribute('aria-label',label);
@@ -4175,7 +4242,7 @@ def build_interface(args:dict)->gr.Blocks:
                     const btn=target.closest('button');
                     if(!btn){return null;}
                     for(let el=btn;el&&el!==document.body;el=el.parentElement){
-                        if(el.id&&state.data[el.id]){return [btn,state.data[el.id]];}
+                        if(el.id&&state.data[el.id]){return [btn,label_of(el.id,btn)];}
                     }
                     return null;
                 };
@@ -4681,7 +4748,7 @@ def build_interface(args:dict)->gr.Blocks:
             ).then(
                 fn=_click_gr_audiobook_edit_sentence_btn,
                 inputs=[gr_session, gr_audiobook_sentence],
-                outputs=[gr_audiobook_edit_player, gr_audiobook_edit_preview_btn, gr_audiobook_edit_save_btn, gr_audiobook_edit_cancel_btn],
+                outputs=[gr_audiobook_edit_player, gr_audiobook_edit_preview_btn, gr_audiobook_edit_save_btn, gr_audiobook_edit_cancel_btn, gr_audiobook_sentence],
                 show_progress_on=[gr_progress]
             ).then(
                 fn=_update_audiobook_edit_input,

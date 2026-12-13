@@ -40,6 +40,7 @@ TTS_ENGINES = {
     "FIRERED_AUDIO": "firered_audio",
     "FIREREDTTS3": "fireredtts3",
     "FISH_AUDIO": "fish_audio",
+    "GIGAEDGE_TTS": "gigaedge_tts",
     "HIGGS_AUDIO_TTS": "higgs_audio_tts",
     "INDEX_TTS2": "index_tts2",
     "IRODORI_TTS": "irodori_tts",
@@ -47,6 +48,7 @@ TTS_ENGINES = {
     "KITTEN_TTS2": "kitten_tts2",
     "KOKORO_TTS": "kokoro_tts",
     "KUGELAUDIO": "kugelaudio",
+    "LIBRA_TTS": "libra_tts",
     "M5_TTS": "m5_tts",
     "MAGPIE_TTS": "magpie_tts",
     "MAYA1": "maya1",
@@ -56,6 +58,7 @@ TTS_ENGINES = {
     "NEUTTS": "neutts",
     "POCKET_TTS": "pocket_tts",
     "QWEN3_TTS": "qwen3_tts",
+    "REVERB_TTS": "reverb_tts",
     "SUPERTONIC": "supertonic",
     "TINY_VOCA": "tiny_voca",
     "VIBEVOICE": "vibevoice",
@@ -170,7 +173,7 @@ tts_engines_with_custom_model = (TTS_ENGINES['PIPER'], TTS_ENGINES['XTTS'], TTS_
 # engine, plus the GGUF weights of each engine's fine_tuned preset (presets/audiocpp_presets.py), driven by
 # workers/audiocpp_worker.py. No torch, no venv (as ZONOS2).
 # Release pinned for the official packages: asset names carry the tag and releases/latest points at side releases
-audiocpp_version = '0.9.7'
+audiocpp_version = '0.9.8'
 audiocpp_release = f'https://github.com/0xShug0/audio.cpp/releases/download/v{audiocpp_version}/audio-v{audiocpp_version}'
 audiocpp_packages = {
     # sm_min (CUDA builds, here and in the zonos2 / zonos3 "packages"): the oldest NVIDIA GPU the build has kernels for,
@@ -185,7 +188,8 @@ audiocpp_packages = {
     "windows-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cpu-portable.zip"], "gpu": False},
     "macos-arm64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": True, "backend": "metal", "macos_min": "13.3"},
     "macos-arm64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
-    "macos-x86_64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-x64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
+    # macOS x64: no Metal (GitHub's Intel runners have no GPU), named -cpu since v0.9.8
+    "macos-x86_64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-x64-cpu.tar.gz"], "gpu": False, "macos_min": "13.3"},
     "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "sm_min": 75},
     "linux-x64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda12.tar.gz"], "gpu": True, "backend": "cuda"},
     "linux-x64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["avx2", "fma", "f16c"]},
@@ -202,10 +206,10 @@ audiocpp_packages = {
     # published: JetPack's own CUDA libraries (6: CUDA 12.6, Ubuntu 22.04; 7: CUDA 13, Ubuntu 24.04), nothing bundled
     "jetson6-sm87": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-jetson6-sm87.tar.gz"], "gpu": True, "backend": "cuda", "jetpack": 6, "sm": [87]},
     "jetson7-sm87-sm110": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-jetson7-sm87-sm110.tar.gz"], "gpu": True, "backend": "cuda", "jetpack": 7, "sm": [87, 110]},
-    # published (not linux-aarch64-cuda12, only built on request): ARM CUDA servers with cudart, cuBLAS and cuFFT in
+    # published: ARM CUDA servers with cudart, cuBLAS and cuFFT in
     # lib/, CPU part ARMv8.2 + fp16; linux-aarch64(-v82, -vulkan): glibc 2.30, only libc/libm/libdl (+ libvulkan.so.1)
     "linux-aarch64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "cpu_flags": ["asimdhp"], "sm_min": 75},
-    "linux-aarch64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-cuda12.tar.gz"], "gpu": True, "backend": "cuda", "cpu_flags": ["asimdhp"], "enabled": False},
+    "linux-aarch64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-cuda12.tar.gz"], "gpu": True, "backend": "cuda", "cpu_flags": ["asimdhp"]},
     # GPU through JetPack's own Vulkan driver where there is no CUDA package (Jetson Xavier, JetPack 5 Orin), and any
     # aarch64 Linux with a Vulkan driver; CPU part ARMv8.2 + fp16 (asimdhp), no dotprod (Xavier has none)
     "linux-aarch64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["asimdhp"]},
@@ -213,16 +217,16 @@ audiocpp_packages = {
     "linux-aarch64": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64.tar.gz"], "gpu": False},
     # Windows arm64 (Snapdragon), which audio.cpp's own releases leave out (Windows x64 only): py-pkg's
     # audiocpp/build-audiocpp.cmd on a Windows arm64 machine, clang-cl, static C runtime (system DLLs only); CPU part
-    # ARMv8.0, ARMv8.2 + dotprod + fp16 for -cpu-v82. Off until published
-    "windows-arm64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-vulkan.zip"], "gpu": True, "backend": "vulkan", "enabled": False},
-    "windows-arm64-cpu-v82": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-cpu-v82.zip"], "gpu": False, "cpu_flags": ["asimddp", "asimdhp"], "enabled": False},
-    "windows-arm64-cpu": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-cpu.zip"], "gpu": False, "enabled": False}
+    # ARMv8.0, ARMv8.2 + dotprod + fp16 for -cpu-v82
+    "windows-arm64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-vulkan.zip"], "gpu": True, "backend": "vulkan"},
+    "windows-arm64-cpu-v82": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-cpu-v82.zip"], "gpu": False, "cpu_flags": ["asimddp", "asimdhp"]},
+    "windows-arm64-cpu": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-cpu.zip"], "gpu": False}
 }
 # the audio.cpp release each package holds ("version"), so an engine needing a newer one (min_version: families added by
 # that release) skips the older packages: audiocpp_version for the official ones, audiocpp_own_version for e2a's own
 # builds, whose urls carry no version. Bump audiocpp_own_version once they are republished from a newer tag: the
 # install record names the version, so the copies already installed are downloaded again
-audiocpp_own_version = '0.9.7'
+audiocpp_own_version = '0.9.8'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
 # reference transcripts for the engines whose cloning takes one (ref_text below): transcribed once per voice clip by this
@@ -1204,9 +1208,12 @@ default_engine_settings = {
 # session_options / default_request_options; load_by_language: load options per language (one package per language);
 # speaker_label: VibeVoice reads only "Speaker N:" script lines; espeak: the family phonemizes through e2a's eSpeak-ng,
 # given as "env" (Kokoro: AUDIOCPP_ESPEAK_LIBRARY / AUDIOCPP_ESPEAK_DATA) or "session" (its <family>.espeak_library_path /
-# <family>.espeak_data_path session options);
+# <family>.espeak_data_path session options); session_files: {session option: {"repo", "revision", "files"}}, files
+# downloaded beside the model's and given to that session option as their folder, left out when they cannot be had
+# (GigaEdge: the dictionaries its GGUF does not carry);
 # devices: the e2a devices it runs on (native_devices when absent); min_version: the oldest audio.cpp release with the
-# family (audiocpp_packages "version");
+# family (audiocpp_packages "version"); min_version_by_language: a newer one for some of its languages only, so the
+# others still run on older packages (e2a's own builds);
 # samplerate: initial value only, the first reply sets the real one; rating: estimates from the model sizes
 audiocpp_families = {
     TTS_ENGINES['BREEZE_TTS']: {"family": "breeze_tts", "languages": {"zho": "zh", "eng": "en"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 4}},
@@ -1224,6 +1231,12 @@ audiocpp_families = {
     TTS_ENGINES['FIREREDTTS3']: {"family": "fireredtts3", "languages": {"zho": "Chinese", "eng": "English", "yue": "Cantonese", "jpn": "Japanese", "kor": "Korean", "spa": "Spanish", "fra": "French", "rus": "Russian", "ara": "Arabic", "tur": "Turkish", "ind": "Indonesian", "por": "Portuguese", "ita": "Italian", "nld": "Dutch", "vie": "Vietnamese", "deu": "German", "ukr": "Ukrainian", "tha": "Thai", "pol": "Polish", "ron": "Romanian", "ell": "Greek", "ces": "Czech", "fin": "Finnish", "hin": "Hindi"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 5}},
     # Fish Audio's tier 1 and 2 languages (the model detects them); audio.cpp tested English and Chinese
     TTS_ENGINES['FISH_AUDIO']: {"family": "fish_audio", "languages": {"eng": "en", "zho": "zh", "jpn": "ja", "kor": "ko", "spa": "es", "por": "pt", "ara": "ar", "rus": "ru", "fra": "fr", "deu": "de"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "samplerate": 44100, "rating": {"VRAM": 8, "CPU": 1, "RAM": 10, "Realism": 5}},
+    # GigaEdge TTS (ai-sage/GigaEdge-Models tts/model): Russian VITS with BERT prosody and the SDK's own Russian text stage
+    # (numbers, abbreviations, stress, 'ё', homographs); voice_1 female (audio.cpp's default), voice_2 male. Its two CC BY-SA
+    # dictionaries (yo.dict: the words with 'ё', morph.dict: numbers agreeing with nouns) stay out of the GGUF: read from
+    # ai-sage's own repo at the revision audio.cpp converts from, else its soft mode. CPU only: its convolutions run through
+    # a ggml-cpu op (conv1d_direct, AVX2 / AVX-512), and the CPU is the only backend audio.cpp ran end to end
+    TTS_ENGINES['GIGAEDGE_TTS']: {"family": "gigaedge_tts", "languages": {"rus": "ru"}, "clone": False, "voice_ids": {"*": "voice_1"}, "session_files": {"gigaedge_tts.text_data_path": {"repo": "ai-sage/GigaEdge-Models", "revision": "d73a095e41605a0c943b3058d37b63e62c77fb5f", "files": ["tts/model/text/ru/yo.dict", "tts/model/text/ru/morph.dict"]}}, "devices": [devices['CPU']['proc']], "min_version": "0.9.8", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 4}},
     # Higgs v3 claims 100+ languages, detected by the model: the major ones first. reference_prefill_mode exact: audio.cpp's
     # fix (v0.9.2+) for the cached reference of repeated clone requests, e2a's one request per sentence, which otherwise
     # runs on past the sentence until max_tokens ("reached max_tokens (2048) before EOC" on a one-line sentence)
@@ -1237,14 +1250,19 @@ audiocpp_families = {
     TTS_ENGINES['KALE_TTS']: {"family": "kale_tts", "languages": {"eng": "en-us"}, "clone": False, "voice_ids": {"*": "kenzie"}, "espeak": "session", "devices": [devices['CPU']['proc'], devices['MPS']['proc']], "min_version": "0.9.7", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 3}},
     # KittenTTS Mini (82M, iSTFTNet) on audio.cpp's kitten_tts family (its kitten_tts2 family is the 1.7B KittenTTS 2 of the
     # kitten_tts engine, in its own venv here). internal: TTS2 Mini, in each language
-    # its GGUF's default voice (no voice_id sent); mini_0_8: Mini 0.8, English only (expr-voice-5-m). Left out: Japanese, read
-    # only from phonemes of an external G2P, and French, for which v0.9.7 selects the eSpeak-ng voice "fr-fr" by name, which
-    # stock eSpeak-ng (voice file roa/fr) does not have ("no voice matching 'fr-fr'"; its Kokoro code maps it to "fr")
-    TTS_ENGINES['KITTEN_TTS2']: {"family": "kitten_tts", "languages": {"eng": "en", "deu": "de", "spa": "es", "ita": "it", "por": "pt", "rus": "ru", "hin": "hi", "dan": "da", "fin": "fi", "kor": "ko", "nld": "nl", "swe": "sv", "swh": "sw", "tur": "tr"}, "clone": False, "espeak": "session", "min_version": "0.9.7", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 3, "RAM": 2, "Realism": 3}},
+    # its GGUF's default voice (no voice_id sent); mini_0_8: Mini 0.8, English only (expr-voice-5-m). French from v0.9.8 only:
+    # v0.9.7 selects the eSpeak-ng voice "fr-fr" by name, which stock eSpeak-ng (voice file roa/fr) does not have
+    # (0xShug0/audio.cpp#1481). Left out: Japanese, read only from phonemes of an external G2P
+    TTS_ENGINES['KITTEN_TTS2']: {"family": "kitten_tts", "languages": {"eng": "en", "deu": "de", "spa": "es", "ita": "it", "por": "pt", "rus": "ru", "hin": "hi", "fra": "fr", "dan": "da", "fin": "fi", "kor": "ko", "nld": "nl", "swe": "sv", "swh": "sw", "tur": "tr"}, "clone": False, "espeak": "session", "min_version": "0.9.7", "min_version_by_language": {"fra": "0.9.8"}, "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 3, "RAM": 2, "Realism": 3}},
     # the voice prefix decides the language; Japanese needs UniDic, missing from the release GGUF
     TTS_ENGINES['KOKORO_TTS']: {"family": "kokoro_tts", "languages": {"eng": "en-us", "spa": "es", "fra": "fr-fr", "hin": "hi", "ita": "it", "por": "pt-br", "zho": "zh"}, "clone": False, "voice_ids": {"eng": "af_heart", "spa": "ef_dora", "fra": "ff_siwis", "hin": "hf_alpha", "ita": "if_sara", "por": "pf_dora", "zho": "zf_xiaobei"}, "espeak": "env", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
     # the model reads the language from the text; "default" is a German voice, english_female a British one
     TTS_ENGINES['KUGELAUDIO']: {"family": "kugelaudio", "languages": {"eng": "", "deu": "", "fra": "", "spa": "", "ita": "", "por": "", "nld": "", "pol": "", "rus": "", "ukr": "", "ces": "", "ron": "", "hun": "", "swe": "", "dan": "", "fin": "", "nob": "", "nor": "", "ell": "", "bul": "", "slk": "", "hrv": "", "srp": "", "tur": ""}, "clone": False, "voice_ids": {"eng": "english_female", "*": "default"}, "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 4}},
+    # Libra-TTS (Ekam/Libra-TTS): its talker on audio.cpp's shared causal decoder, its codec on the shared Qwen3 speech
+    # decoder (qwen3_tts' modules, no CPU-only op; audio.cpp validated it on CPU). Eight voices speaking every language, nina
+    # its default. Japanese is read as written: its kanji readings need a UTF-8 IPADIC (AUDIOCPP_LIBRA_TTS_MECAB_DICDIR),
+    # not e2a's unidic-lite
+    TTS_ENGINES['LIBRA_TTS']: {"family": "libra_tts", "languages": {"eng": "en", "zho": "zh", "jpn": "ja", "kor": "ko", "deu": "de", "fra": "fr", "spa": "es", "ita": "it", "por": "pt", "rus": "ru", "ara": "ar", "hin": "hi", "pan": "pa", "ben": "bn", "urd": "ur", "ind": "id"}, "clone": False, "voice_ids": {"*": "nina"}, "min_version": "0.9.8", "samplerate": 24000, "rating": {"VRAM": 3, "CPU": 2, "RAM": 4, "Realism": 4}},
     # VoiceClone packages only (CustomVoice speaks its one trained speaker): the clone needs the transcript; yue = Cantonese.
     # Native text normalization for Chinese and English only, e2a's own for the others
     TTS_ENGINES['M5_TTS']: {"family": "m5_tts", "languages": {"zho": "zh", "yue": "yue", "eng": "en", "deu": "de", "fra": "fr", "jpn": "ja", "kor": "ko"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "min_version": "0.9.6", "samplerate": 24000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 3, "Realism": 4}},
@@ -1259,6 +1277,11 @@ audiocpp_families = {
     # one package per language (the preset's files_by_language)
     TTS_ENGINES['POCKET_TTS']: {"family": "pocket_tts", "languages": {"eng": "en", "fra": "fr", "deu": "de", "ell": "el", "ita": "it", "por": "pt", "spa": "es"}, "clone": True, "ref_text": None, "ref_fallback": {}, "load_by_language": {"eng": {"language": "english"}, "fra": {"language": "french"}, "deu": {"language": "german"}, "ell": {"language": "greek"}, "ita": {"language": "italian"}, "por": {"language": "portuguese"}, "spa": {"language": "spanish"}}, "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
     TTS_ENGINES['QWEN3_TTS']: {"family": "qwen3_tts", "languages": {"zho": "zh", "eng": "en", "jpn": "ja", "kor": "ko", "deu": "de", "fra": "fr", "rus": "ru", "por": "pt", "spa": "es", "ita": "it"}, "clone": True, "ref_text": "required", "ref_fallback": {"x_vector_only_mode": True}, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 5}},
+    # Reverb-TTS (software-mansion/Reverb-TTS): OmniVoice pruned to 297M and retrained, on the Higgs Audio v2 codec. The
+    # clone needs the reference's exact transcript (no audio-only clone), its 16 preset voices are left to it. No text
+    # normalization (upstream's Verbalis is not in audio.cpp): e2a's own numbers conversion reads them out. Weights
+    # CC BY-NC 4.0 (non-commercial use only). audio.cpp validated CPU, CUDA and Vulkan, not Metal yet
+    TTS_ENGINES['REVERB_TTS']: {"family": "reverb", "languages": {"eng": "en", "deu": "de", "fra": "fr", "spa": "es", "ita": "it", "pol": "pl", "por": "pt"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "devices": [devices['CPU']['proc'], devices['CUDA']['proc'], devices['ROCM']['proc'], devices['XPU']['proc'], devices['JETSON']['proc'], devices['VULKAN']['proc']], "min_version": "0.9.8", "samplerate": 24000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 3, "Realism": 4}},
     TTS_ENGINES['SUPERTONIC']: {"family": "supertonic", "languages": {"eng": "en", "kor": "ko", "jpn": "ja", "ara": "ar", "bul": "bg", "ces": "cs", "dan": "da", "deu": "de", "ell": "el", "spa": "es", "est": "et", "fin": "fi", "fra": "fr", "hin": "hi", "hrv": "hr", "hun": "hu", "ind": "id", "ita": "it", "lit": "lt", "lav": "lv", "nld": "nl", "pol": "pl", "por": "pt", "ron": "ro", "rus": "ru", "slk": "sk", "sln": "sl", "swe": "sv", "tur": "tr", "ukr": "uk", "vie": "vi"}, "clone": False, "voice_ids": {"*": "M1"}, "samplerate": 44100, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
     # 4.5M parameters, its own phonemizer (dizione) inside the GGUF; FP32, made for and tested on CPU only by audio.cpp
     TTS_ENGINES['TINY_VOCA']: {"family": "tiny_voca", "languages": {"eng": "en"}, "clone": False, "voice_ids": {"*": "M2"}, "devices": [devices['CPU']['proc']], "min_version": "0.9.6", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 2}},
@@ -1270,7 +1293,7 @@ audiocpp_families = {
 }
 audiocpp_engines = list(audiocpp_families)
 for _acpp_engine, _acpp_cfg in audiocpp_families.items():
-    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "devices": native_devices, "min_version": "0.0", **_acpp_cfg}
+    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "session_files": {}, "devices": native_devices, "min_version": "0.0", "min_version_by_language": {}, **_acpp_cfg}
     audiocpp_families[_acpp_engine] = _acpp_cfg
     default_engine_settings[_acpp_engine] = {
         "devices": _acpp_cfg['devices'],

@@ -2291,6 +2291,56 @@ class DeviceInstaller():
                 pins.append(f'{pkg}=={installed}')
         return pins
 
+    def torch_requirement_unmet(self, pkg:str, torch_version:str)->Union[str, None]:
+        # the exact torch pin (==, ===, ==X.*) of pkg's Requires-Dist the installed torch_version does not meet, None
+        # when met or when pkg has none. PEP 440: a pin with a local tag wants exactly it, one without ignores the
+        # installed one (PyPI's torchaudio torch==2.3.1 runs on 2.3.1+jetson5). Ranges are not judged: an exact pin is
+        # what a torchaudio built against one torch carries
+        def split_version(v:str)->tuple:
+            m = re.match(r'(\d+(?:\.\d+)*)(.*)$', v)
+            return ([int(n) for n in m.group(1).split('.')], m.group(2)) if m else ([], v)
+        def same_version(a:str, b:str)->bool:
+            (a_rel, a_rest), (b_rel, b_rest) = split_version(a), split_version(b)
+            size = max(len(a_rel), len(b_rel))
+            return a_rel + [0] * (size - len(a_rel)) == b_rel + [0] * (size - len(b_rel)) and a_rest == b_rest
+        try:
+            requires = distribution(pkg).requires or []
+        except PackageNotFoundError:
+            return None
+        installed = torch_version.strip().lower()
+        installed_public = installed.split('+', 1)[0]
+        for requirement in requires:
+            spec, _, marker = requirement.partition(';')
+            marker = marker.strip()
+            if marker:
+                if 'extra' in marker:
+                    continue
+                try:
+                    if not self.eval_marker(marker):
+                        continue
+                except Exception:
+                    continue
+            m = re.match(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*\(?([^)]*)\)?\s*$', spec)
+            if not m or self.pkg_head(m.group(1)) != 'torch':
+                continue
+            for pin in m.group(2).split(','):
+                pm = re.fullmatch(r'\s*(===|==)\s*(\S+)\s*', pin)
+                if not pm:
+                    continue
+                op, wanted = pm.group(1), pm.group(2).lower()
+                if op == '===':
+                    met = installed == wanted
+                elif wanted.endswith('.*'):
+                    prefix = wanted[:-2]
+                    met = installed_public == prefix or installed_public.startswith(f'{prefix}.')
+                elif '+' in wanted:
+                    met = same_version(installed_public, wanted.split('+', 1)[0]) and installed.partition('+')[2] == wanted.partition('+')[2]
+                else:
+                    met = same_version(installed_public, wanted)
+                if not met:
+                    return f'torch{op}{pm.group(2)}'
+        return None
+
     def gpu_runtime_orphans(self)->list:
         # the CUDA runtime wheels (gpu_runtime_re) no requirement of the rest of the env leads to any longer. Every
         # Requires-Dist counts, marker and extra included: torch asks for cuda-toolkit[cublas,cudart,...], whose
@@ -3725,6 +3775,17 @@ class DeviceInstaller():
             if incomplete:
                 msg = legends['msg_reinstalling_incomplete'].format(pkgs=', '.join(incomplete))
                 print(msg)
+                return True
+            # the right versions built against another torch: installed with --no-deps (jetson, vulkan), a torchaudio
+            # whose Requires-Dist names a torch other than the one here passes every check above, and each resolve of
+            # the requirements, the torch family pinned (torch_family_pins), is unsatisfiable. An older py-pkg
+            # torchaudio-2.3.1+jetson5, built while the tag was still jetson51, asks for torch==2.3.1+jetson51 (the
+            # wheel published now asks for torch==2.3.1+jetson5): reinstalled, the pair agrees again
+            mismatched = {pkg: req for pkg in pkgs[1:] if (req := self.torch_requirement_unmet(pkg, torch_version_current_full))}
+            for pkg, req in mismatched.items():
+                msg = legends['msg_torch_family_mismatch'].format(pkg=pkg, version=self.get_package_version(pkg), req=req, torch=torch_version_current_full)
+                print(msg)
+            if mismatched:
                 return True
             # Windows +vulkan torch published without the OpenMP runtime it links: same version as the fixed wheel
             if device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['WINDOWS']:
