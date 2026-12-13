@@ -4140,7 +4140,8 @@ class DeviceInstaller():
             remote_etag:Optional[str] = None
             try:
                 url:str = hf_hub_url(repo_id, filename, repo_type='dataset')
-                # E2A-Voices is gated: e2a's shared token when the anonymous request (or the user's HF_TOKEN) is refused
+                # E2A-Voices is public: anonymous, or the user's HF_TOKEN when set. hf_gated() keeps e2a's shared token
+                # as the fallback if the dataset is ever gated again and refuses that first request
                 metadata = hf_gated(get_hf_file_metadata, url)
                 remote_etag = metadata.etag
             except Exception:
