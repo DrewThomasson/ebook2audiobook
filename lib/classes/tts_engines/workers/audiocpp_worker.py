@@ -155,11 +155,17 @@ def main()->int:
         except Exception as e:
             job = None
             sys.stderr.write(f'audiocpp worker: no job object guard ({e})\n')
-    state = {'tail': [], 'readers': []}
+    state = {'tail': [], 'readers': [], 'warned': set()}
     def drain(stream)->None:
         # stdout and stderr both go on to e2a's log; read to the end or a full pipe blocks the server
         for raw in iter(stream.readline, b''):
             line = raw.decode('utf-8', errors='replace').rstrip()
+            # a server warning comes back on every request that meets its cause (Seed-VC without libsoxr: several per
+            # sentence, one per resampling): once per worker is enough
+            if line.startswith('[warning]'):
+                if line in state['warned']:
+                    continue
+                state['warned'].add(line)
             sys.stderr.write(line + '\n')
             # the CPU-backend notice printed at every start and backtrace frames are no cause: keep them out of the error tail
             if not line.startswith('audio.cpp is optimized for CUDA') and not backtrace_line.search(line):

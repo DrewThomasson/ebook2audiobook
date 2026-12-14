@@ -56,7 +56,7 @@ PY_CMD="python3"
 SCRIPT_MODE="$NATIVE"
 APP_NAME="ebook2audiobook"
 OS_LANG=$(echo "${LANG:-en}" | cut -d_ -f1 | tr '[:upper:]' '[:lower:]')
-HOST_PROGRAMS=("cmake" "curl" "pkg-config" "xcb-util-cursor" "calibre" "ffmpeg" "mediainfo" "nodejs" "espeak-ng" "cargo" "rust" "sox" "tesseract")
+HOST_PROGRAMS=("cmake" "curl" "pkg-config" "xcb-util-cursor" "calibre" "ffmpeg" "mediainfo" "nodejs" "espeak-ng" "cargo" "rust" "sox" "libsoxr" "tesseract")
 DOCKER_PROGRAMS=("curl" "ffmpeg" "mediainfo" "nodejs" "espeak-ng" "sox" "tesseract-ocr") # tesseract-ocr-[lang] and calibre are hardcoded in Dockerfile
 DOCKER_MODE=""
 DOCKER_IMG_NAME="athomasson2/$APP_NAME"
@@ -350,6 +350,11 @@ check_python() {
 	return 0
 }
 
+has_libsoxr() {
+	# the paths audiocpp_server looks in on macOS: brew on Apple Silicon, brew on Intel / Rosetta
+	[[ -f /opt/homebrew/lib/libsoxr.dylib || -f /usr/local/lib/libsoxr.dylib ]]
+}
+
 check_required_programs() {
 	local programs=("$@")
 	programs_missing=()
@@ -371,6 +376,12 @@ check_required_programs() {
 				check_xcb=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep libxcb-cursor)
 				if [[ "$check_xcb" == "" ]]; then echo -e "\e[33m$pkg is not installed.\e[0m"; programs_missing+=("$pkg"); fi
 			fi
+		elif [[ "$program" == "libsoxr" ]]; then
+			# no binary: audiocpp_server (Seed-VC, every audio.cpp engine) dlopens it at runtime, on macOS from brew's lib
+			# folders only, and falls back to a slower sinc resampler with a warning on each sentence. brew's ffmpeg no longer
+			# pulls it in; on Linux the distro's ffmpeg does (libswresample)
+			bin=""
+			if [[ "${OSTYPE-}" == darwin* ]] && ! has_libsoxr; then echo -e "\e[33m$pkg is not installed.\e[0m"; programs_missing+=("$pkg"); fi
 		fi
 		if [[ "$bin" != "" ]]; then
 			if ! command -v "$bin" &>/dev/null; then echo -e "\e[33m$pkg is not installed.\e[0m"; programs_missing+=("$pkg"); fi
@@ -486,6 +497,10 @@ EOF
 			eval "$SUDO $PACK_MGR $program $PACK_MGR_OPTIONS"
 			check_xcb=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep libxcb-cursor)
 			if [[ "$check_xcb" != "" ]]; then echo -e "\e[32m=============== $program OK! ===============\e[0m"
+			else echo -e "\e[31m=============== $program failed.\e[0m"; fi
+		elif [[ "$program" == "libsoxr" ]]; then
+			eval "$SUDO $PACK_MGR $program $PACK_MGR_OPTIONS"
+			if has_libsoxr; then echo -e "\e[32m=============== $program OK! ===============\e[0m"
 			else echo -e "\e[31m=============== $program failed.\e[0m"; fi
 		elif [[ "$program" == "nodejs" ]]; then
 			eval "$SUDO $PACK_MGR $program $PACK_MGR_OPTIONS"
