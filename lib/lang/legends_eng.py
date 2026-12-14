@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Lower values give a steadier, more predictable delivery.',
     'gr_chattts_repetition_penalty': 'Repetition Penalty',
     'gr_chattts_repetition_penalty_info': 'Keeps the model from repeating or looping on sounds.',
-    'gr_chattts_speed': 'Speed',
-    'gr_chattts_speed_info': 'Speech speed level: 0 is the slowest, 9 the fastest.',
     'gr_markdown_tab_csm_params_title': 'Customize CSM Parameters',
     'gr_markdown_tab_csm_params_desc': "Defaults are CSM's own inference defaults. The voice is cloned from the voice file.",
     'gr_csm_temperature': 'Temperature',

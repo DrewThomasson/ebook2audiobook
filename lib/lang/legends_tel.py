@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'తక్కువ విలువలు స్థిరమైన, మరింత ఊహించదగిన డెలివరీని అందిస్తాయి.',
     'gr_chattts_repetition_penalty': 'పునరావృత పెనాల్టీ',
     'gr_chattts_repetition_penalty_info': 'మోడల్ శబ్దాలను పునరావృతం చేయకుండా లేదా లూప్ చేయకుండా ఉంచుతుంది.',
-    'gr_chattts_speed': 'వేగం',
-    'gr_chattts_speed_info': 'స్పీచ్ స్పీడ్ లెవెల్: 0 నెమ్మదిగా, 9 వేగవంతమైనది.',
     'gr_markdown_tab_csm_params_title': 'CSM పారామితులను అనుకూలీకరించండి',
     'gr_markdown_tab_csm_params_desc': 'డిఫాల్ట్ ‌ లు CSM యొక్క సొంత అనుమితి డిఫాల్ట్ ‌ లు. వాయిస్ ఫైల్ నుండి వాయిస్ క్లోన్ చేయబడింది.',
     'gr_csm_temperature': 'ఉష్ణోగ్రత',

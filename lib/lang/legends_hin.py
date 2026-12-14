@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'कम मूल्य एक स्थिर, अधिक अनुमानित डिलीवरी देते हैं।',
     'gr_chattts_repetition_penalty': 'पुनरावृत्ति दंड',
     'gr_chattts_repetition_penalty_info': 'मॉडल को ध्वनि पर दोहराने या लूप करने से रोकता है।',
-    'gr_chattts_speed': 'गति',
-    'gr_chattts_speed_info': 'स्पीच स्पीड लेवल: 0 सबसे धीमा है, 9 सबसे तेज़ है।',
     'gr_markdown_tab_csm_params_title': 'CSM पैरामीटर्स कस्टमाइज़ करें',
     'gr_markdown_tab_csm_params_desc': 'डिफ़ॉल्ट CSM के अपने अनुमान डिफ़ॉल्ट हैं। आवाज को वॉयस फ़ाइल से क्लोन किया जाता है।',
     'gr_csm_temperature': 'तापमान',

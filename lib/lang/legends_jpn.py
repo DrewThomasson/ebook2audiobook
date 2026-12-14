@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': '値が低いほど、より安定した、より予測可能な配達が可能になります。',
     'gr_chattts_repetition_penalty': '繰り返しペナルティ',
     'gr_chattts_repetition_penalty_info': 'モデルが音を繰り返したりループしたりしないようにします。',
-    'gr_chattts_speed': '速度',
-    'gr_chattts_speed_info': '音声速度レベル： 0が最も遅く、9が最も速い。',
     'gr_markdown_tab_csm_params_title': 'CSMパラメータのカスタマイズ',
     'gr_markdown_tab_csm_params_desc': 'デフォルトは、CSM自身の推論デフォルトです。音声は音声ファイルから複製されます。',
     'gr_csm_temperature': '温度',

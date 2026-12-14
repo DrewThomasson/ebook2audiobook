@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'নিম্ন মানগুলি একটি স্থির, আরও অনুমানযোগ্য ডেলিভারি দেয় ।',
     'gr_chattts_repetition_penalty': 'পুনরাবৃত্তি পেনাল্টি',
     'gr_chattts_repetition_penalty_info': 'মডেলটিকে শব্দের পুনরাবৃত্তি বা লুপিং থেকে রক্ষা করে ।',
-    'gr_chattts_speed': 'গতি',
-    'gr_chattts_speed_info': 'স্পিচ স্পীড লেভেল: 0 হল সবচেয়ে ধীর, 9 সবচেয়ে দ্রুত ।',
     'gr_markdown_tab_csm_params_title': 'সিএসএম প্যারামিটারগুলি কাস্টমাইজ করুন',
     'gr_markdown_tab_csm_params_desc': 'ডিফল্টগুলি CSM-এর নিজস্ব অনুমানের ডিফল্ট । ভয়েস ফাইল থেকে ভয়েস ক্লোন করা হয় ।',
     'gr_csm_temperature': 'তাপমাত্রা',

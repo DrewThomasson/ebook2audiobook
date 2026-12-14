@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Az alacsonyabb értékek stabilabb, kiszámíthatóbb szállítást biztosítanak.',
     'gr_chattts_repetition_penalty': 'Ismétlési büntetés',
     'gr_chattts_repetition_penalty_info': 'Megakadályozza, hogy a modell megismételje vagy hurkolja a hangokat.',
-    'gr_chattts_speed': 'Sebesség',
-    'gr_chattts_speed_info': 'Beszédsebesség: 0 a leglassabb, 9 a leggyorsabb.',
     'gr_markdown_tab_csm_params_title': 'CSM-paraméterek testreszabása',
     'gr_markdown_tab_csm_params_desc': 'Az alapértelmezések a CSM saját következtetési alapértelmezései. A hang klónozása a hangfájlból történik.',
     'gr_csm_temperature': 'Hőmérséklet',

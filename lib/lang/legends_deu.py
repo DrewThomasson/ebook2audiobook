@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Niedrigere Werte führen zu einer stabileren, vorhersehbareren Lieferung.',
     'gr_chattts_repetition_penalty': 'Wiederholungsstrafe',
     'gr_chattts_repetition_penalty_info': 'Hält das Modell davon ab, Geräusche zu wiederholen oder zu wiederholen.',
-    'gr_chattts_speed': 'Geschwindigkeit',
-    'gr_chattts_speed_info': 'Sprachgeschwindigkeitsstufe: 0 ist die langsamste, 9 die schnellste.',
     'gr_markdown_tab_csm_params_title': 'CSM-Parameter anpassen',
     'gr_markdown_tab_csm_params_desc': 'Standardwerte sind CSM-eigene Inferenz-Standardwerte. Die Stimme wird aus der Sprachdatei geklont.',
     'gr_csm_temperature': 'Temperatur',

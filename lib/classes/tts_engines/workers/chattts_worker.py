@@ -8,10 +8,9 @@
 #   stdout <- {"ok": true, "cloned": bool, "language": "..." | null}: cloned false when ChatTTS cannot clone it, language
 #             the one Whisper heard (null: no speech)
 #   stdin  -> {"op": "tts", "text", "voice", "file", "language", "temperature", "top_k", "top_p", "repetition_penalty",
-#              "speed", "tokens_per_char", "max_new_tokens"}
+#              "tokens_per_char", "max_new_tokens"}
 #   stdout <- {"ok": true, "file": "...", "samplerate": 24000, "samples": n, "capped": bool}
 #             {"ok": false, "error": "...", "oom": bool}
-#   "speed" is accepted and ignored: every voice is cloned, and upstream's [speed_N] tag breaks the clone prompt
 #   EOF on stdin -> exit 0 (that is how e2a unloads the model and frees its VRAM)
 #
 # Upstream's Chat.infer (ChatTTS/core.py), text refinement off: the book text is read as written, never rewritten with
@@ -243,11 +242,13 @@ def main()->int:
             text_units = len(text) + 2 * len(re.findall(r'[぀-ヿ㐀-䶿一-鿿가-힯豈-﫿]', text))
             max_new_tokens = min(int(req.get('max_new_tokens', 2048)), max(250, text_units * int(req.get('tokens_per_char', 10))))
             params = ChatTTS.Chat.InferCodeParams(
-                # no [speed_N] tag: upstream puts it between the voice's transcript and the sentence
-                # ([Stts][empty_spk]{txt_smp}[speed_N]{text}[Ptts]), and there the model drops words, babbles another
-                # language, or ends the speech on its first token (macOS runner, zho test: every sample did, 5 times in a
-                # row). Put first, ahead of the transcript, it does the same. Left out, the sentence is read whole, at the
-                # reference voice's own pace: a cloned voice keeps its speed, req['speed'] is ignored
+                # no [speed_N] tag, so no speed setting: the reference's codes stand for speech already spoken, and the
+                # GPT counts how much of the text they covered at the tag's pace (speed_5 ~4.8 Han characters/s, ~9.8
+                # codes each), not at the voice's own. A slower voice is overcounted: its codes seem to have spoken part of
+                # the sentence too, whose start is then skipped, or all of it, and the speech ends on its first token
+                # (E2A-Tests zho: the XTTS rendering of DavidAttenborough speaks ~3.4/s, 5 times in a row). Wherever the
+                # tag sits, it sets the pace of the whole utterance. Left out, the sentence is read whole, at the voice's
+                # own pace
                 prompt='',
                 spk_smp=ref['spk_smp'],
                 txt_smp=ref['txt_smp'],
