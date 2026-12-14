@@ -30,17 +30,40 @@ if TYPE_CHECKING:
 gpu_fault_re = re.compile(r'illegal memory access|illegal instruction|misaligned address|unspecified launch failure|device-side assert|hardware stack error|uncorrectable ECC|invalid program counter|launch timed out|UR_RESULT_ERROR_DEVICE_LOST', re.IGNORECASE)
 gpu_fault_state:dict = {'error': None}
 
+def gpu_context_lost()->str|None:
+    # the error of a CUDA / ROCm GPU this process used and can no longer even query, None when it answers. A GPU never
+    # used here is not initialized by the probe
+    cuda = getattr(sys.modules.get('torch'), 'cuda', None)
+    if cuda is None or not cuda.is_initialized():
+        return None
+    try:
+        cuda.mem_get_info()
+    except Exception as e:
+        text = str(e).strip()
+        return text.splitlines()[0][:200] if text else type(e).__name__
+    return None
+
 def gpu_fault(e:BaseException|None, device:str)->str|None:
     # an exception chain holding a GPU fault raised in this process: the first one is kept for the life of the process
-    # and the alert asking to restart comes back. Worker engines return their errors as text, never through here
+    # and the alert asking to restart comes back. Worker engines return their errors as text, never through here.
+    # Any other GPU library error (cuBLAS / cuDNN status, CUDA error) is one too when the GPU no longer answers this
+    # process: crash report e2fbc2b6372990ff, XTTS on Windows, CUBLAS_STATUS_INTERNAL_ERROR in the GPT's
+    # cublasLtMatmulAlgoGetHeuristic(), then mem_get_info() "CUDA error: out of memory" with 2.4 GB peak in torch,
+    # 4.7 of 24 GB used and a fresh process given 22.7 GB free
     fault = None
+    gpu_error = None
     seen = set()
     while e is not None and id(e) not in seen:
         seen.add(id(e))
-        if gpu_fault_re.search(str(e)):
+        text = str(e).strip()
+        if gpu_fault_re.search(text):
             # the deepest match is torch's own error, without the prefixes the engine wrappers add
-            fault = str(e).strip().splitlines()[0][:200]
+            fault = text.splitlines()[0][:200]
+        elif bug_reporter.gpu_error_re.search(text):
+            gpu_error = text.splitlines()[0][:200]
         e = e.__cause__ or e.__context__
+    if fault is None and gpu_error is not None and gpu_context_lost() is not None:
+        fault = gpu_error
     if fault is None:
         return None
     if gpu_fault_state['error'] is None:
