@@ -355,7 +355,6 @@ class SessionContext:
             "chattts_top_k": default_engine_settings[TTS_ENGINES['CHATTTS']]['top_k'],
             "chattts_top_p": default_engine_settings[TTS_ENGINES['CHATTTS']]['top_p'],
             "chattts_repetition_penalty": default_engine_settings[TTS_ENGINES['CHATTTS']]['repetition_penalty'],
-            "chattts_speed": default_engine_settings[TTS_ENGINES['CHATTTS']]['speed'],
             ####### CSM settings
             "csm_temperature": default_engine_settings[TTS_ENGINES['CSM']]['temperature'],
             "csm_top_k": default_engine_settings[TTS_ENGINES['CSM']]['top_k'],
@@ -5711,7 +5710,7 @@ def convert_ebook(args:dict)->tuple:
             for sparktts_key, sparktts_cast in (('sparktts_temperature', float), ('sparktts_top_k', int), ('sparktts_top_p', float)):
                 if args.get(sparktts_key) is not None:
                     session[sparktts_key] = sparktts_cast(args[sparktts_key])
-            for chattts_key, chattts_cast in (('chattts_temperature', float), ('chattts_top_k', int), ('chattts_top_p', float), ('chattts_repetition_penalty', float), ('chattts_speed', int)):
+            for chattts_key, chattts_cast in (('chattts_temperature', float), ('chattts_top_k', int), ('chattts_top_p', float), ('chattts_repetition_penalty', float)):
                 if args.get(chattts_key) is not None:
                     session[chattts_key] = chattts_cast(args[chattts_key])
             for csm_key, csm_cast in (('csm_temperature', float), ('csm_top_k', int)):

@@ -433,8 +433,7 @@ Lower values mean more likely outputs and increased audio generation speed.
 Default to config.json model.""")
     headless_optional_group.add_argument(cli_options[23], type=float, default=default_engine_settings[TTS_ENGINES['XTTS']]['top_p'], help=f"""(xtts, gptsovits, orpheus, sparktts and chattts, optional) Top-p sampling. gptsovits default {default_engine_settings[TTS_ENGINES['GPTSOVITS']]['top_p']}, orpheus default {default_engine_settings[TTS_ENGINES['ORPHEUS']]['top_p']}, sparktts default {default_engine_settings[TTS_ENGINES['SPARKTTS']]['top_p']}, chattts default {default_engine_settings[TTS_ENGINES['CHATTTS']]['top_p']}.
 Lower values mean more likely outputs and increased audio generation speed. Default to config.json model.""")
-    headless_optional_group.add_argument(cli_options[24], type=float, default=default_engine_settings[TTS_ENGINES['XTTS']]['speed'], help=f"""(xtts, gptsovits and chattts, optional) Speed factor for the speech generation. gptsovits default {default_engine_settings[TTS_ENGINES['GPTSOVITS']]['speed']}.
-chattts takes its own speed level instead, an integer from 0 (slowest) to 9, default {default_engine_settings[TTS_ENGINES['CHATTTS']]['speed']}.
+    headless_optional_group.add_argument(cli_options[24], type=float, default=default_engine_settings[TTS_ENGINES['XTTS']]['speed'], help=f"""(xtts and gptsovits, optional) Speed factor for the speech generation. gptsovits default {default_engine_settings[TTS_ENGINES['GPTSOVITS']]['speed']}.
 Default to config.json model.""")
     headless_optional_group.add_argument(cli_options[25], action='store_true', help=f"""(xtts only, optional) Enable TTS text splitting. This option is known to not be very efficient.
 Default to config.json model.""")
@@ -645,10 +644,9 @@ valence, arousal (-1 to 1).""")
             # same for sparktts
             for option, key in ((cli_options[22], 'top_k'), (cli_options[23], 'top_p'), (cli_options[18], 'temperature')):
                 args[f'sparktts_{key}'] = args[key] if option in sys.argv else default_engine_settings[TTS_ENGINES['SPARKTTS']][key]
-            # same for chattts (its speed is a 0-9 level, rounded from --speed)
-            for option, key in ((cli_options[22], 'top_k'), (cli_options[23], 'top_p'), (cli_options[18], 'temperature'), (cli_options[21], 'repetition_penalty'), (cli_options[24], 'speed')):
+            # same for chattts
+            for option, key in ((cli_options[22], 'top_k'), (cli_options[23], 'top_p'), (cli_options[18], 'temperature'), (cli_options[21], 'repetition_penalty')):
                 args[f'chattts_{key}'] = args[key] if option in sys.argv else default_engine_settings[TTS_ENGINES['CHATTTS']][key]
-            args['chattts_speed'] = min(max(int(round(float(args['chattts_speed']))), 0), 9)
             # same for csm
             for option, key in ((cli_options[22], 'top_k'), (cli_options[18], 'temperature')):
                 args[f'csm_{key}'] = args[key] if option in sys.argv else default_engine_settings[TTS_ENGINES['CSM']][key]

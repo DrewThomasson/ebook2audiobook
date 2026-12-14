@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'تعطي القيم المنخفضة تسليمًا أكثر ثباتًا وأكثر قابلية للتنبؤ.',
     'gr_chattts_repetition_penalty': 'عقوبة التكرار',
     'gr_chattts_repetition_penalty_info': 'يمنع النموذج من تكرار الأصوات أو تكرارها.',
-    'gr_chattts_speed': 'السرعة',
-    'gr_chattts_speed_info': 'مستوى سرعة الكلام: 0 هو الأبطأ، 9 هو الأسرع.',
     'gr_markdown_tab_csm_params_title': 'تخصيص معلمات CSM',
     'gr_markdown_tab_csm_params_desc': 'الافتراضات هي افتراضات الاستدلال الخاصة بـ CSM. يتم استنساخ الصوت من ملف الصوت.',
     'gr_csm_temperature': 'درجة الحرارة',

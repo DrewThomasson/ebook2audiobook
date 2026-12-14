@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'குறைந்த மதிப்புகள் நிலையான, கணிக்கக்கூடிய டெலிவரியை வழங்குகின்றன.',
     'gr_chattts_repetition_penalty': 'மீள்நிகழ்வு அபராதம்',
     'gr_chattts_repetition_penalty_info': 'மாதிரியை ஒலிகளை மீண்டும் மீண்டும் அல்லது சுழற்றுவதைத் தடுக்கிறது.',
-    'gr_chattts_speed': 'வேகம்',
-    'gr_chattts_speed_info': 'பேச்சு வேக நிலை: 0 மிக மெதுவானது, 9 அதிவேகமானது.',
     'gr_markdown_tab_csm_params_title': 'CSM அளவுருக்களைத் தனிப்பயனாக்கவும்',
     'gr_markdown_tab_csm_params_desc': 'இயல்புநிலைகள் CSM இன் சொந்த அனுமான இயல்புநிலைகள். குரல் கோப்பில் இருந்து குரல் குளோன் செய்யப்பட்டுள்ளது.',
     'gr_csm_temperature': 'வெப்பநிலை',

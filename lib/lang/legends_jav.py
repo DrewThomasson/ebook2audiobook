@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Nilai sing luwih murah menehi pangiriman sing luwih stabil, luwih bisa diprediksi.',
     'gr_chattts_repetition_penalty': 'Penalti Baleni',
     'gr_chattts_repetition_penalty_info': 'Ngindhari model saka mbaleni utawa looping ing swara.',
-    'gr_chattts_speed': 'Kacepetan',
-    'gr_chattts_speed_info': 'Tingkat kacepetan wicara: 0 paling alon, 9 paling cepet.',
     'gr_markdown_tab_csm_params_title': 'Kustomisasi CSM Parameter',
     'gr_markdown_tab_csm_params_desc': 'Default minangka default inferensi CSM dhewe. Swara kasebut diklon saka file swara.',
     'gr_csm_temperature': 'Suhu',

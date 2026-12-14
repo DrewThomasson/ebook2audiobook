@@ -631,15 +631,6 @@ def build_interface(args:dict)->gr.Blocks:
                                 elem_id='gr_chattts_repetition_penalty',
                                 info=legends['gr_chattts_repetition_penalty_info']
                             )
-                            gr_chattts_speed = gr.Slider(
-                                label=legends['gr_chattts_speed'],
-                                minimum=0,
-                                maximum=9,
-                                step=1,
-                                value=int(default_engine_settings[TTS_ENGINES['CHATTTS']]['speed']),
-                                elem_id='gr_chattts_speed',
-                                info=legends['gr_chattts_speed_info']
-                            )
                     with gr.Tab(legends['gr_tab_csm_params'], elem_id='gr_tab_csm_params', elem_classes='gr-tab', visible=False) as gr_tab_csm_params:
                         gr_markdown_tab_csm_params = gr.Markdown(
                             elem_id='gr_markdown_tab_csm_params',
@@ -1335,7 +1326,6 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(label=legends['gr_chattts_top_k'], info=legends['gr_chattts_top_k_info']),
                             gr.update(label=legends['gr_chattts_top_p'], info=legends['gr_chattts_top_p_info']),
                             gr.update(label=legends['gr_chattts_repetition_penalty'], info=legends['gr_chattts_repetition_penalty_info']),
-                            gr.update(label=legends['gr_chattts_speed'], info=legends['gr_chattts_speed_info']),
                             gr.update(value=f"### {legends['gr_markdown_tab_csm_params_title']}\n{legends['gr_markdown_tab_csm_params_desc']}"),
                             gr.update(label=legends['gr_csm_temperature'], info=legends['gr_csm_temperature_info']),
                             gr.update(label=legends['gr_csm_top_k'], info=legends['gr_csm_top_k_info']),
@@ -3386,7 +3376,6 @@ def build_interface(args:dict)->gr.Blocks:
                                 "chattts_top_k": int(session['chattts_top_k']),
                                 "chattts_top_p": float(session['chattts_top_p']),
                                 "chattts_repetition_penalty": float(session['chattts_repetition_penalty']),
-                                "chattts_speed": int(session['chattts_speed']),
                                 "csm_temperature": float(session['csm_temperature']),
                                 "csm_top_k": int(session['csm_top_k']),
                                 "output_split":bool(output_split),
@@ -4182,7 +4171,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_markdown_tab_gptsovits_params, gr_gptsovits_speed, gr_gptsovits_top_k, gr_gptsovits_top_p, gr_gptsovits_temperature, gr_gptsovits_repetition_penalty,
                 gr_markdown_tab_orpheus_params, gr_orpheus_temperature, gr_orpheus_top_p, gr_orpheus_repetition_penalty,
                 gr_markdown_tab_sparktts_params, gr_sparktts_temperature, gr_sparktts_top_k, gr_sparktts_top_p,
-                gr_markdown_tab_chattts_params, gr_chattts_temperature, gr_chattts_top_k, gr_chattts_top_p, gr_chattts_repetition_penalty, gr_chattts_speed,
+                gr_markdown_tab_chattts_params, gr_chattts_temperature, gr_chattts_top_k, gr_chattts_top_p, gr_chattts_repetition_penalty,
                 gr_markdown_tab_csm_params, gr_csm_temperature, gr_csm_top_k,
                 gr_abs_url, gr_abs_api_token, gr_abs_audiobook, gr_abs_status, gr_ui_language,
                 gr_theme, gr_tooltips, gr_tooltips_data, gr_upload_text_data
@@ -4382,7 +4371,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_gptsovits_speed, gr_gptsovits_top_k, gr_gptsovits_top_p, gr_gptsovits_temperature, gr_gptsovits_repetition_penalty,
                 gr_orpheus_temperature, gr_orpheus_top_p, gr_orpheus_repetition_penalty,
                 gr_sparktts_temperature, gr_sparktts_top_k, gr_sparktts_top_p,
-                gr_chattts_temperature, gr_chattts_top_k, gr_chattts_top_p, gr_chattts_repetition_penalty, gr_chattts_speed,
+                gr_chattts_temperature, gr_chattts_top_k, gr_chattts_top_p, gr_chattts_repetition_penalty,
                 gr_csm_temperature, gr_csm_top_k
             ]
             outputs_audiobook_export = [
@@ -5093,11 +5082,6 @@ def build_interface(args:dict)->gr.Blocks:
             gr_chattts_repetition_penalty.change(
                 fn=lambda session_id, val: _change_param('chattts_repetition_penalty', session_id, float(val)),
                 inputs=[gr_session, gr_chattts_repetition_penalty],
-                outputs=None
-            )
-            gr_chattts_speed.change(
-                fn=lambda session_id, val: _change_param('chattts_speed', session_id, int(val)),
-                inputs=[gr_session, gr_chattts_speed],
                 outputs=None
             )
             ########### CSM Params
