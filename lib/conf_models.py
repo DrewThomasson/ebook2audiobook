@@ -182,10 +182,10 @@ audiocpp_packages = {
     # Volta (crash report 193ad03cba77121c: a GTX 1050 Ti, sm_61, on linux-x64-cuda13)
     "linux-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-vulkan-portable.tar.gz"], "gpu": True, "backend": "vulkan", "glibc_min": "2.38"},
     "linux-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-ubuntu-x64-cpu-portable.tar.gz"], "gpu": False, "glibc_min": "2.38"},
-    "windows-x64-cuda13-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda13.3.zip", f"{audiocpp_release}-cudart-windows-x64-cuda13.3.zip"], "gpu": True, "backend": "cuda", "sm_min": 75},
-    "windows-x64-cuda12-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda12.4.zip", f"{audiocpp_release}-cudart-windows-x64-cuda12.4.zip"], "gpu": True, "backend": "cuda"},
-    "windows-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-vulkan-portable.zip"], "gpu": True, "backend": "vulkan"},
-    "windows-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cpu-portable.zip"], "gpu": False},
+    "windows-x64-cuda13-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda13.3.zip", f"{audiocpp_release}-cudart-windows-x64-cuda13.3.zip"], "gpu": True, "backend": "cuda", "sm_min": 75, "soxr": True},
+    "windows-x64-cuda12-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cuda12.4.zip", f"{audiocpp_release}-cudart-windows-x64-cuda12.4.zip"], "gpu": True, "backend": "cuda", "soxr": True},
+    "windows-x64-vulkan-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-vulkan-portable.zip"], "gpu": True, "backend": "vulkan", "soxr": True},
+    "windows-x64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-windows-x64-cpu-portable.zip"], "gpu": False, "soxr": True},
     "macos-arm64-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": True, "backend": "metal", "macos_min": "13.3"},
     "macos-arm64-cpu-acpp": {"urls": [f"{audiocpp_release}-bin-macos-arm64-metal.tar.gz"], "gpu": False, "macos_min": "13.3"},
     # macOS x64: no Metal (GitHub's Intel runners have no GPU), named -cpu since v0.9.8
@@ -229,6 +229,13 @@ audiocpp_packages = {
 audiocpp_own_version = '0.9.8'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
+# soxr: a package whose server finds no libsoxr on its own. audiocpp_server loads soxr.dll by name, from its own folder
+# first, and without it resamples with a slower sinc fallback and a warning each time (Seed-VC: each sentence); audio.cpp's
+# Windows zips carry none. install() puts conda-forge's MSVC build (LGPL-2.1-or-later) next to the server, from the copy
+# tools/preload_models.py keeps beside the package's archives when there is one. It needs vcomp140.dll: in the cpu and
+# vulkan zips, from the VC++ redistributable with the CUDA ones (missing: the same fallback, nothing breaks). No Windows
+# arm64 build exists. macOS (brew) and Linux (the distro) get theirs from ebook2audiobook.command
+audiocpp_soxr = {"url": "https://conda.anaconda.org/conda-forge/win-64/soxr-0.1.3-h8ffe710_2.tar.bz2", "sha256": "acf5ad80e7b074f7f3af4b2ea55f1a37358b3059bdbb28c2e3c4bc117f28df02", "member": "Library/bin/soxr.dll"}
 # reference transcripts for the engines whose cloning takes one (ref_text below): transcribed once per voice clip by this
 # ASR model, loaded in the same server only when needed and unloaded right after
 audiocpp_asr = {"family": "qwen3_asr", "files": ["Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf"]}

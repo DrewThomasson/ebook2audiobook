@@ -351,8 +351,36 @@ check_python() {
 }
 
 has_libsoxr() {
-	# the paths audiocpp_server looks in on macOS: brew on Apple Silicon, brew on Intel / Rosetta
-	[[ -f /opt/homebrew/lib/libsoxr.dylib || -f /usr/local/lib/libsoxr.dylib ]]
+	if [[ "${OSTYPE-}" == darwin* ]]; then
+		# the paths audiocpp_server looks in on macOS: brew on Apple Silicon, brew on Intel / Rosetta
+		[[ -f /opt/homebrew/lib/libsoxr.dylib || -f /usr/local/lib/libsoxr.dylib ]]
+		return
+	fi
+	# Linux: libsoxr.so.0 by name, so from the loader's cache (glibc), else from musl's default folders (no cache there)
+	local cache lib
+	cache="$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null)"
+	if [[ -n "$cache" ]]; then
+		grep -q 'libsoxr\.so\.0' <<< "$cache"
+		return
+	fi
+	for lib in /lib/libsoxr.so.0 /usr/local/lib/libsoxr.so.0 /usr/lib/libsoxr.so.0; do
+		[[ -e "$lib" ]] && return 0
+	done
+	return 1
+}
+
+libsoxr_pkg() {
+	# the libsoxr package of this machine's package manager, picked in install_programs' order; empty: unknown name
+	# (Unraid), not checked
+	if [[ "${OSTYPE-}" == darwin* ]]; then echo "libsoxr"
+	elif command -v emerge &>/dev/null; then echo "media-libs/soxr"
+	elif command -v dnf &>/dev/null || command -v yum &>/dev/null; then echo "soxr"
+	elif command -v zypper &>/dev/null; then echo "libsoxr0"
+	elif command -v pacman &>/dev/null; then echo "libsoxr"
+	elif command -v apt-get &>/dev/null; then echo "libsoxr0"
+	elif [[ -f /etc/unraid-version ]] || command -v installplg &>/dev/null; then echo ""
+	elif command -v apk &>/dev/null; then echo "soxr"
+	else echo ""; fi
 }
 
 check_required_programs() {
@@ -379,9 +407,11 @@ check_required_programs() {
 		elif [[ "$program" == "libsoxr" ]]; then
 			# no binary: audiocpp_server (Seed-VC, every audio.cpp engine) dlopens it at runtime, on macOS from brew's lib
 			# folders only, and falls back to a slower sinc resampler with a warning on each sentence. brew's ffmpeg no longer
-			# pulls it in; on Linux the distro's ffmpeg does (libswresample)
+			# pulls it in; on Linux the distro's ffmpeg does (libswresample), a static ffmpeg does not. Windows: soxr.dll comes
+			# with e2a's audiocpp_server package (VoiceConversion.install_soxr)
 			bin=""
-			if [[ "${OSTYPE-}" == darwin* ]] && ! has_libsoxr; then echo -e "\e[33m$pkg is not installed.\e[0m"; programs_missing+=("$pkg"); fi
+			pkg="$(libsoxr_pkg)"
+			if [[ -n "$pkg" ]] && ! has_libsoxr; then echo -e "\e[33m$pkg is not installed.\e[0m"; programs_missing+=("$pkg"); fi
 		fi
 		if [[ "$bin" != "" ]]; then
 			if ! command -v "$bin" &>/dev/null; then echo -e "\e[33m$pkg is not installed.\e[0m"; programs_missing+=("$pkg"); fi
@@ -498,7 +528,7 @@ EOF
 			check_xcb=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep libxcb-cursor)
 			if [[ "$check_xcb" != "" ]]; then echo -e "\e[32m=============== $program OK! ===============\e[0m"
 			else echo -e "\e[31m=============== $program failed.\e[0m"; fi
-		elif [[ "$program" == "libsoxr" ]]; then
+		elif [[ -n "$program" && "$program" == "$(libsoxr_pkg)" ]]; then
 			eval "$SUDO $PACK_MGR $program $PACK_MGR_OPTIONS"
 			if has_libsoxr; then echo -e "\e[32m=============== $program OK! ===============\e[0m"
 			else echo -e "\e[31m=============== $program failed.\e[0m"; fi
