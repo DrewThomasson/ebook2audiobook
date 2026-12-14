@@ -145,8 +145,15 @@ def main()->int:
             dtype = torch.float16
         tokenizer = AutoTokenizer.from_pretrained(tokenizer_path)
         # straight onto the GPU (device_map): no full host copy first, which a unified-memory jetson cannot spare;
-        # the multilingual checkpoints are fp32 on disk and cast while loading
-        model = AutoModelForCausalLM.from_pretrained(model_path, dtype=dtype, low_cpu_mem_usage=True, **({'device_map': 'cuda:0' if device == 'cuda' else device} if device != 'cpu' else {}))
+        # the multilingual checkpoints are fp32 on disk and cast while loading. Not onto mps: for an mps device_map,
+        # transformers (5.27) reads the safetensors onto the GPU in their own dtype (pread backend) and casts there, and
+        # the fp32 source stays allocated until the load ends. E2A Test on a 16 GB Mac, 3b-hi-ft-research_release:
+        # 12.21 GiB of it beside 6.04 GiB of fp16 weights, over the 18.13 GiB MPS limit. On mps the checkpoint is
+        # mapped and cast on CPU, then the fp16 model moves: each host copy is freed as its parameter leaves
+        load_kwargs = {'device_map': 'cuda:0' if device == 'cuda' else device} if device not in ('cpu', 'mps') else {}
+        model = AutoModelForCausalLM.from_pretrained(model_path, dtype=dtype, low_cpu_mem_usage=True, **load_kwargs)
+        if device == 'mps':
+            model.to(device)
         model.eval()
         # SNAC is small: on the model's GPU for cuda / xpu, on cpu otherwise
         snac_device = device if device in ('cuda', 'xpu') else 'cpu'

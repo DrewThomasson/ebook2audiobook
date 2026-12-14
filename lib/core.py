@@ -4922,10 +4922,15 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 error = legends['error_ffmpeg_not_found']
                 print(error)
                 return None
-            probe = subprocess.run([ffprobe, '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels,sample_fmt,bits_per_raw_sample', '-of', 'json', os.path.join(session['chapters_dir'], chapter_files[indices[0]])], capture_output=True, text=True, errors='replace')
-            stream = (json.loads(probe.stdout or '{}').get('streams') or [{}])[0]
-            voice_rate = int(stream.get('sample_rate', default_audio_proc_samplerate))
-            voice_layout = 'mono' if int(stream.get('channels', 1)) == 1 else 'stereo'
+            probe = subprocess.run([ffprobe, '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels,sample_fmt,bits_per_raw_sample', '-of', 'default=noprint_wrappers=1', os.path.join(session['chapters_dir'], chapter_files[indices[0]])], capture_output=True, text=True, errors='replace')
+            # key=value lines, as _export_audio() reads them: there is no syntax to break. Windows ffprobe (>= 7.1, its
+            # stream_groups section) printed this query as JSON broken right after the stream object, and json.loads()
+            # ended the conversion at its last step (crash report b654342ec5e8a047). A field left out, N/A or unreadable
+            # keeps its default
+            stream = {key.strip(): value.strip() for key, _, value in (line.partition('=') for line in probe.stdout.splitlines()) if value.strip() not in ('', 'N/A')}
+            voice_rate = int(stream['sample_rate']) if stream.get('sample_rate', '').isdigit() else default_audio_proc_samplerate
+            channels = stream.get('channels', '1')
+            voice_layout = 'stereo' if channels.isdigit() and int(channels) > 1 else 'mono'
             out_layout = 'stereo' if session['output_channel'] == 'stereo' else 'mono'
             # silent gaps go through the same concat demuxer/decoder as the chapters, so they must share codec and bit depth exactly
             voice_codec = {'opus': 'libopus', 'vorbis': 'libvorbis'}.get(stream.get('codec_name', 'flac'), stream.get('codec_name', 'flac'))      
