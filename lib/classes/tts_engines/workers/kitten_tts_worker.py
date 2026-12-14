@@ -14,7 +14,46 @@
 #     (the reference is cut and transcribed once per voice: upstream's own transcriber forces English)
 #   family tiny: KittenTTS2Tiny (mini / nano / pico), ONNX on cpu or its fp32 weights in torch on cuda. "speaker" only:
 #     e2a converts the output to a voice file itself (default_vc_model)
-import os, sys, json, types, argparse, hashlib, gc, faulthandler
+import os, sys, json, types, argparse, hashlib, gc, platform, functools, faulthandler
+from typing import Any, Callable
+
+def mps_conv_on_cpu(torch:Any)->int:
+    # torch's MPS convolution refuses any output dimension over 65536 on macOS < 15.1, for a transposed one its input
+    # (aten/src/ATen/native/mps/operations/Convolution.mm): NotImplementedError "Output channels > 65536 not supported
+    # at the MPS device", raised in the MPS kernel before any work, so PYTORCH_ENABLE_MPS_FALLBACK never sees it.
+    # KittenTTS 2 (family kitten2) convolves over waveforms in s3gen: its reference conditioning resamples the clip from
+    # 24 to 16 kHz on the device (torchaudio's Resample, a conv1d over a third of the samples: 80000 for the 10 s the
+    # default decoder reads) and its HiFT vocoder ends with conv1d at 6 kHz (iSTFT hop 4), so every chunk over 10.9 s
+    # (upstream's chunks reach 380 characters). The tiny family runs ONNX on cpu here.
+    # A convolution MPS refuses runs on CPU and its result goes back to MPS; the others stay on MPS. torch.nn.functional
+    # is patched, not the modules: nn.Conv1d, nn.ConvTranspose1d and torchaudio look it up at each call. Called before
+    # upstream is imported, so a module binding a conv function at import binds this one. Idempotent. Returns the number
+    # of functions wrapped
+    import torch.nn.functional as F
+    state = {'noted': False}
+    def on_cpu(conv:Callable)->Callable:
+        @functools.wraps(conv)
+        def conv_on_cpu(*args:Any, **kwargs:Any)->Any:
+            try:
+                return conv(*args, **kwargs)
+            except NotImplementedError as e:
+                x = args[0] if args else kwargs.get('input')
+                if not torch.is_tensor(x) or x.device.type != 'mps':
+                    raise
+                if not state['noted']:
+                    state['noted'] = True
+                    print(f'[MPS Workaround] macOS {platform.mac_ver()[0]}: a convolution MPS refuses runs on CPU ({e})')
+            cpu = lambda v: v.cpu() if torch.is_tensor(v) else v
+            return conv(*[cpu(v) for v in args], **{k: cpu(v) for k, v in kwargs.items()}).to(x.device)
+        conv_on_cpu._e2a_mps_cpu = True
+        return conv_on_cpu
+    patched = 0
+    for name in ('conv1d', 'conv2d', 'conv_transpose1d', 'conv_transpose2d'):
+        conv = getattr(F, name)
+        if not getattr(conv, '_e2a_mps_cpu', False):
+            setattr(F, name, on_cpu(conv))
+            patched += 1
+    return patched
 
 def plain_folder(repo:str, local_dir:str, marker:str, patterns:list)->None:
     # plain-folder downloads (local_dir): the HF cache layout symlinks, and huggingface_hub's symlink probe races under
@@ -111,6 +150,8 @@ def main()->int:
             for attr, value in (('ReduceOp', types.SimpleNamespace(SUM='sum', AVG='avg', PRODUCT='product', MIN='min', MAX='max')), ('is_initialized', lambda: False), ('get_rank', lambda: 0), ('get_world_size', lambda: 1)):
                 if not hasattr(torch.distributed, attr):
                     setattr(torch.distributed, attr, value)
+        if args.device == 'mps':
+            mps_conv_on_cpu(torch)
         import soundfile as sf
         dtype = 'float32'
         if args.family == 'kitten2':
