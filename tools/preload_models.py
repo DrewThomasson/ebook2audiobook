@@ -25,7 +25,7 @@ tts_dir = os.path.join(models_dir, 'tts')
 os.makedirs(tts_dir, exist_ok=True)
 # e2a's shared token for gated repos only (run_job()), the user's own HF_TOKEN kept as is
 conf.hf_token_setup()
-from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_repo, audiocpp_asr
+from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_soxr, audiocpp_repo, audiocpp_asr
 from lib.conf_lang import year_to_decades_languages
 from lib.conf_interlude import interlude_classifier_repo
 languages = {lang.strip().lower() for lang in args.languages.split(',') if lang.strip()}
@@ -163,7 +163,9 @@ def audiocpp_package(name:str)->None:
     # one audiocpp_server package (the native server of the audio.cpp engines and of the voice conversion), kept as
     # downloaded in tts/audiocpp/packages/<package>/: e2a unpacks it from there on first use (VoiceConversion.install), so
     # an offline machine never needs the network for it
-    for url in audiocpp_packages[name]['urls']:
+    # a package taking libsoxr from e2a (Windows x64) keeps its archive there too (VoiceConversion.install_soxr)
+    urls = audiocpp_packages[name]['urls'] + ([audiocpp_soxr['url']] if audiocpp_packages[name].get('soxr') else [])
+    for url in urls:
         url_file(url, os.path.join(tts_dir, 'audiocpp', 'packages', name, os.path.basename(url)))
 
 def coqui_model(name:str)->None:
