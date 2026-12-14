@@ -12,7 +12,44 @@
 #
 # Upstream's SparkTTS.inference (cli/SparkTTS.py), voice cloning prompt and token layout unchanged, with the reference
 # tokenized once per voice instead of at every sentence and the LLM loaded in the device's dtype instead of fp32
-import os, sys, re, json, argparse, hashlib, gc, faulthandler
+import os, sys, re, json, argparse, hashlib, gc, platform, functools, faulthandler
+from typing import Any, Callable
+
+def mps_conv_on_cpu(torch:Any)->int:
+    # torch's MPS convolution refuses any output dimension over 65536 on macOS < 15.1, for a transposed one its input
+    # (aten/src/ATen/native/mps/operations/Convolution.mm): NotImplementedError "Output channels > 65536 not supported
+    # at the MPS device", raised in the MPS kernel before any work, so PYTORCH_ENABLE_MPS_FALLBACK never sees it.
+    # Spark-TTS convolves over waveforms: BiCodec's decoder (WaveGenerator, DAC's) ends with its residual units and its
+    # last conv1d at 16 kHz, so every sentence over 4.1 s, and wav2vec2's first conv1d reads the reference whole
+    # (stride 5: a ref_max over 20 s). A convolution MPS refuses runs on CPU and its result goes back to MPS; the
+    # others, the LLM and wav2vec2's transformer stay on MPS. torch.nn.functional is patched, not the modules:
+    # nn.Conv1d and nn.ConvTranspose1d look it up at each call. Called before upstream is imported, so a module binding
+    # a conv function at import binds this one. Idempotent. Returns the number of functions wrapped
+    import torch.nn.functional as F
+    state = {'noted': False}
+    def on_cpu(conv:Callable)->Callable:
+        @functools.wraps(conv)
+        def conv_on_cpu(*args:Any, **kwargs:Any)->Any:
+            try:
+                return conv(*args, **kwargs)
+            except NotImplementedError as e:
+                x = args[0] if args else kwargs.get('input')
+                if not torch.is_tensor(x) or x.device.type != 'mps':
+                    raise
+                if not state['noted']:
+                    state['noted'] = True
+                    print(f'[MPS Workaround] macOS {platform.mac_ver()[0]}: a convolution MPS refuses runs on CPU ({e})')
+            cpu = lambda v: v.cpu() if torch.is_tensor(v) else v
+            return conv(*[cpu(v) for v in args], **{k: cpu(v) for k, v in kwargs.items()}).to(x.device)
+        conv_on_cpu._e2a_mps_cpu = True
+        return conv_on_cpu
+    patched = 0
+    for name in ('conv1d', 'conv2d', 'conv_transpose1d', 'conv_transpose2d'):
+        conv = getattr(F, name)
+        if not getattr(conv, '_e2a_mps_cpu', False):
+            setattr(F, name, on_cpu(conv))
+            patched += 1
+    return patched
 
 def main()->int:
     # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
@@ -69,6 +106,8 @@ def main()->int:
             for attr, value in (('ReduceOp', types.SimpleNamespace(SUM='sum', AVG='avg', PRODUCT='product', MIN='min', MAX='max')), ('is_initialized', lambda: False), ('get_rank', lambda: 0), ('get_world_size', lambda: 1)):
                 if not hasattr(torch.distributed, attr):
                     setattr(torch.distributed, attr, value)
+        if args.device == 'mps':
+            mps_conv_on_cpu(torch)
         w2v_dir = os.path.join(args.model_dir, 'wav2vec2-large-xlsr-53')
         w2v_bin = os.path.join(w2v_dir, 'pytorch_model.bin')
         w2v_weights = os.path.join(w2v_dir, 'model.safetensors')
