@@ -59,7 +59,6 @@ class ChatTTS(TTSUtils, TTSRegistry, name='chattts'):
                     'chattts_top_k': int,
                     'chattts_top_p': float,
                     'chattts_repetition_penalty': float,
-                    'chattts_speed': int,
                     'chattts_tokens_per_char': int,
                     'chattts_max_new_tokens': int
                 }.items()

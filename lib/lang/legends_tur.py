@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Daha düşük değerler daha istikrarlı, daha öngörülebilir bir teslimat sağlar.',
     'gr_chattts_repetition_penalty': 'Tekrar Cezası',
     'gr_chattts_repetition_penalty_info': 'Modelin sesleri tekrarlamasını veya tekrar etmesini önler.',
-    'gr_chattts_speed': 'Hız',
-    'gr_chattts_speed_info': 'Konuşma hızı seviyesi: 0 en yavaş, 9 en hızlıdır.',
     'gr_markdown_tab_csm_params_title': 'CSM Parametrelerini Özelleştir',
     'gr_markdown_tab_csm_params_desc': 'Temerrütler CSM\'nin kendi çıkarım temerrütleridir. Ses dosyasından ses klonlanır.',
     'gr_csm_temperature': 'Sıcaklık',

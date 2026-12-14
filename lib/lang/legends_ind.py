@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Nilai yang lebih rendah memberikan pengiriman yang lebih stabil dan dapat diprediksi.',
     'gr_chattts_repetition_penalty': 'Penalti Pengulangan',
     'gr_chattts_repetition_penalty_info': 'Menjaga model dari pengulangan atau pengulangan suara.',
-    'gr_chattts_speed': 'Kecepatan',
-    'gr_chattts_speed_info': 'Tingkat kecepatan bicara: 0 adalah yang paling lambat, 9 adalah yang tercepat.',
     'gr_markdown_tab_csm_params_title': 'Sesuaikan Parameter CSM',
     'gr_markdown_tab_csm_params_desc': 'Default adalah default inferensi CSM sendiri. Suara dikloning dari file suara.',
     'gr_csm_temperature': 'Suhu',

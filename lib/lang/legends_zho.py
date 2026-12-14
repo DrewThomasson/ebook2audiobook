@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': '较低的值可提供更稳定、更可预测的派送体验。',
     'gr_chattts_repetition_penalty': '重复惩罚',
     'gr_chattts_repetition_penalty_info': '防止模型重复或循环播放声音。',
-    'gr_chattts_speed': '语速',
-    'gr_chattts_speed_info': '语音速度级别： 0是最慢的， 9是最快的。',
     'gr_markdown_tab_csm_params_title': '自定义CSM参数',
     'gr_markdown_tab_csm_params_desc': '默认值是CSM自己的推理默认值。语音是从语音文件中克隆出来的。',
     'gr_csm_temperature': '温度',

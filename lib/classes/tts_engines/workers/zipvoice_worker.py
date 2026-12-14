@@ -42,16 +42,32 @@ def main()->int:
         os.makedirs(args.cache_dir, exist_ok=True)
         from huggingface_hub import snapshot_download
 
+        def hf_egress_refused(exc:BaseException)->bool:
+            # the account of the token sent is out of its egress (download) allowance: EgressLimitError (huggingface_hub
+            # 2.7+), the same 402 as a plain HfHubHTTPError before it, as is or wrapped (LocalEntryNotFoundError from it)
+            cur, depth = exc, 0
+            while cur is not None and depth < 8:
+                if type(cur).__name__ == 'EgressLimitError' or getattr(getattr(cur, 'response', None), 'status_code', None) == 402:
+                    return True
+                cur, depth = cur.__cause__ or cur.__context__, depth + 1
+            return False
+
         def hf_snapshot(repo_id:str, local_dir:str, allow_patterns:list)->str:
             # anonymous, or the user's own HF_TOKEN, first: e2a's shared token (E2A_HF_TOKEN) only when a gated repo
-            # refuses it, so public downloads never count against the egress quota of e2a's shared account
+            # refuses it, so public downloads never count against the egress quota of e2a's shared account. That
+            # token's account out of its egress allowance: the gated repo's refusal stands (its ungated fallback)
             try:
                 return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns)
             except Exception as e:
                 token = os.environ.get('E2A_HF_TOKEN')
                 if not token or type(e).__name__ != 'GatedRepoError':
                     raise
-                return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns, token=token)
+                try:
+                    return snapshot_download(repo_id, local_dir=local_dir, allow_patterns=allow_patterns, token=token)
+                except Exception as shared:
+                    if not hf_egress_refused(shared):
+                        raise
+                    raise e
 
         def fetch(cfg:dict, model_dir:str, assets_dir:str)->tuple:
             # plain-folder downloads (local_dir): the HF cache layout symlinks, and huggingface_hub's symlink

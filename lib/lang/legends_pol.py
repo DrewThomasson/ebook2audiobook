@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Niższe wartości zapewniają stabilniejszą, bardziej przewidywalną dostawę.',
     'gr_chattts_repetition_penalty': 'Kara za powtórzenia',
     'gr_chattts_repetition_penalty_info': 'Chroni modela przed powtarzaniem lub zapętlaniem dźwięków.',
-    'gr_chattts_speed': 'Prędkość',
-    'gr_chattts_speed_info': 'Poziom prędkości mowy: 0 jest najwolniejsze, 9 najszybsze.',
     'gr_markdown_tab_csm_params_title': 'Dostosuj parametry CSM',
     'gr_markdown_tab_csm_params_desc': 'Wartości domyślne to własne wartości domyślne wnioskowania CSM. Głos jest klonowany z pliku głosowego.',
     'gr_csm_temperature': 'Temperatura',

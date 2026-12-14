@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'مقادیر پایین‌تر، تحویل پایدارتر و قابل پیش‌بینی‌تری را ارائه می‌دهند.',
     'gr_chattts_repetition_penalty': 'جریمه تکرار',
     'gr_chattts_repetition_penalty_info': 'از تکرار یا تکرار مکرر صداها در مدل جلوگیری می‌کند.',
-    'gr_chattts_speed': 'سرعت',
-    'gr_chattts_speed_info': 'سطح سرعت گفتار: ۰ کمترین سرعت و ۹ سریع‌ترین سرعت را نشان می‌دهد.',
     'gr_markdown_tab_csm_params_title': 'پارامترهای CSM را سفارشی کنید',
     'gr_markdown_tab_csm_params_desc': 'پیش‌فرض‌ها، پیش‌فرض‌های استنتاج خود CSM هستند. صدا از فایل صوتی کپی می‌شود.',
     'gr_csm_temperature': 'دما',

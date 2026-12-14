@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': 'Ìwọ̀n tó wà nísàlẹ̀ máa ń fúnni ní ìfipín tí ó dúró ṣánṣán, tí ó ṣeé fojú rí.',
     'gr_chattts_repetition_penalty': 'Ìjìyà Àtúnsọ',
     'gr_chattts_repetition_penalty_info': 'Má jẹ́ kí àwòṣe náà máa ṣe àtúnṣe tàbí kí ó máa yí ohùn padà.',
-    'gr_chattts_speed': 'Ìyára',
-    'gr_chattts_speed_info': 'Ìpele ìsọfúnni: 0 ni ó lọ́ra jù, 9 ni ó yá jù.',
     'gr_markdown_tab_csm_params_title': 'Ṣe àtúnṣe àwọn ìlànà CSM',
     'gr_markdown_tab_csm_params_desc': 'Àwọn àṣìṣe ni àwọn àṣìṣe àdììtú CSM fúnra rẹ̀. Ohùn náà ti di àkójọpọ̀ láti inú fáìlì ohùn náà.',
     'gr_csm_temperature': 'Ìwọ̀n Ooru',

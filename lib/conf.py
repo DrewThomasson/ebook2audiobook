@@ -1,4 +1,4 @@
-import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, functools, subprocess
+import os, ssl, tempfile, sys, re, json, ipaddress, platform, shutil, functools, subprocess, logging
 from pathlib import Path
 from typing import Any, Callable
 
@@ -656,17 +656,42 @@ def hf_refused(exc:BaseException)->bool:
         cur, depth = cur.__cause__ or cur.__context__, depth + 1
     return False
 
+def hf_egress_refused(exc:BaseException)->bool:
+    # the account of the token sent is out of its egress (download) allowance: EgressLimitError (huggingface_hub 2.7+),
+    # the same 402 as a plain HfHubHTTPError before it, as is or wrapped (LocalEntryNotFoundError raised from it)
+    cur, depth = exc, 0
+    while cur is not None and depth < 8:
+        if type(cur).__name__ == 'EgressLimitError' or getattr(getattr(cur, 'response', None), 'status_code', None) == 402:
+            return True
+        cur, depth = cur.__cause__ or cur.__context__, depth + 1
+    return False
+
 def hf_gated(call:Callable, *args:Any, **kwargs:Any)->Any:
     # call(*args, **kwargs), a huggingface_hub request taking a token (hf_hub_download, snapshot_download,
     # get_hf_file_metadata...) or a wrapper passing it through: as is first, again with e2a's shared token when a
-    # gated repo refused it
+    # gated repo refused it. That token's account out of its egress allowance: the gated repo's refusal stands, so
+    # its callers keep their own answer (alert: accept the conditions, set HF_TOKEN; zipvoice: its ungated fallback)
     try:
         return call(*args, **kwargs)
     except Exception as e:
         token = os.environ.get('E2A_HF_TOKEN')
         if not token or kwargs.get('token') == token or not hf_refused(e):
             raise
-        return call(*args, **{**kwargs, 'token': token})
+        try:
+            return call(*args, **{**kwargs, 'token': token})
+        except Exception as shared:
+            if not hf_egress_refused(shared):
+                raise
+            raise e
+
+# the Hub answers an anonymous request with an X-HF-Warning header ("You are sending unauthenticated requests to the HF
+# Hub. Please set a HF_TOKEN..."), which huggingface_hub logs once per process: check_voices() made it show at every
+# launch. e2a is anonymous on purpose (hf_gated(): the user's own HF_TOKEN when set, e2a's shared token for gated repos
+# only), so that notice is dropped; the Hub's other warnings (deprecations, quotas) still reach the terminal
+def hf_log_filter(record:logging.LogRecord)->bool:
+    return 'unauthenticated requests' not in record.getMessage().lower()
+
+logging.getLogger('huggingface_hub.utils._http').addFilter(hf_log_filter)
 
 # ---------------------------------------------------------------------
 # Global settings

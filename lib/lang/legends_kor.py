@@ -118,8 +118,6 @@ legends = {
     'gr_chattts_top_p_info': '낮은 값은 더 안정적이고 예측 가능한 전달을 제공합니다.',
     'gr_chattts_repetition_penalty': '반복 페널티',
     'gr_chattts_repetition_penalty_info': '모델이 소리를 반복하거나 반복하지 않도록 합니다.',
-    'gr_chattts_speed': '속도',
-    'gr_chattts_speed_info': '음성 속도 수준: 0이 가장 느리고 9가 가장 빠릅니다.',
     'gr_markdown_tab_csm_params_title': 'CSM 매개 변수 사용자 정의',
     'gr_markdown_tab_csm_params_desc': '기본값은 CSM의 자체 추론 기본값입니다. 음성은 음성 파일에서 복제됩니다.',
     'gr_csm_temperature': '온도',

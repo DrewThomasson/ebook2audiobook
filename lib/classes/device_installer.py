@@ -4140,7 +4140,10 @@ class DeviceInstaller():
             remote_etag:Optional[str] = None
             try:
                 url:str = hf_hub_url(repo_id, filename, repo_type='dataset')
-                # E2A-Voices is gated: e2a's shared token when the anonymous request (or the user's HF_TOKEN) is refused
+                # E2A-Voices is public: anonymous, or the user's HF_TOKEN when set. hf_gated() keeps e2a's shared token
+                # as the fallback if the dataset is ever gated again and refuses that first request. Never the shared
+                # token first: every launch then showed the Hub's "large amount of egress" warning of its account, and
+                # voices.zip (2.8 GB, every install, every update) spends the egress allowance the gated engines need
                 metadata = hf_gated(get_hf_file_metadata, url)
                 remote_etag = metadata.etag
             except Exception:
