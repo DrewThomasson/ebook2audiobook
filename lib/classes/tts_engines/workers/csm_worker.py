@@ -135,9 +135,13 @@ def main()->int:
         elif device == 'mps':
             dtype = torch.float16
         processor = AutoProcessor.from_pretrained(args.model_dir)
+        # eager attention on cpu: macOS arm64 cpu got NaN logits through SDPA (torch 2.14.1, transformers 5.27.1, which
+        # hands cpu tensors to SDPA as masked GQA once MPS is available), as tortoise did on aarch64; on cpu eager runs
+        # as fast as SDPA does
+        load_kwargs = {'attn_implementation': 'eager'} if device == 'cpu' else {'device_map': 'cuda:0' if device == 'cuda' else device}
         # straight onto the GPU (device_map): no full host copy first, which a unified-memory jetson cannot spare;
         # sesame's checkpoint is fp32 on disk and cast while loading
-        model = CsmForConditionalGeneration.from_pretrained(args.model_dir, dtype=dtype, low_cpu_mem_usage=True, **({'device_map': 'cuda:0' if device == 'cuda' else device} if device != 'cpu' else {}))
+        model = CsmForConditionalGeneration.from_pretrained(args.model_dir, dtype=dtype, low_cpu_mem_usage=True, **load_kwargs)
         model.eval()
         if dtype != torch.float32:
             # Mimi in fp32, as upstream runs it (moshi's loader, beside the bf16 backbone): cast back, and its weights
@@ -284,20 +288,30 @@ def main()->int:
             # CSM's generate warns at every call about the stopping criteria it ignores
             transformers_logging.set_verbosity_error()
             try:
-                with torch.inference_mode():
-                    # upstream samples every codebook with the same top-k / temperature, no top-p
-                    output = model.generate(
-                        **inputs,
-                        max_new_tokens=max_new_tokens,
-                        do_sample=True,
-                        temperature=temperature,
-                        top_k=top_k,
-                        top_p=1.0,
-                        depth_decoder_do_sample=True,
-                        depth_decoder_temperature=temperature,
-                        depth_decoder_top_k=top_k,
-                        depth_decoder_top_p=1.0
-                    )
+                while True:
+                    try:
+                        with torch.inference_mode():
+                            # upstream samples every codebook with the same top-k / temperature, no top-p
+                            output = model.generate(
+                                **inputs,
+                                max_new_tokens=max_new_tokens,
+                                do_sample=True,
+                                temperature=temperature,
+                                top_k=top_k,
+                                top_p=1.0,
+                                depth_decoder_do_sample=True,
+                                depth_decoder_temperature=temperature,
+                                depth_decoder_top_k=top_k,
+                                depth_decoder_top_p=1.0
+                            )
+                        break
+                    except RuntimeError as e:
+                        # NaN / inf logits (torch.multinomial refuses them) from this device's SDPA kernels: eager
+                        # attention for the rest of the process, and this sentence once more. Eager already: the error stands
+                        if 'probability tensor contains' not in str(e) or model.config._attn_implementation == 'eager':
+                            raise
+                        print(f'csm_worker: non-finite logits with {model.config._attn_implementation} attention on {device}, switching to eager attention: {text[:80]}', file=sys.stderr)
+                        model.set_attn_implementation('eager')
             finally:
                 transformers_logging.set_verbosity(verbosity)
             # the generated frames only (batch, frames, codebooks), cut at the first all-EOS frame as transformers'
