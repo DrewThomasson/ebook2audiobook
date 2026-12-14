@@ -19,6 +19,10 @@ class BugReporter:
     env_keys = ['CUDA_VISIBLE_DEVICES', 'NVIDIA_VISIBLE_DEVICES', 'NVIDIA_DRIVER_CAPABILITIES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'HSA_OVERRIDE_GFX_VERSION', 'ZE_AFFINITY_MASK', 'ONEAPI_DEVICE_SELECTOR', 'LD_LIBRARY_PATH', 'LD_PRELOAD', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE']
     # GPU stack errors worth a self-test in a fresh process (plain "CUDA out of memory" is not: VRAM state says it all)
     gpu_error_re = re.compile(r'CUDNN_STATUS|CUBLAS_STATUS|CUFFT_|CUSOLVER_STATUS|CUDA error|CUDA driver|cuda runtime error|no kernel image|HIP error|hipError|MIOpen|miopenStatus|UR_RESULT_ERROR|PI_ERROR', re.IGNORECASE)
+    # torch >= 2.9 built on CUDA >= 12.9 ends a CUDA error with what the driver logged during the failing call, after its
+    # help line on the error code: the cause, which the first 200 characters cut off (crash report e2fbc2b6372990ff,
+    # mem_get_info() "out of memory" ending on "The CUDA driver logged these messages,")
+    cuda_driver_log_re = re.compile(r'The CUDA driver logged these messages[^\n]*\n(.*?)(?:\n[ \t]*\n|\Z)', re.DOTALL)
     # host RAM exhausted: torch's CPU allocator (Windows "not enough memory", Linux "can't allocate memory"), a C++
     # bad_alloc (MSVC words it "bad allocation"), ggml_init()'s context buffer in a native server (audio.cpp, zonos2:
     # "GGML_ASSERT(ctx->mem_buffer != NULL)", its malloc returned NULL). python / numpy MemoryError is matched by type
@@ -483,7 +487,14 @@ print(json.dumps(out))
                 if value is not None:
                     state[key] = value
             except Exception as e:
-                state[key] = f'{type(e).__name__}: {str(e).strip()[:200]}'
+                text = str(e).strip()
+                driver_log = self.cuda_driver_log_re.search(text)
+                if driver_log and driver_log.group(1).strip():
+                    # the error line and the driver's own words, torch's help lines between them left out
+                    text = f"{text.splitlines()[0][:200]} | driver: {' '.join(driver_log.group(1).split())}"
+                    state[key] = f'{type(e).__name__}: {text[:800]}'
+                else:
+                    state[key] = f'{type(e).__name__}: {text[:200]}'
         def gb(n:int)->float:
             return round(n / 1024**3, 2)
         grab('cudnn', lambda: torch.backends.cudnn.version())
