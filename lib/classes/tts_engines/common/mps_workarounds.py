@@ -1,5 +1,5 @@
 # lib/classes/tts_engines/common/mps_workarounds.py
-import sys, functools, platform
+import sys, functools, platform, itertools
 from typing import Any, Callable
 
 # coqui-tts' tortoise diffusion module and its numpy schedule lookup
@@ -60,6 +60,13 @@ def _to(value:Any, device:'torch.device')->Any:
         return type(value)(_to(v, device) for v in value)
     return value
 
+def _first_state(module:'torch.nn.Module|None')->Any:
+    # its first parameter, else its first buffer: a spectrogram front-end has no weight, only its pre-emphasis filter,
+    # window and mel bank buffers
+    if module is None:
+        return None
+    return next(itertools.chain(module.parameters(), module.buffers()), None)
+
 def _run_on_cpu(call:Callable, module:'torch.nn.Module|None')->Callable:
     # call() runs on CPU whenever one of its inputs, or the module it belongs to, is on MPS. The module moves to CPU at
     # that call, not at the patch: _check_xtts_builtin_speakers() loads XTTS on CPU and moves it to MPS afterwards,
@@ -68,10 +75,10 @@ def _run_on_cpu(call:Callable, module:'torch.nn.Module|None')->Callable:
     def call_on_cpu(*args:Any, **kwargs:Any)->Any:
         import torch
         inputs = [v for v in (*args, *kwargs.values()) if torch.is_tensor(v)]
-        param = next(module.parameters(), None) if module is not None else None
-        if not any(_on_mps(t) for t in inputs) and not _on_mps(param):
+        state = _first_state(module)
+        if not any(_on_mps(t) for t in inputs) and not _on_mps(state):
             return call(*args, **kwargs)
-        if param is not None and param.device.type != 'cpu':
+        if state is not None and state.device.type != 'cpu':
             # outside inference mode: weights moved inside it are inference tensors, which a later forward outside
             # inference mode refuses
             with torch.inference_mode(False):
@@ -88,9 +95,17 @@ coqui_waveform_classes = ('UnivNetGenerator', 'EncodecEncoder', 'EncodecDecoder'
 def _is_waveform_stage(module:'torch.nn.Module')->bool:
     return (
         (hasattr(module, 'resblocks') and hasattr(module, 'ups'))    # HiFi-GAN generators
-        or getattr(module, 'torch_spec', None) is not None           # speaker encoders computing their spectrogram
         or type(module).__name__ in coqui_waveform_classes
     )
+
+def _spectrogram_frontend(module:'torch.nn.Module')->'torch.nn.Module|None':
+    # a speaker encoder computing its own spectrogram: its torch_spec (PreEmphasis conv1d + mel), not the encoder.
+    # coqui-tts 0.28 BaseTTS registers speaker_manager.encoder as the model's first submodule (speaker_encoder) and
+    # BaseTrainerModel.device is its first parameter: the encoder moved to CPU turned YourTTS' device to CPU, so
+    # synthesize() built its inputs on CPU for an emb_l still on MPS (crash report 3c5fbf029ca91160)
+    import torch.nn as nn
+    spec = getattr(module, 'torch_spec', None)
+    return spec if isinstance(spec, nn.Module) else None
 
 def _route_to_cpu(owner:Any, name:str, module:'torch.nn.Module|None'=None)->int:
     call = getattr(owner, name, None)
@@ -104,8 +119,9 @@ def patch_coqui_convs_for_mps(engine:Any)->Any:
     stays on MPS (XTTS's GPT among them). Crash report a2e4e39435f25528: XTTS get_conditioning_latents() on macOS 14.8.5
     - HiFi-GAN generators (XTTS hifigan_decoder, VITS / YourTTS / fairseq waveform_decoder): their output is the
       waveform, so every sentence longer than 2.7 s
-    - speaker encoders computing their own spectrogram (torch_spec): its PreEmphasis is a conv1d over the reference
-      clip, which XTTS feeds whole
+    - the spectrogram front-end (torch_spec) of speaker encoders computing their own: its PreEmphasis is a conv1d over
+      the reference clip, which XTTS feeds whole. The encoder's weights stay on MPS: coqui derives the model's device
+      from its first parameter, the speaker encoder's in YourTTS
     - XTTS get_speaker_embedding(): its resample to 16 kHz, a conv1d over the clip too, runs before that encoder
     - Tortoise's UnivNet vocoder: its output is the waveform
     - Bark's encodec decoder (every sentence) and encoder (voice cloning, the clip at 24 kHz). Its HuBERT is built at
@@ -125,6 +141,9 @@ def patch_coqui_convs_for_mps(engine:Any)->Any:
         for _, module in root.named_modules():
             if _is_waveform_stage(module):
                 routed += _route_to_cpu(module, 'forward', module)
+            spec = _spectrogram_frontend(module)
+            if spec is not None:
+                routed += _route_to_cpu(spec, 'forward', spec)
     vocoder = getattr(syn, 'vocoder_model', None)
     if isinstance(vocoder, nn.Module):
         routed += _route_to_cpu(vocoder, 'inference', vocoder)
