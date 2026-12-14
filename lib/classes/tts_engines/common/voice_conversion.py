@@ -1,10 +1,10 @@
-import os, sys, re, json, shutil, platform, tarfile, zipfile, urllib.request
+import os, io, sys, re, json, shutil, hashlib, platform, tarfile, zipfile, tempfile, urllib.request
 from multiprocessing.managers import DictProxy
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.tts_engines.common.hf_download import hf_download
 from lib.conf import systems, devices, tts_dir, get_cpu_flags, has_vulkan_gpu, get_cuda_compute_caps
-from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_asr, audiocpp_repo
+from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_soxr, audiocpp_asr, audiocpp_repo
 from lib.lang import legends
 
 class VoiceConversion(SubprocessPipe):
@@ -26,6 +26,8 @@ class VoiceConversion(SubprocessPipe):
     # drops it until e2a restarts (next GPU package; then the voice conversion hands over to kNN-VC, AudioCpp stops the
     # conversion)
     gpu_crashes = {}
+    # packages whose libsoxr could not be installed, per e2a process: not tried again on each engine load (install_soxr())
+    soxr_failed = set()
 
     class GpuUnavailable(RuntimeError):
         # no GPU package runs the voice conversion on this machine for the device selected: TTSUtils._load_engine_zs()
@@ -324,4 +326,43 @@ class VoiceConversion(SubprocessPipe):
         if os.path.isfile(icd) and not (os.environ.get('VK_DRIVER_FILES') or os.environ.get('VK_ICD_FILENAMES')):
             worker_env['VK_DRIVER_FILES'] = icd
             worker_env['VK_ICD_FILENAMES'] = icd
+        if package.get('soxr'):
+            VoiceConversion.install_soxr(package_name, os.path.dirname(server_bin))
         return server_bin
+
+    @staticmethod
+    def install_soxr(package_name:str, server_dir:str)->None:
+        # libsoxr next to audiocpp_server (audiocpp_soxr), from the offline copy in models/tts/audiocpp/packages/<package>/
+        # when there is one. Once per package folder (a new package version unpacks a new folder). Not fatal: without it the
+        # server resamples with its sinc fallback
+        dll_file = os.path.join(server_dir, os.path.basename(audiocpp_soxr['member']))
+        if os.path.isfile(dll_file) or package_name in VoiceConversion.soxr_failed:
+            return
+        archive_name = os.path.basename(audiocpp_soxr['url'])
+        offline_file = os.path.join(tts_dir, 'audiocpp', 'packages', package_name, archive_name)
+        part_file = None
+        try:
+            if os.path.isfile(offline_file):
+                with open(offline_file, 'rb') as f:
+                    data = f.read()
+            else:
+                with urllib.request.urlopen(audiocpp_soxr['url'], timeout=60) as r:
+                    data = r.read()
+            if hashlib.sha256(data).hexdigest() != audiocpp_soxr['sha256']:
+                raise ValueError(f'{archive_name}: sha256 mismatch')
+            with tarfile.open(fileobj=io.BytesIO(data), mode='r:bz2') as t:
+                member = t.extractfile(audiocpp_soxr['member'])
+                if member is None:
+                    raise ValueError(f"{archive_name}: no {audiocpp_soxr['member']}")
+                dll = member.read()
+            # written aside then renamed: a cut download never leaves a half DLL the server would try to load
+            fd, part_file = tempfile.mkstemp(dir=server_dir, suffix='.part')
+            with os.fdopen(fd, 'wb') as f:
+                f.write(dll)
+            os.replace(part_file, dll_file)
+        except Exception as e:
+            if part_file is not None and os.path.exists(part_file):
+                os.unlink(part_file)
+            if not os.path.isfile(dll_file):
+                VoiceConversion.soxr_failed.add(package_name)
+                print(f'audiocpp_server {package_name}: libsoxr not installed ({type(e).__name__}: {e}), the server resamples without it')

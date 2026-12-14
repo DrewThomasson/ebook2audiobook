@@ -96,7 +96,8 @@ set "TESSDATA_PREFIX=%SAFE_SCRIPT_DIR%\models\tessdata"
 set "TESSDATA_BASE_URL=https://github.com/tesseract-ocr/tessdata_best/raw/main"
 :: on windows arm64 the main bucket only ships amd64 builds of ffmpeg/ffmpeg-shared (emulated)
 :: and scoop fails to even extract them there (null 7zip path) -> ffmpeg-nightly from the
-:: versions bucket provides native winarm64 shared builds (BtbN FFmpeg-Builds)
+:: versions bucket provides native winarm64 builds (BtbN FFmpeg-Builds). Static ones (-gpl.zip, no DLLs):
+:: e2a only needs the executables in bin
 call :resolve_ffmpeg_variant
 set "PATH=%UV_INSTALL_DIR%;%SCOOP_SHIMS%;%SCOOP_APPS%;%NODE_PATH%;%FFMPEG_BIN%;%PATH%"
 set "INSTALLED_LOG=%SAFE_SCRIPT_DIR%\.installed"
