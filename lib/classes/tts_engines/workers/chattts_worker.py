@@ -18,6 +18,7 @@
 # codes as spk_smp, its transcript as txt_smp), with the reference encoded and transcribed once per voice instead of
 # at every sentence. A voice it cannot clone (no English or Chinese speech in it) is refused: e2a stops there
 import os, sys, re, json, argparse, hashlib, gc, logging, faulthandler
+from typing import Callable
 from worker_helpers import stdout_to_stderr, torch_shims
 
 def main()->int:
@@ -85,6 +86,17 @@ def main()->int:
         # here instead of speaking noise
         if not chat.load(source='custom', custom_path=args.model_dir, device=model_device, compile=False):
             raise RuntimeError(f'the ChatTTS files in {args.model_dir} do not match upstream\'s checksums: delete that folder to download them again')
+        if model_device.type == 'mps':
+            # upstream keeps the GPT on the cpu there and its embedding tables (Embed) on mps: from the second token on,
+            # GPT.generate looks each sampled token up from ids moved to the GPT's device (model_input.input_ids.to(
+            # device_gpt)), a cpu index into an mps table, which torch's MPS index_select kernel refuses: "Passed CPU
+            # tensor to MPS op" (mtl_setBuffer takes a cpu scalar only). The ids go to the table's device first; the
+            # embeddings then reach the GPT's device as upstream moves them (model_input.to(device_gpt))
+            def on_table_device(table:torch.nn.Embedding)->Callable:
+                return lambda ids: table(ids.to(table.weight.device))
+
+            chat.gpt.emb_code = [on_table_device(table) for table in chat.embed.emb_code]
+            chat.gpt.emb_text = on_table_device(chat.embed.emb_text)
         sampling_rate = int(chat.config.vocos.feature_extractor.init_args.sample_rate)
         # the host copies the other models were loaded through, back to the system before the first sentence
         gc.collect()
