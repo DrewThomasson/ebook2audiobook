@@ -494,8 +494,22 @@ jobs:
 
       - name: English DRAMABOX Custom-Voice headless single test
         shell: bash
+        env:
+          # DramaBox's Gemma 3 12B text encoder alone is 12.5 GiB (rating VRAM 14 GB, with dramabox.mem_saver): more than the
+          # 10.7 GiB Metal working set of a 16 GB Mac. 24 GB is the smallest RAM it fits in, Metal's working set included
+          DRAMABOX_MIN_RAM_GB: 24
         run: |
           cd ~/ebook2audiobook
+          # total RAM in GB, rounded up (Linux MemTotal leaves out what the kernel keeps); unknown (0) runs the test
+          if [[ "$OSTYPE" == "darwin"* ]]; then
+            ram_gb=$(( ($(sysctl -n hw.memsize 2>/dev/null || echo 0) + 1073741823) / 1073741824 ))
+          else
+            ram_gb=$(awk '/^MemTotal:/ {g = $2 / 1048576; printf "%d", (g == int(g)) ? g : int(g) + 1}' /proc/meminfo 2>/dev/null)
+          fi
+          if [ "${ram_gb:-0}" -gt 0 ] && [ "$ram_gb" -lt "$DRAMABOX_MIN_RAM_GB" ]; then
+            echo "::notice title=DRAMABOX skipped::${ram_gb} GB of RAM on this runner, DramaBox needs ${DRAMABOX_MIN_RAM_GB} GB"
+            exit 0
+          fi
           [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
 
           $RUN_CMD --headless  --language eng --ebook "tools/workflow-testing/test1.txt" --tts_engine DRAMABOX --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/DRAMABOX

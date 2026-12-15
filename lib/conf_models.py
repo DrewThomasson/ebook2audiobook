@@ -1210,7 +1210,9 @@ default_engine_settings = {
 # voice file is picked; voice_ids: built-in voice per language ("*" = any); ref_min / ref_max: reference clip window (s);
 # ref_text: None, "optional" (sent when the ASR finds one) or "required" (the clone needs it); ref_fallback: request
 # options sent instead when a required transcript is empty; load / session / request: the server config's load_options /
-# session_options / default_request_options; load_by_language: load options per language (one package per language);
+# session_options / default_request_options; session_low_memory: session options added when the model file does not fit
+# the free memory (VRAM, RAM on CPU) with 1 GB to spare, or after an out of memory: the family's memory savers, slower but
+# with a lower peak; load_by_language: load options per language (one package per language);
 # speaker_label: VibeVoice reads only "Speaker N:" script lines; espeak: the family phonemizes through e2a's eSpeak-ng,
 # given as "env" (Kokoro: AUDIOCPP_ESPEAK_LIBRARY / AUDIOCPP_ESPEAK_DATA) or "session" (its <family>.espeak_library_path /
 # <family>.espeak_data_path session options); session_files: {session option: {"repo", "revision", "files"}}, files
@@ -1229,8 +1231,11 @@ audiocpp_families = {
     TTS_ENGINES['COSYVOICE3']: {"family": "cosyvoice3", "languages": {"zho": "zh", "eng": "en", "jpn": "ja", "kor": "ko", "deu": "de", "spa": "es", "fra": "fr", "ita": "it", "rus": "ru", "yue": "yue"}, "clone": True, "ref_text": "required", "ref_fallback": {"template_name": "cross_lingual"}, "samplerate": 24000, "rating": {"VRAM": 3, "CPU": 3, "RAM": 4, "Realism": 5}},
     # the language becomes an [EN]-style tag; audio.cpp documents only "multilingual" (en, zh in its examples)
     TTS_ENGINES['DOTS_TTS']: {"family": "dots_tts", "languages": {"eng": "en", "zho": "zh"}, "clone": True, "ref_text": "optional", "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 4}},
-    # 48 kHz stereo, mixed down to mono by convert()
-    TTS_ENGINES['DRAMABOX']: {"family": "dramabox", "languages": {"eng": "en"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 48000, "rating": {"VRAM": 8, "CPU": 1, "RAM": 10, "Realism": 5}},
+    # 48 kHz stereo, mixed down to mono by convert(). 17.6 GiB of weights: its Gemma 3 12B text encoder 12.5 GiB, its DiT
+    # 3.3 GiB, its audio VAE, vocoder and text projection 1.8 GiB. mem_saver releases each stage once done, so the peak is
+    # the text encoder's instead of all of them (rating: that peak), at the cost of reloading them on every sentence. Still
+    # more than the 10.7 GiB Metal working set of a 16 GB Mac
+    TTS_ENGINES['DRAMABOX']: {"family": "dramabox", "languages": {"eng": "en"}, "clone": True, "ref_text": None, "ref_fallback": {}, "session_low_memory": {"dramabox.mem_saver": True}, "samplerate": 48000, "rating": {"VRAM": 14, "CPU": 1, "RAM": 16, "Realism": 5}},
     TTS_ENGINES['FIRERED_AUDIO']: {"family": "firered_audio", "languages": {"zho": "zh", "eng": "en"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 4}},
     # language tags are names, not codes (<|English|>)
     TTS_ENGINES['FIREREDTTS3']: {"family": "fireredtts3", "languages": {"zho": "Chinese", "eng": "English", "yue": "Cantonese", "jpn": "Japanese", "kor": "Korean", "spa": "Spanish", "fra": "French", "rus": "Russian", "ara": "Arabic", "tur": "Turkish", "ind": "Indonesian", "por": "Portuguese", "ita": "Italian", "nld": "Dutch", "vie": "Vietnamese", "deu": "German", "ukr": "Ukrainian", "tha": "Thai", "pol": "Polish", "ron": "Romanian", "ell": "Greek", "ces": "Czech", "fin": "Finnish", "hin": "Hindi"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 5}},
@@ -1298,7 +1303,7 @@ audiocpp_families = {
 }
 audiocpp_engines = list(audiocpp_families)
 for _acpp_engine, _acpp_cfg in audiocpp_families.items():
-    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "session_files": {}, "devices": native_devices, "min_version": "0.0", "min_version_by_language": {}, **_acpp_cfg}
+    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "session_low_memory": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "session_files": {}, "devices": native_devices, "min_version": "0.0", "min_version_by_language": {}, **_acpp_cfg}
     audiocpp_families[_acpp_engine] = _acpp_cfg
     default_engine_settings[_acpp_engine] = {
         "devices": _acpp_cfg['devices'],
