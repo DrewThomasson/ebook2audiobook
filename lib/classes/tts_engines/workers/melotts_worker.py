@@ -1,5 +1,5 @@
 # Runs inside lib/classes/tts_engines/venvs/melotts, never inside e2a's python_env:
-# it must not import anything from e2a. Driven by SubprocessPipe(keep_alive=True).
+# it must not import anything from e2a, worker_helpers.py beside it aside. Driven by SubprocessPipe(keep_alive=True).
 #
 # protocol (one JSON object per line):
 #   stdout <- {"ready": true, "samplerate": 44100, "device": "...", "speakers": [...], "custom": bool} once loaded
@@ -11,44 +11,8 @@
 #
 # MeloTTS as upstream's api.TTS runs it: one checkpoint per language speaking with one of its built-in speakers. It has
 # no voice cloning: e2a converts the output to a voice file itself (default_vc_model), the worker only speaks
-import os, sys, stat, json, types, argparse, platform, functools, importlib.util, importlib.machinery, faulthandler
-from typing import Any, Callable
-
-def mps_conv_on_cpu(torch:Any)->int:
-    # torch's MPS convolution refuses any output dimension over 65536 on macOS < 15.1, for a transposed one its input
-    # (aten/src/ATen/native/mps/operations/Convolution.mm): NotImplementedError "Output channels > 65536 not supported
-    # at the MPS device", raised in the MPS kernel before any work, so PYTORCH_ENABLE_MPS_FALLBACK never sees it.
-    # MeloTTS convolves over waveforms in its VITS decoder (HiFi-GAN): it ends with its residual blocks and its
-    # conv_post at 44.1 kHz, so every sentence over 1.5 s.
-    # A convolution MPS refuses runs on CPU and its result goes back to MPS; the others stay on MPS. torch.nn.functional
-    # is patched, not the modules: nn.Conv1d, nn.ConvTranspose1d and torchaudio look it up at each call. Called before
-    # upstream is imported, so a module binding a conv function at import binds this one. Idempotent. Returns the number
-    # of functions wrapped
-    import torch.nn.functional as F
-    state = {'noted': False}
-    def on_cpu(conv:Callable)->Callable:
-        @functools.wraps(conv)
-        def conv_on_cpu(*args:Any, **kwargs:Any)->Any:
-            try:
-                return conv(*args, **kwargs)
-            except NotImplementedError as e:
-                x = args[0] if args else kwargs.get('input')
-                if not torch.is_tensor(x) or x.device.type != 'mps':
-                    raise
-                if not state['noted']:
-                    state['noted'] = True
-                    print(f'[MPS Workaround] macOS {platform.mac_ver()[0]}: a convolution MPS refuses runs on CPU ({e})')
-            cpu = lambda v: v.cpu() if torch.is_tensor(v) else v
-            return conv(*[cpu(v) for v in args], **{k: cpu(v) for k, v in kwargs.items()}).to(x.device)
-        conv_on_cpu._e2a_mps_cpu = True
-        return conv_on_cpu
-    patched = 0
-    for name in ('conv1d', 'conv2d', 'conv_transpose1d', 'conv_transpose2d'):
-        conv = getattr(F, name)
-        if not getattr(conv, '_e2a_mps_cpu', False):
-            setattr(F, name, on_cpu(conv))
-            patched += 1
-    return patched
+import os, sys, stat, json, types, argparse, importlib.util, importlib.machinery, faulthandler
+from worker_helpers import stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
 
 def nltk_data_private(nltk_data:str|None)->bool:
     # nltk >= 3.10 reads a data folder only when no other account can write to it: owner (or root) and no group or
@@ -71,17 +35,9 @@ def nltk_data_private(nltk_data:str|None)->bool:
     return fixed
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
-    # same for fd 0, the request stream: fd 0 itself reads nothing, so upstream code reading stdin (melo's japanese
-    # frontend opens pdb on a reading it cannot parse) meets EOF instead of eating requests or waiting forever
-    requests = os.fdopen(os.dup(0), 'rb')
-    null_fd = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(null_fd, 0)
-    os.close(null_fd)
+    proto = stdout_to_stderr()
+    # melo's japanese frontend opens pdb on a reading it cannot parse: it meets EOF instead (worker_helpers.py)
+    requests = stdin_to_devnull()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()
@@ -139,26 +95,10 @@ def main()->int:
                 nltk.download(package, download_dir=os.environ.get('NLTK_DATA'), quiet=True, force=refetch)
         import numpy as np
         import torch
-        # E2A_XPU_UNUSABLE: e2a found torch xpu cannot run on this Intel GPU (unsupported iGPU, driver too old). Its
-        # device count is a Windows access violation in the SYCL runtime, and transformers asks it at import, CPU
-        # sessions included. Set here too: a distro python's own sitecustomize.py comes first and hides the venv's copy
-        if os.environ.get('E2A_XPU_UNUSABLE') == '1' and hasattr(torch, 'xpu'):
-            torch.xpu.device_count = lambda: 0
-            torch.xpu.is_available = lambda: False
-        # E2A_CUDA_UNUSABLE / E2A_ROCM_UNUSABLE: e2a found torch cannot run on the NVIDIA / AMD GPUs (their GPU test
-        # failed, hung or killed the probe). Code that picks 'cuda' whenever torch.cuda.is_available() says yes stays on
-        # the CPU. Set here too, like above; each flag hides only the torch it was set for
-        if os.environ.get('E2A_ROCM_UNUSABLE' if getattr(torch.version, 'hip', None) else 'E2A_CUDA_UNUSABLE') == '1':
-            torch.cuda.device_count = lambda: 0
-            torch.cuda.is_available = lambda: False
-        import torch.distributed
-        if not torch.distributed.is_available():
-            # torch built without distributed support (USE_DISTRIBUTED=0: the jetson wheels, e2a's macOS +vulkan
-            # builds): single-process inference only needs these to exist for the transformers imports
-            for attr, value in (('ReduceOp', types.SimpleNamespace(SUM='sum', AVG='avg', PRODUCT='product', MIN='min', MAX='max')), ('is_initialized', lambda: False), ('get_rank', lambda: 0), ('get_world_size', lambda: 1)):
-                if not hasattr(torch.distributed, attr):
-                    setattr(torch.distributed, attr, value)
+        torch_shims(torch)
         if args.device == 'mps':
+            # the VITS decoder (HiFi-GAN) ends at 44.1 kHz: every sentence over 1.5 s, which MPS on macOS < 15.1
+            # refuses (worker_helpers.py)
             mps_conv_on_cpu(torch)
         import soundfile as sf
         from transformers import AutoTokenizer, AutoModelForMaskedLM

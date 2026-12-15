@@ -1,5 +1,5 @@
 # Runs inside lib/classes/tts_engines/venvs/csm, never inside e2a's python_env:
-# it must not import anything from e2a. Driven by SubprocessPipe(keep_alive=True).
+# it must not import anything from e2a, worker_helpers.py beside it aside. Driven by SubprocessPipe(keep_alive=True).
 #
 # protocol (one JSON object per line):
 #   stdout <- {"ready": true, "samplerate": 24000, "device": "...", "dtype": "...", "watermark": bool} once loaded
@@ -14,52 +14,11 @@
 # then its Mimi frames and the audio EOS frame) and the sentence the next segment of the same speaker, sampled with
 # upstream's temperature / top-k for every codebook. The reference is cut and transcribed once per voice instead of being
 # passed at every sentence, Mimi runs in fp32 as moshi runs it, and upstream's silentcipher watermark marks the result
-import os, sys, re, json, argparse, hashlib, gc, platform, functools, faulthandler
-from typing import Any, Callable
-
-def mps_conv_on_cpu(torch:Any)->int:
-    # torch's MPS convolution refuses any output dimension over 65536 on macOS < 15.1, for a transposed one its input
-    # (aten/src/ATen/native/mps/operations/Convolution.mm): NotImplementedError "Output channels > 65536 not supported
-    # at the MPS device", raised in the MPS kernel before any work, so PYTORCH_ENABLE_MPS_FALLBACK never sees it.
-    # CSM convolves over waveforms in Mimi (fp32 on the model's device): its SEANet encoder reads the voice clip at
-    # 24 kHz (every clip over 2.7 s) and its decoder ends with its residual units and last conv1d at 24 kHz, so every
-    # sentence over 2.7 s.
-    # A convolution MPS refuses runs on CPU and its result goes back to MPS; the others stay on MPS. torch.nn.functional
-    # is patched, not the modules: nn.Conv1d, nn.ConvTranspose1d and torchaudio look it up at each call. Called before
-    # upstream is imported, so a module binding a conv function at import binds this one. Idempotent. Returns the number
-    # of functions wrapped
-    import torch.nn.functional as F
-    state = {'noted': False}
-    def on_cpu(conv:Callable)->Callable:
-        @functools.wraps(conv)
-        def conv_on_cpu(*args:Any, **kwargs:Any)->Any:
-            try:
-                return conv(*args, **kwargs)
-            except NotImplementedError as e:
-                x = args[0] if args else kwargs.get('input')
-                if not torch.is_tensor(x) or x.device.type != 'mps':
-                    raise
-                if not state['noted']:
-                    state['noted'] = True
-                    print(f'[MPS Workaround] macOS {platform.mac_ver()[0]}: a convolution MPS refuses runs on CPU ({e})')
-            cpu = lambda v: v.cpu() if torch.is_tensor(v) else v
-            return conv(*[cpu(v) for v in args], **{k: cpu(v) for k, v in kwargs.items()}).to(x.device)
-        conv_on_cpu._e2a_mps_cpu = True
-        return conv_on_cpu
-    patched = 0
-    for name in ('conv1d', 'conv2d', 'conv_transpose1d', 'conv_transpose2d'):
-        conv = getattr(F, name)
-        if not getattr(conv, '_e2a_mps_cpu', False):
-            setattr(F, name, on_cpu(conv))
-            patched += 1
-    return patched
+import os, sys, re, json, argparse, hashlib, gc, faulthandler
+from worker_helpers import stdout_to_stderr, torch_shims, mps_conv_on_cpu
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()
@@ -133,27 +92,10 @@ def main()->int:
             return 1
         import numpy as np
         import torch
-        # E2A_XPU_UNUSABLE: e2a found torch xpu cannot run on this Intel GPU (unsupported iGPU, driver too old). Its
-        # device count is a Windows access violation in the SYCL runtime, and transformers asks it at import, CPU
-        # sessions included. Set here too: a distro python's own sitecustomize.py comes first and hides the venv's copy
-        if os.environ.get('E2A_XPU_UNUSABLE') == '1' and hasattr(torch, 'xpu'):
-            torch.xpu.device_count = lambda: 0
-            torch.xpu.is_available = lambda: False
-        # E2A_CUDA_UNUSABLE / E2A_ROCM_UNUSABLE: e2a found torch cannot run on the NVIDIA / AMD GPUs (their GPU test
-        # failed, hung or killed the probe). Code that picks 'cuda' whenever torch.cuda.is_available() says yes stays on
-        # the CPU. Set here too, like above; each flag hides only the torch it was set for
-        if os.environ.get('E2A_ROCM_UNUSABLE' if getattr(torch.version, 'hip', None) else 'E2A_CUDA_UNUSABLE') == '1':
-            torch.cuda.device_count = lambda: 0
-            torch.cuda.is_available = lambda: False
-        import torch.distributed
-        if not torch.distributed.is_available():
-            # torch built without distributed support (USE_DISTRIBUTED=0: the jetson wheels, e2a's macOS +vulkan
-            # builds): single-process inference only needs these to exist for accelerate / transformers imports
-            import types
-            for attr, value in (('ReduceOp', types.SimpleNamespace(SUM='sum', AVG='avg', PRODUCT='product', MIN='min', MAX='max')), ('is_initialized', lambda: False), ('get_rank', lambda: 0), ('get_world_size', lambda: 1)):
-                if not hasattr(torch.distributed, attr):
-                    setattr(torch.distributed, attr, value)
+        torch_shims(torch)
         if args.device == 'mps':
+            # Mimi encodes the voice clip and decodes every sentence at 24 kHz: over 2.7 s, MPS on macOS < 15.1 refuses
+            # them (worker_helpers.py)
             mps_conv_on_cpu(torch)
         import soundfile as sf
         import soxr
