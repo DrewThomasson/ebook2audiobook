@@ -1,5 +1,5 @@
 # Runs inside lib/classes/tts_engines/venvs/orpheus, never inside e2a's python_env:
-# it must not import anything from e2a. Driven by SubprocessPipe(keep_alive=True).
+# it must not import anything from e2a, worker_helpers.py beside it aside. Driven by SubprocessPipe(keep_alive=True).
 #
 # protocol (one JSON object per line):
 #   stdout <- {"ready": true, "samplerate": 24000, "device": "...", "dtype": "...", "custom": bool} once loaded
@@ -14,6 +14,7 @@
 # package's prompt format (engine_class.py _format_prompt) and token layout (decoder.py), decoded per sentence in one
 # pass instead of upstream's 28-token streaming window
 import os, sys, re, json, argparse, faulthandler
+from worker_helpers import torch_shims
 
 def main()->int:
     # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
@@ -105,26 +106,7 @@ def main()->int:
             return 1
         import numpy as np
         import torch
-        # E2A_XPU_UNUSABLE: e2a found torch xpu cannot run on this Intel GPU (unsupported iGPU, driver too old). Its
-        # device count is a Windows access violation in the SYCL runtime, and transformers asks it at import, CPU
-        # sessions included. Set here too: a distro python's own sitecustomize.py comes first and hides the venv's copy
-        if os.environ.get('E2A_XPU_UNUSABLE') == '1' and hasattr(torch, 'xpu'):
-            torch.xpu.device_count = lambda: 0
-            torch.xpu.is_available = lambda: False
-        # E2A_CUDA_UNUSABLE / E2A_ROCM_UNUSABLE: e2a found torch cannot run on the NVIDIA / AMD GPUs (their GPU test
-        # failed, hung or killed the probe). Code that picks 'cuda' whenever torch.cuda.is_available() says yes stays on
-        # the CPU. Set here too, like above; each flag hides only the torch it was set for
-        if os.environ.get('E2A_ROCM_UNUSABLE' if getattr(torch.version, 'hip', None) else 'E2A_CUDA_UNUSABLE') == '1':
-            torch.cuda.device_count = lambda: 0
-            torch.cuda.is_available = lambda: False
-        import torch.distributed
-        if not torch.distributed.is_available():
-            # torch built without distributed support (USE_DISTRIBUTED=0: the jetson wheels, e2a's macOS +vulkan
-            # builds): single-process inference only needs these to exist for accelerate / transformers imports
-            import types
-            for attr, value in (('ReduceOp', types.SimpleNamespace(SUM='sum', AVG='avg', PRODUCT='product', MIN='min', MAX='max')), ('is_initialized', lambda: False), ('get_rank', lambda: 0), ('get_world_size', lambda: 1)):
-                if not hasattr(torch.distributed, attr):
-                    setattr(torch.distributed, attr, value)
+        torch_shims(torch)
         import soundfile as sf
         from transformers import AutoTokenizer, AutoModelForCausalLM
         from snac import SNAC

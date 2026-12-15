@@ -13,7 +13,7 @@
 # Upstream's SparkTTS.inference (cli/SparkTTS.py), voice cloning prompt and token layout unchanged, with the reference
 # tokenized once per voice instead of at every sentence and the LLM loaded in the device's dtype instead of fp32
 import os, sys, re, json, argparse, hashlib, gc, faulthandler
-from worker_helpers import mps_conv_on_cpu
+from worker_helpers import torch_shims, mps_conv_on_cpu
 
 def main()->int:
     # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
@@ -49,27 +49,7 @@ def main()->int:
             open(model_marker, 'w').close()
         import numpy as np
         import torch
-        # E2A_XPU_UNUSABLE: e2a found torch xpu cannot run on this Intel GPU (unsupported iGPU, driver too old). Its
-        # device count is a Windows access violation in the SYCL runtime, and transformers asks it at import, CPU
-        # sessions included. Set here too: a distro python's own sitecustomize.py comes first and hides the venv's copy
-        if os.environ.get('E2A_XPU_UNUSABLE') == '1' and hasattr(torch, 'xpu'):
-            torch.xpu.device_count = lambda: 0
-            torch.xpu.is_available = lambda: False
-        # E2A_CUDA_UNUSABLE / E2A_ROCM_UNUSABLE: e2a found torch cannot run on the NVIDIA / AMD GPUs (their GPU test
-        # failed, hung or killed the probe). Code that picks 'cuda' whenever torch.cuda.is_available() says yes stays on
-        # the CPU. Set here too, like above; each flag hides only the torch it was set for
-        if os.environ.get('E2A_ROCM_UNUSABLE' if getattr(torch.version, 'hip', None) else 'E2A_CUDA_UNUSABLE') == '1':
-            torch.cuda.device_count = lambda: 0
-            torch.cuda.is_available = lambda: False
-        import torch.distributed
-        if not torch.distributed.is_available():
-            # torch built without distributed support (USE_DISTRIBUTED=0: the jetson wheels, e2a's macOS +vulkan
-            # builds): upstream's residual_fsq.py imports torch.distributed and calls is_initialized() at run time;
-            # single-process inference only needs them to exist
-            import types
-            for attr, value in (('ReduceOp', types.SimpleNamespace(SUM='sum', AVG='avg', PRODUCT='product', MIN='min', MAX='max')), ('is_initialized', lambda: False), ('get_rank', lambda: 0), ('get_world_size', lambda: 1)):
-                if not hasattr(torch.distributed, attr):
-                    setattr(torch.distributed, attr, value)
+        torch_shims(torch)
         if args.device == 'mps':
             # BiCodec's decoder ends at 16 kHz (every sentence over 4.1 s) and wav2vec2's first conv1d reads the whole
             # reference (a ref_max over 20 s): MPS on macOS < 15.1 refuses them (worker_helpers.py)
