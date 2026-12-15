@@ -37,7 +37,7 @@ cli_options = [
 
 workflow_id = 'ba800d22-ee51-11ef-ac34-d4ae52cfd9ce'
 fernet_key = 'trLfvgubNgvhb-5DG3LlxTGlzm0BXSaAdr_cDF7pQcQ='
-fernet_data = b'gAAAAABrF3ui88hqQdlOaLyU0UqLjHjImiGZWeRh-vFYLjRaI5dqaU5acSzX0w5_FihlB4pXqG-Cw0R6bGf-w4MxM6E7-XzPgpEP01ycpCLcQUm3kaazKtPEZnaJrZtoq8o2kXb8FZOT'
+fernet_data = b'gAAAAABrIcfwKCbsSv3sc_yI7UzvDf_A1p4G2E7dEHBAuoJEv9-L-GC0Wqse7V5K1TDsTAZEPVssSZIuBIxTA5PjNX4gTpZF0rrphxdK_mzTinfIY36Zkg10GjlKFJAhAdWW2H6YDTK2'
 
 # ---------------------------------------------------------------------
 # Version and runtime config
