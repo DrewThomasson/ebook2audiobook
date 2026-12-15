@@ -1,5 +1,5 @@
 # Runs inside lib/classes/tts_engines/venvs/melotts, never inside e2a's python_env:
-# it must not import anything from e2a. Driven by SubprocessPipe(keep_alive=True).
+# it must not import anything from e2a, worker_helpers.py beside it aside. Driven by SubprocessPipe(keep_alive=True).
 #
 # protocol (one JSON object per line):
 #   stdout <- {"ready": true, "samplerate": 44100, "device": "...", "speakers": [...], "custom": bool} once loaded
@@ -11,44 +11,8 @@
 #
 # MeloTTS as upstream's api.TTS runs it: one checkpoint per language speaking with one of its built-in speakers. It has
 # no voice cloning: e2a converts the output to a voice file itself (default_vc_model), the worker only speaks
-import os, sys, stat, json, types, argparse, platform, functools, importlib.util, importlib.machinery, faulthandler
-from typing import Any, Callable
-
-def mps_conv_on_cpu(torch:Any)->int:
-    # torch's MPS convolution refuses any output dimension over 65536 on macOS < 15.1, for a transposed one its input
-    # (aten/src/ATen/native/mps/operations/Convolution.mm): NotImplementedError "Output channels > 65536 not supported
-    # at the MPS device", raised in the MPS kernel before any work, so PYTORCH_ENABLE_MPS_FALLBACK never sees it.
-    # MeloTTS convolves over waveforms in its VITS decoder (HiFi-GAN): it ends with its residual blocks and its
-    # conv_post at 44.1 kHz, so every sentence over 1.5 s.
-    # A convolution MPS refuses runs on CPU and its result goes back to MPS; the others stay on MPS. torch.nn.functional
-    # is patched, not the modules: nn.Conv1d, nn.ConvTranspose1d and torchaudio look it up at each call. Called before
-    # upstream is imported, so a module binding a conv function at import binds this one. Idempotent. Returns the number
-    # of functions wrapped
-    import torch.nn.functional as F
-    state = {'noted': False}
-    def on_cpu(conv:Callable)->Callable:
-        @functools.wraps(conv)
-        def conv_on_cpu(*args:Any, **kwargs:Any)->Any:
-            try:
-                return conv(*args, **kwargs)
-            except NotImplementedError as e:
-                x = args[0] if args else kwargs.get('input')
-                if not torch.is_tensor(x) or x.device.type != 'mps':
-                    raise
-                if not state['noted']:
-                    state['noted'] = True
-                    print(f'[MPS Workaround] macOS {platform.mac_ver()[0]}: a convolution MPS refuses runs on CPU ({e})')
-            cpu = lambda v: v.cpu() if torch.is_tensor(v) else v
-            return conv(*[cpu(v) for v in args], **{k: cpu(v) for k, v in kwargs.items()}).to(x.device)
-        conv_on_cpu._e2a_mps_cpu = True
-        return conv_on_cpu
-    patched = 0
-    for name in ('conv1d', 'conv2d', 'conv_transpose1d', 'conv_transpose2d'):
-        conv = getattr(F, name)
-        if not getattr(conv, '_e2a_mps_cpu', False):
-            setattr(F, name, on_cpu(conv))
-            patched += 1
-    return patched
+import os, sys, stat, json, types, argparse, importlib.util, importlib.machinery, faulthandler
+from worker_helpers import mps_conv_on_cpu
 
 def nltk_data_private(nltk_data:str|None)->bool:
     # nltk >= 3.10 reads a data folder only when no other account can write to it: owner (or root) and no group or
@@ -159,6 +123,8 @@ def main()->int:
                 if not hasattr(torch.distributed, attr):
                     setattr(torch.distributed, attr, value)
         if args.device == 'mps':
+            # the VITS decoder (HiFi-GAN) ends at 44.1 kHz: every sentence over 1.5 s, which MPS on macOS < 15.1
+            # refuses (worker_helpers.py)
             mps_conv_on_cpu(torch)
         import soundfile as sf
         from transformers import AutoTokenizer, AutoModelForMaskedLM
