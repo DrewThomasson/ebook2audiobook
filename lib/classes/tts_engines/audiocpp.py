@@ -114,6 +114,13 @@ class AudioCpp(TTSUtils):
                     self.session_options[option] = os.path.dirname(os.path.abspath(data_paths[0]))
                 except Exception as e:
                     print(f'{tts_engine}: {option} left out, {", ".join(os.path.basename(f) for f in data["files"])} not available: {e}')
+            # the model cannot stay resident whole in the free memory (VRAM, RAM on CPU), 1 GB kept for its compute buffers:
+            # the family's memory savers from the start (DramaBox: 17.6 GiB of weights, 11 GB free on a 16 GB Mac). Those an
+            # out of memory turned on stay on when convert() runs __init__ again after a GPU crash
+            self.low_memory = getattr(self, 'low_memory', False)
+            model_gb = os.path.getsize(self.model_path) / 1024 ** 3
+            if self.family_cfg['session_low_memory'] and (self.low_memory or model_gb + 1.0 > self.session.get('free_vram_gb', 0)):
+                self._set_low_memory(f"{model_gb:.1f} GB model, {self.session.get('free_vram_gb', 0)} GB free")
             if self.family_cfg['espeak']:
                 # the family phonemizes through eSpeak-ng: the library and data lib/conf.py resolves (else eSpeak's own
                 # defaults), in the environment for Kokoro, in the session options for kale_tts and kitten_tts2 (family
@@ -152,6 +159,12 @@ class AudioCpp(TTSUtils):
         except Exception as e:
             error = f'__init__() error: {e}'
             raise ValueError(error)
+
+    def _set_low_memory(self, reason:str)->None:
+        # the family's memory savers (session_low_memory) in the session options: the next worker started runs with them
+        self.low_memory = True
+        self.session_options.update(self.family_cfg['session_low_memory'])
+        print(f"{self.session['tts_engine']}: low memory mode ({reason}): {', '.join(f'{k}={v}' for k, v in self.family_cfg['session_low_memory'].items())}, slower")
 
     def load_engine(self)->Any:
         try:
@@ -239,6 +252,16 @@ class AudioCpp(TTSUtils):
                             'voice_id': self.voice_id,
                             'file': part_file
                         })
+                        if not reply.get('ok') and reply.get('oom') and self.family_cfg['session_low_memory'] and not self.low_memory:
+                            # out of memory with every stage resident (the free memory read at the start overstates what the
+                            # backend holds: Metal's working set is about 2/3 of the RAM): the memory savers, a new worker (a
+                            # Metal backend stays in error after an out of memory) and the whole sentence again, once
+                            bug_reporter.event(f"{self.package_name} out of memory, low memory mode: {reply.get('error')}")
+                            self._set_low_memory('out of memory')
+                            loaded_tts.pop(self.tts_key, None)
+                            self.engine.stop()
+                            self.engine = self.load_engine()
+                            return self.convert(sentence_file, sentence, **kwargs)
                         if not reply.get('ok') and reply.get('server_exited') and self.backend != 'cpu':
                             # the GPU server died mid-sentence (driver abort): restart it once, drop the package on its second
                             # death, and redo the whole sentence with a fresh engine (__init__ picks the next GPU package,
