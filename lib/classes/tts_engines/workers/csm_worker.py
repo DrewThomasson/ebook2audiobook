@@ -120,9 +120,13 @@ def main()->int:
         # eager attention on cpu: macOS arm64 cpu got NaN logits through SDPA (torch 2.14.1, transformers 5.27.1, which
         # hands cpu tensors to SDPA as masked GQA once MPS is available), as tortoise did on aarch64; on cpu eager runs
         # as fast as SDPA does
-        load_kwargs = {'attn_implementation': 'eager'} if device == 'cpu' else {'device_map': 'cuda:0' if device == 'cuda' else device}
         # straight onto the GPU (device_map): no full host copy first, which a unified-memory jetson cannot spare;
-        # sesame's checkpoint is fp32 on disk and cast while loading
+        # sesame's checkpoint is fp32 on disk and cast while loading. Not onto mps: for an mps device_map, transformers
+        # (5.27) reads the safetensors onto the GPU in their own dtype (pread backend) and casts them there to fp16 on
+        # its loader threads (core_model_loading.py, 4 at once), MPS kernels encoded from several threads together:
+        # Fatal Python error: Segmentation fault in _materialize_copy, E2A Test on macOS arm64. On mps the checkpoint
+        # is mapped and cast on CPU, then the model moves, as Orpheus' does (orpheus_worker.py)
+        load_kwargs = {'attn_implementation': 'eager'} if device == 'cpu' else {} if device == 'mps' else {'device_map': 'cuda:0' if device == 'cuda' else device}
         model = CsmForConditionalGeneration.from_pretrained(args.model_dir, dtype=dtype, low_cpu_mem_usage=True, **load_kwargs)
         model.eval()
         if dtype != torch.float32:
@@ -155,6 +159,9 @@ def main()->int:
                     module._embed = None
             del originals
             gc.collect()
+        if device == 'mps':
+            # once Mimi is back in fp32, on the main thread: each host copy is freed as its parameter leaves
+            model.to(device)
         sampling_rate = int(processor.feature_extractor.sampling_rate)
         # the backbone's positions hold the whole prompt and the generated frames (upstream's max_seq_len)
         max_positions = int(getattr(model.config, 'max_position_embeddings', 2048))
