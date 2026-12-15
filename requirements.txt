@@ -1,5 +1,5 @@
 gradio==6.32.0
-coqui-tts[languages]==0.28.0
+coqui-tts[languages]==0.29.0
 piper-tts==1.4.2
 ptts==0.4.1
 argostranslate

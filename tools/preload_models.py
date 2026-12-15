@@ -393,7 +393,8 @@ for engine in audiocpp_engines:
         local_dir = os.path.join(tts_dir, 'audiocpp', cfg['repo'].replace('/', '--'))
         for file in files:
             add('audiocpp', f"{cfg['repo']}/{file}", lambda repo=cfg['repo'], file=file, local_dir=local_dir, revision=cfg.get('revision'): hf_file(repo, file, local_dir, revision))
-    # the files a session option names by their folder (gigaedge_tts: its CC BY-SA dictionaries), where AudioCpp looks for them
+    # the files a session option names by their folder or path (gigaedge_tts: its CC BY-SA dictionaries, miotts: its
+    # MioCodec decoder), where AudioCpp looks for them
     for data in default_engine_settings[engine]['audiocpp']['session_files'].values():
         local_dir = os.path.join(tts_dir, 'audiocpp', data['repo'].replace('/', '--'))
         for file in data['files']:
