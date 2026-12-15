@@ -1,4 +1,5 @@
-# Runs on e2a's own python but imports nothing from e2a (stdlib only). Driven by SubprocessPipe(keep_alive=True).
+# Runs on e2a's own python but imports nothing from e2a, worker_helpers.py beside it aside (stdlib only).
+# Driven by SubprocessPipe(keep_alive=True).
 # Starts the native zonos3-server (ZONOS3-Mini, Zyphra zonos3.cpp) on a free 127.0.0.1 port, keeps it loaded for the
 # session and stops it on EOF, which frees its VRAM.
 #
@@ -12,6 +13,7 @@
 #   EOF on stdin -> the server is stopped, exit 0
 import os, sys, re, json, uuid, wave, math, array, base64, signal, argparse, threading, subprocess, unicodedata
 import urllib.request, urllib.error
+from worker_helpers import stdout_to_stderr
 
 # a native abort prints its cause first, then a backtrace: glibc's "<binary>(+0x2b72dc) [0x61b9153e82dc]" frames, or gdb's
 # ("#3  0x... in ...", "[New LWP ...]") when ggml finds gdb. Frames go to e2a's log only: the error tail kept the last
@@ -45,11 +47,7 @@ eos_drain = 11
 max_frames = 2000
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so nothing else can ever
-    # write into the reply stream (e2a shows stderr in its log)
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    proto = stdout_to_stderr()
     parser = argparse.ArgumentParser()
     parser.add_argument('--server', required=True)
     parser.add_argument('--model', required=True)

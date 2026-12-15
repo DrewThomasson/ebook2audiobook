@@ -15,7 +15,7 @@
 #   family tiny: KittenTTS2Tiny (mini / nano / pico), ONNX on cpu or its fp32 weights in torch on cuda. "speaker" only:
 #     e2a converts the output to a voice file itself (default_vc_model)
 import os, sys, json, argparse, hashlib, gc, faulthandler
-from worker_helpers import torch_shims, mps_conv_on_cpu
+from worker_helpers import stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
 
 def plain_folder(repo:str, local_dir:str, marker:str, patterns:list)->None:
     # plain-folder downloads (local_dir): the HF cache layout symlinks, and huggingface_hub's symlink probe races under
@@ -37,16 +37,8 @@ def read_config(repo:str, local_dir:str)->dict:
         return json.load(f)
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
-    # same for fd 0, the request stream: upstream code reading stdin meets EOF instead of eating requests
-    requests = os.fdopen(os.dup(0), 'rb')
-    null_fd = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(null_fd, 0)
-    os.close(null_fd)
+    proto = stdout_to_stderr()
+    requests = stdin_to_devnull()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()

@@ -1,9 +1,28 @@
 # Shared by the workers, which import it from beside them: python puts a script's own folder first on sys.path, and e2a
-# starts every worker as a script (SubprocessPipe: <venv python> -u workers/<engine>_worker.py). It runs inside each
-# engine's own venv, never inside e2a's python_env: standard library only at import, nothing from e2a. torch is passed
-# in, as the worker imported it
-import os, types, platform, functools, importlib
-from typing import Any, Callable
+# starts every worker as a script (SubprocessPipe: <python> -u workers/<engine>_worker.py). It runs inside each torch
+# engine's own venv, and on e2a's own python for audiocpp, zonos2, zonos3 and knnvc: standard library only at import,
+# nothing from e2a. torch is passed in, as the worker imported it
+import os, sys, types, platform, functools, importlib
+from typing import Any, Callable, TextIO, BinaryIO
+
+def stdout_to_stderr()->TextIO:
+    # the protocol owns a private copy of fd 1, returned; fd 1 itself is pointed at stderr so upstream's prints, logs,
+    # tqdm and C extensions can never write into the reply stream (e2a shows stderr in its log). Called first thing in
+    # every worker's main(), before anything can print
+    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    return proto
+
+def stdin_to_devnull()->BinaryIO:
+    # same for fd 0, the request stream: the protocol owns a private copy, returned, and fd 0 itself reads nothing, so
+    # upstream code reading stdin meets EOF instead of eating requests or waiting forever. Called right after
+    # stdout_to_stderr() by the workers whose upstream may read it
+    requests = os.fdopen(os.dup(0), 'rb')
+    null_fd = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null_fd, 0)
+    os.close(null_fd)
+    return requests
 
 def torch_shims(torch:Any)->None:
     # torch as e2a's device detection left it for this machine, called by every worker right after it imports torch and

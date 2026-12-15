@@ -12,7 +12,7 @@
 # MeloTTS as upstream's api.TTS runs it: one checkpoint per language speaking with one of its built-in speakers. It has
 # no voice cloning: e2a converts the output to a voice file itself (default_vc_model), the worker only speaks
 import os, sys, stat, json, types, argparse, importlib.util, importlib.machinery, faulthandler
-from worker_helpers import torch_shims, mps_conv_on_cpu
+from worker_helpers import stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
 
 def nltk_data_private(nltk_data:str|None)->bool:
     # nltk >= 3.10 reads a data folder only when no other account can write to it: owner (or root) and no group or
@@ -35,17 +35,9 @@ def nltk_data_private(nltk_data:str|None)->bool:
     return fixed
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
-    # same for fd 0, the request stream: fd 0 itself reads nothing, so upstream code reading stdin (melo's japanese
-    # frontend opens pdb on a reading it cannot parse) meets EOF instead of eating requests or waiting forever
-    requests = os.fdopen(os.dup(0), 'rb')
-    null_fd = os.open(os.devnull, os.O_RDONLY)
-    os.dup2(null_fd, 0)
-    os.close(null_fd)
+    proto = stdout_to_stderr()
+    # melo's japanese frontend opens pdb on a reading it cannot parse: it meets EOF instead (worker_helpers.py)
+    requests = stdin_to_devnull()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()

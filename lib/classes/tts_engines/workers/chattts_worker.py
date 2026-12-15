@@ -18,14 +18,10 @@
 # codes as spk_smp, its transcript as txt_smp), with the reference encoded and transcribed once per voice instead of
 # at every sentence. A voice it cannot clone (no English or Chinese speech in it) is refused: e2a stops there
 import os, sys, re, json, argparse, hashlib, gc, logging, faulthandler
-from worker_helpers import torch_shims
+from worker_helpers import stdout_to_stderr, torch_shims
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()

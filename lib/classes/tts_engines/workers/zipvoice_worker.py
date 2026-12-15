@@ -9,18 +9,14 @@
 #             {"ok": false, "error": "...", "oom": bool}
 #   EOF on stdin -> exit 0 (that is how e2a unloads the model and frees its VRAM)
 import os, sys, re, json, argparse, hashlib, gc, types, faulthandler
-from worker_helpers import torch_shims
+from worker_helpers import stdout_to_stderr, torch_shims
 
 # whisper language code -> espeak-ng voice, where they differ (the prompt transcript is phonemized in the voice's own
 # language, the text in the checkpoint's)
 espeak_voices:dict = {"en": "en-us", "zh": "cmn", "pt": "pt-br", "jw": "jv", "haw": "haw", "yue": "yue"}
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()

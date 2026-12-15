@@ -10,7 +10,7 @@
 #             {"ok": false, "error": "...", "oom": bool}
 #   EOF on stdin -> exit 0 (that is how e2a unloads the model and frees its VRAM)
 import os, sys, stat, json, shutil, argparse, hashlib, subprocess, faulthandler
-from worker_helpers import torch_shims, mps_conv_on_cpu
+from worker_helpers import stdout_to_stderr, torch_shims, mps_conv_on_cpu
 
 def nltk_data_private(nltk_data:str|None)->bool:
     # nltk >= 3.10 reads a data folder only when no other account can write to it: owner (or root) and no group or
@@ -33,13 +33,9 @@ def nltk_data_private(nltk_data:str|None)->bool:
     return fixed
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
+    proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
     parser = argparse.ArgumentParser()
     parser.add_argument('--src', required=True)
     parser.add_argument('--repo', required=True)
