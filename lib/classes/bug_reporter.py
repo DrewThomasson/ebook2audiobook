@@ -16,6 +16,10 @@ class BugReporter:
     native_re = re.compile(r'^(?:nvidia-(?:cudnn|cublas|cuda-runtime|cuda-nvrtc|nvjitlink)(?:-cu\d+)?|rocm-sdk-core|intel-sycl-rt)$')
     # a full commit id, sha1 or sha256 repository (see build_id())
     commit_re = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
+    # the repository this app comes from, owner/name as GitHub has it (see origin()): a clone of any other is a fork
+    upstream_repo = 'drewthomasson/ebook2audiobook'
+    # modified() files a report lists, the rest counted
+    max_modified = 20
     env_keys = ['CUDA_VISIBLE_DEVICES', 'NVIDIA_VISIBLE_DEVICES', 'NVIDIA_DRIVER_CAPABILITIES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'HSA_OVERRIDE_GFX_VERSION', 'ZE_AFFINITY_MASK', 'ONEAPI_DEVICE_SELECTOR', 'LD_LIBRARY_PATH', 'LD_PRELOAD', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE']
     # GPU stack errors worth a self-test in a fresh process (plain "CUDA out of memory" is not: VRAM state says it all)
     gpu_error_re = re.compile(r'CUDNN_STATUS|CUBLAS_STATUS|CUFFT_|CUSOLVER_STATUS|CUDA error|CUDA driver|cuda runtime error|no kernel image|HIP error|hipError|MIOpen|miopenStatus|UR_RESULT_ERROR|PI_ERROR', re.IGNORECASE)
@@ -356,13 +360,8 @@ print(json.dumps(out))
         # on Windows). Otherwise from .git_archival.txt, which git archive fills in (export-subst: GitHub's zip and
         # tarball downloads) and the docker workflow writes (the docker context leaves .git out)
         try:
-            git_dir = os.path.join(self.app_root, '.git')
-            if os.path.isfile(git_dir):
-                # a worktree or a submodule: .git is a file naming the real git dir
-                with open(git_dir, 'r', encoding='utf-8') as f:
-                    gitdir = f.read().strip()
-                git_dir = os.path.join(self.app_root, gitdir[len('gitdir:'):].strip()) if gitdir.startswith('gitdir:') else None
-            if git_dir and os.path.isfile(os.path.join(git_dir, 'HEAD')):
+            git_dir, common_dir = self.git_dirs()
+            if git_dir:
                 with open(os.path.join(git_dir, 'HEAD'), 'r', encoding='utf-8') as f:
                     head = f.read().strip()
                 if not head.startswith('ref:'):
@@ -370,11 +369,6 @@ print(json.dumps(out))
                     return head[:9] if self.commit_re.match(head) else None
                 ref = head[len('ref:'):].strip()
                 branch = ref[len('refs/heads/'):] if ref.startswith('refs/heads/') else ref
-                # a worktree keeps the branches in the git dir its commondir names
-                common_dir = git_dir
-                if os.path.isfile(os.path.join(git_dir, 'commondir')):
-                    with open(os.path.join(git_dir, 'commondir'), 'r', encoding='utf-8') as f:
-                        common_dir = os.path.join(git_dir, f.read().strip())
                 sha = None
                 ref_file = os.path.join(common_dir, *ref.split('/'))
                 if os.path.isfile(ref_file):
@@ -404,6 +398,152 @@ print(json.dumps(out))
             pass
         return None
 
+    def git_dirs(self)->tuple:
+        # the git dir of this clone (HEAD, index) and the common dir holding its refs and config, (None, None) out of a
+        # clone. A worktree or a submodule: .git is a file naming the real git dir, and a worktree keeps the branches
+        # and the config in the git dir its commondir names
+        git_dir = os.path.join(self.app_root, '.git')
+        if os.path.isfile(git_dir):
+            with open(git_dir, 'r', encoding='utf-8') as f:
+                gitdir = f.read().strip()
+            git_dir = os.path.join(self.app_root, gitdir[len('gitdir:'):].strip()) if gitdir.startswith('gitdir:') else None
+        if not git_dir or not os.path.isfile(os.path.join(git_dir, 'HEAD')):
+            return None, None
+        common_dir = git_dir
+        if os.path.isfile(os.path.join(git_dir, 'commondir')):
+            with open(os.path.join(git_dir, 'commondir'), 'r', encoding='utf-8') as f:
+                common_dir = os.path.join(git_dir, f.read().strip())
+        return git_dir, common_dir
+
+    def git_config(self, common_dir:str)->dict:
+        # the clone's config as {'section.subsection.key': value}, read without the git binary (see build_id()): git's
+        # own syntax, tab indented keys, quoted subsections ([remote "origin"]), a repeated key's last value wins
+        config = {}
+        section = ''
+        with open(os.path.join(common_dir, 'config'), 'r', encoding='utf-8', errors='replace') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line[0] in '#;':
+                    continue
+                header = re.match(r'\[\s*([\w.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]', line)
+                if header:
+                    section = header.group(1).lower() if header.group(2) is None else f'{header.group(1).lower()}.{header.group(2)}'
+                    continue
+                key, _, value = line.partition('=')
+                config[f'{section}.{key.strip().lower()}'] = value.strip().strip('"')
+        return config
+
+    def origin(self)->str|None:
+        # where a clone pulls from, the remote its branch tracks (else origin): upstream, fork (another repository on
+        # GitHub), mirror (another host: gitee, gitlab...) or local (a path, another clone on this machine). None out of
+        # a clone (docker, zip download, pip). The fork's owner and the mirror's host stay out: a GitHub account names a
+        # person, the report is anonymous. build_id() names the commit: a fork in step with upstream runs upstream's code
+        try:
+            git_dir, common_dir = self.git_dirs()
+            if not git_dir:
+                return None
+            config = self.git_config(common_dir)
+            with open(os.path.join(git_dir, 'HEAD'), 'r', encoding='utf-8') as f:
+                ref = f.read().strip()[len('ref:'):].strip()
+            branch = ref[len('refs/heads/'):] if ref.startswith('refs/heads/') else None
+            remote = config.get(f'branch.{branch}.remote', 'origin') if branch else 'origin'
+            url = (config.get(f'remote.{remote}.url') or config.get('remote.origin.url') or '').strip()
+            if not url:
+                return None
+            if url.lower().startswith('file://'):
+                return 'local'
+            # scheme://[user[:token]@]host[:port]/owner/name, else scp-like [user@]host:owner/name with a host of 2
+            # characters at least (C:\ and D:/ are Windows paths). No match: a path
+            match = re.match(r'^[a-z][a-z0-9+.-]*://(?:[^@/]*@)?([^/:]*)(?::\d*)?(/.*)?$', url, re.IGNORECASE) or re.match(r'^(?:[^@/]*@)?([^/:\\]{2,}):(.*)$', url)
+            if match is None:
+                return 'local'
+            host = match.group(1).lower()
+            path = (match.group(2) or '').strip('/').lower()
+            path = path[:-len('.git')] if path.endswith('.git') else path
+            # github in the host: www.github.com, ssh.github.com and ~/.ssh/config aliases (github-work:owner/name)
+            if 'github' not in host:
+                return 'mirror'
+            return 'upstream' if path == self.upstream_repo else 'fork'
+        except Exception:
+            return None
+
+    def modified(self)->list|None:
+        # the tracked python files changed in this clone, edited, deleted or left in a merge conflict: build_id() names
+        # the commit, not the code that ran. Crash report c6ec3a36ed76b215: SyntaxError at utils.py line 961 on
+        # main@5130b9c5e, whose utils.py compiles, the line edited in by hand. Read from .git/index without the git
+        # binary (see build_id()): a file whose size and mtime match its entry is unchanged (git's own shortcut), any
+        # other is hashed as a blob, its CRLF checkout (core.autocrlf on Windows) too. Only *.py: pip rewrites the
+        # tracked egg-info. A file skip-worktree (sparse checkout) or assume-unchanged is not looked at. None out of a clone
+        try:
+            git_dir, common_dir = self.git_dirs()
+            if not git_dir:
+                return None
+            algo = 'sha256' if self.git_config(common_dir).get('extensions.objectformat', '').lower() == 'sha256' else 'sha1'
+            hash_len = hashlib.new(algo).digest_size
+            with open(os.path.join(git_dir, 'index'), 'rb') as f:
+                data = f.read()
+            if data[:4] != b'DIRC':
+                return None
+            version, count = struct.unpack('>II', data[4:12])
+            if version not in [2, 3, 4]:
+                return None
+            # an entry: ctime, mtime, dev, ino, mode, uid, gid, size (32 bits each), object id, 16 bits of flags, then 16
+            # bits of extended flags in v3+ when flags has 0x4000, then the path
+            fixed = 40 + hash_len + 2
+            changed, pos, path = set(), 12, b''
+            for _ in range(count):
+                mtime, = struct.unpack('>I', data[pos + 8:pos + 12])
+                mode, = struct.unpack('>I', data[pos + 24:pos + 28])
+                size, = struct.unpack('>I', data[pos + 36:pos + 40])
+                oid = data[pos + 40:pos + 40 + hash_len]
+                flags, = struct.unpack('>H', data[pos + fixed - 2:pos + fixed])
+                start = pos + fixed
+                extended = 0
+                if version >= 3 and flags & 0x4000:
+                    extended, = struct.unpack('>H', data[start:start + 2])
+                    start += 2
+                if version == 4:
+                    # the previous path less N bytes (N an offset varint) plus this NUL-terminated suffix, no padding
+                    byte = data[start]
+                    start += 1
+                    strip = byte & 0x7f
+                    while byte & 0x80:
+                        byte = data[start]
+                        start += 1
+                        strip = ((strip + 1) << 7) + (byte & 0x7f)
+                    end = data.index(b'\0', start)
+                    path = path[:len(path) - strip] + data[start:end]
+                    pos = end + 1
+                else:
+                    # NUL padded to a multiple of 8 bytes from the entry start, one NUL at least
+                    end = data.index(b'\0', start)
+                    path = data[start:end]
+                    pos += (end - pos + 8) & ~7
+                name = path.decode('utf-8', errors='replace')
+                # 0x8000 assume-unchanged, extended 0x4000 skip-worktree and 0x2000 intent-to-add; regular files only
+                if not name.endswith('.py') or flags & 0x8000 or extended & 0x6000 or mode & 0o170000 != 0o100000:
+                    continue
+                # stage 1 to 3: a merge conflict
+                if (flags >> 12) & 3:
+                    changed.add(name)
+                    continue
+                file = os.path.join(self.app_root, *name.split('/'))
+                try:
+                    st = os.lstat(file)
+                    if st.st_size & 0xffffffff == size and int(st.st_mtime) == mtime:
+                        continue
+                    with open(file, 'rb') as f:
+                        content = f.read()
+                except OSError:
+                    changed.add(name)
+                    continue
+                if all(hashlib.new(algo, b'blob %d\0' % len(c) + c).digest() != oid for c in {content, content.replace(b'\r\n', b'\n')}):
+                    changed.add(name)
+            changed = sorted(changed)
+            return changed[:self.max_modified] + ([f'... {len(changed) - self.max_modified} more'] if len(changed) > self.max_modified else [])
+        except Exception:
+            return None
+
     def package_versions(self)->dict:
         packages = {}
         for name in self.packages:
@@ -430,7 +570,8 @@ print(json.dumps(out))
                 pass
             self.system = dict(
                 platform=platform.platform(), machine=platform.machine(), python=platform.python_version(),
-                build=self.build_id(), script_mode=self.script_mode, in_docker=os.environ.get('IN_DOCKER') == '1' or os.path.exists('/.dockerenv'),
+                build=self.build_id(), origin=self.origin(), modified=self.modified(), script_mode=self.script_mode,
+                in_docker=os.environ.get('IN_DOCKER') == '1' or os.path.exists('/.dockerenv'),
                 cpu_count=os.cpu_count(), ram_gb=ram_gb, device_info={}, gpus=self.gpu_list(),
                 env={k: os.environ[k] for k in self.env_keys if os.environ.get(k)}, packages={}
             )
