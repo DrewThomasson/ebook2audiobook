@@ -1215,9 +1215,10 @@ default_engine_settings = {
 # with a lower peak; load_by_language: load options per language (one package per language);
 # speaker_label: VibeVoice reads only "Speaker N:" script lines; espeak: the family phonemizes through e2a's eSpeak-ng,
 # given as "env" (Kokoro: AUDIOCPP_ESPEAK_LIBRARY / AUDIOCPP_ESPEAK_DATA) or "session" (its <family>.espeak_library_path /
-# <family>.espeak_data_path session options); session_files: {session option: {"repo", "revision", "files"}}, files
-# downloaded beside the model's and given to that session option as their folder, left out when they cannot be had
-# (GigaEdge: the dictionaries its GGUF does not carry);
+# <family>.espeak_data_path session options); session_files: {session option: {"repo", "revision", "files", "file",
+# "required"}}, files downloaded beside the model's and given to that session option as their folder (file: True, as the
+# path of the first one), left out when they cannot be had unless required (GigaEdge: the dictionaries its GGUF does not
+# carry; MioTTS: the MioCodec decoder, without which the server does not start);
 # devices: the e2a devices it runs on (native_devices when absent); min_version: the oldest audio.cpp release with the
 # family (audiocpp_packages "version"); min_version_by_language: a newer one for some of its languages only, so the
 # others still run on older packages (e2a's own builds);
@@ -1279,7 +1280,10 @@ audiocpp_families = {
     TTS_ENGINES['MAGPIE_TTS']: {"family": "magpie_tts", "languages": {"ara": "ar-MSA", "deu": "de", "eng": "en", "spa": "es", "fra": "fr", "hin": "hi", "ita": "it", "kor": "ko", "por": "pt-BR", "vie": "vi", "zho": "zh"}, "clone": False, "voice_ids": {"*": "Aria"}, "samplerate": 22050, "rating": {"VRAM": 2, "CPU": 3, "RAM": 4, "Realism": 4}},
     # voice designed from a description (required by the model), converted by Seed-VC when a voice file is picked
     TTS_ENGINES['MAYA1']: {"family": "maya1", "languages": {"eng": "en"}, "clone": False, "request": {"instruct": "Calm adult narrator with a neutral American accent, warm timbre and steady audiobook pacing."}, "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 5}},
-    TTS_ENGINES['MIOTTS']: {"family": "miotts", "languages": {"eng": "", "jpn": ""}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 44100, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 4}},
+    # its tokens decode through MioCodec, a model of its own the GGUF does not carry: given as the codec_model_path session
+    # option (audio.cpp's own example: the q8_0 GGUF), else the server stops on its default audiocpp-gguf/MioCodec-25Hz-
+    # 44.1kHz-v2 folder, which e2a never downloads ("model path does not exist")
+    TTS_ENGINES['MIOTTS']: {"family": "miotts", "languages": {"eng": "", "jpn": ""}, "clone": True, "ref_text": None, "ref_fallback": {}, "session_files": {"miotts.codec_model_path": {"repo": audiocpp_repo, "files": ["MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-q8_0.gguf"], "file": True, "required": True}}, "samplerate": 44100, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 4}},
     # the language goes verbatim into the prompt template: "" lets the model detect it
     TTS_ENGINES['MOSS_TTS_LOCAL']: {"family": "moss_tts_local", "languages": {"ara": "", "ces": "", "dan": "", "deu": "", "ell": "", "eng": "", "spa": "", "fas": "", "fin": "", "fra": "", "heb": "", "hin": "", "hun": "", "ita": "", "jpn": "", "kor": "", "mkd": "", "zlm": "", "nld": "", "pol": "", "por": "", "ron": "", "rus": "", "swe": "", "swh": "", "tha": "", "tgl": "", "fil": "", "tur": "", "vie": "", "yue": "", "zho": ""}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 4}},
     TTS_ENGINES['MOSS_TTS_NANO']: {"family": "moss_tts_nano", "languages": {"ara": "", "ces": "", "dan": "", "deu": "", "ell": "", "eng": "", "spa": "", "fas": "", "fra": "", "hun": "", "ita": "", "jpn": "", "kor": "", "pol": "", "por": "", "rus": "", "swe": "", "tur": "", "zho": ""}, "clone": True, "ref_text": "optional", "ref_fallback": {}, "samplerate": 48000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 3}},

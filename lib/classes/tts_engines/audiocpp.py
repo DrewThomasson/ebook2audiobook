@@ -108,11 +108,15 @@ class AudioCpp(TTSUtils):
             self.session_options = dict(self.family_cfg['session'])
             for option, data in self.family_cfg['session_files'].items():
                 # files the GGUF does not carry, given to the session option as their folder (gigaedge_tts: its CC BY-SA
-                # dictionaries). The model runs without them: left out, with a note, when they cannot be had (offline)
+                # dictionaries) or as the first one's path (miotts: its MioCodec decoder). Optional ones are left out, with
+                # a note, when they cannot be had (offline); a required one stops here, the server would not start without it
                 try:
                     data_paths = [hf_download(progress_bar, msg, repo_id=data['repo'], filename=f, revision=data.get('revision'), cache_dir=self.cache_dir, local_dir=os.path.join(self.cache_dir, 'audiocpp', data['repo'].replace('/', '--'))) for f in data['files']]
-                    self.session_options[option] = os.path.dirname(os.path.abspath(data_paths[0]))
+                    data_path = os.path.abspath(data_paths[0])
+                    self.session_options[option] = data_path if data.get('file') else os.path.dirname(data_path)
                 except Exception as e:
+                    if data.get('required'):
+                        raise
                     print(f'{tts_engine}: {option} left out, {", ".join(os.path.basename(f) for f in data["files"])} not available: {e}')
             # the model cannot stay resident whole in the free memory (VRAM, RAM on CPU), 1 GB kept for its compute buffers:
             # the family's memory savers from the start (DramaBox: 17.6 GiB of weights, 11 GB free on a 16 GB Mac). Those an
