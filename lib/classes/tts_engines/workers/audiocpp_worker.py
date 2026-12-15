@@ -35,6 +35,10 @@ backtrace_line = re.compile(r'\((?:[^()\s]*\+0x[0-9a-fA-F]+)?\)\s*\[0x[0-9a-fA-F
 # printed reads as that (crash report 403420e07188f51f)
 ntstatus_names = {0xC0000005: 'access violation', 0xC000001D: 'illegal instruction', 0xC00000FD: 'stack overflow', 0xC0000135: 'DLL not found', 0xC0000374: 'heap corruption', 0xC0000409: 'abort / uncaught C++ exception'}
 
+# a backend out of memory, lowercase: Metal "Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)",
+# CUDA "out of memory", Vulkan "ErrorOutOfDeviceMemory" / "VK_ERROR_OUT_OF_DEVICE_MEMORY", ggml "failed to allocate"
+oom_marks = ('out of memory', 'outofmemory', 'outofdevicememory', 'out_of_device_memory', 'insufficient memory', 'insufficient_memory', 'failed to allocate')
+
 def exit_label(code:int|None)->str:
     # the server's exit code as a cause: a POSIX signal by name (-9 SIGKILL: the kernel's OOM killer, -6 SIGABRT: a
     # GGML_ASSERT or CUDA error abort, -11 SIGSEGV), a Windows NTSTATUS in hex with its name when known
@@ -153,7 +157,7 @@ def main()->int:
         except Exception as e:
             job = None
             sys.stderr.write(f'audiocpp worker: no job object guard ({e})\n')
-    state = {'tail': [], 'readers': [], 'warned': set()}
+    state = {'tail': [], 'readers': [], 'warned': set(), 'oom': None}
     def drain(stream)->None:
         # stdout and stderr both go on to e2a's log; read to the end or a full pipe blocks the server
         for raw in iter(stream.readline, b''):
@@ -168,6 +172,10 @@ def main()->int:
             # the CPU-backend notice printed at every start and backtrace frames are no cause: keep them out of the error tail
             if not line.startswith('audio.cpp is optimized for CUDA') and not backtrace_line.search(line):
                 state['tail'] = (state['tail'] + [line])[-15:]
+            # an HTTP 500 names only the stage that failed ("DramaBox prompt connector graph compute failed"): the backend's
+            # out of memory line printed during the request is its cause
+            if any(mark in line.lower() for mark in oom_marks):
+                state['oom'] = line
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy: HTTP_PROXY would catch 127.0.0.1
     server = None
     def stop_server()->None:
@@ -423,6 +431,7 @@ def main()->int:
             if req.get('op') != (vc_op if args.vc_only else 'tts'):
                 proto.write(json.dumps({'ok': False, 'error': f"unknown op {req.get('op')!r}", 'oom': False}) + '\n')
                 continue
+            state['oom'] = None
             try:
                 if server.poll() is not None:
                     tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
@@ -514,8 +523,11 @@ def main()->int:
                         reader.join(timeout=1)
                     tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
                     error += f' | audiocpp_server exited ({exit_label(server.poll())})' + (f': {tail}' if tail else '')
+                if state['oom'] and state['oom'] not in error:
+                    # last, so the engine's alert (_crash_cause) names it
+                    error += f" | {state['oom']}"
                 lowered = error.lower()
-                reply = {'ok': False, 'error': error, 'oom': any(s in lowered for s in ('out of memory', 'failed to allocate', 'insufficient_memory')), 'server_exited': server.poll() is not None, 'runaway': any(s in error for s in runaway_errors)}
+                reply = {'ok': False, 'error': error, 'oom': any(mark in lowered for mark in oom_marks), 'server_exited': server.poll() is not None, 'runaway': any(s in error for s in runaway_errors)}
             proto.write(json.dumps(reply) + '\n')
         return 0
     finally:
