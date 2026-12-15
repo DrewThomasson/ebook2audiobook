@@ -19,13 +19,10 @@
 # sentence, its built-in voice ones included. Audio is read with soundfile, never torchaudio.load (torchcodec, see
 # components/sitecustomize.py)
 import os, sys, json, shutil, argparse, faulthandler
+from worker_helpers import stdout_to_stderr
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so coqui's logs, tqdm and C extensions
-    # can never write into the reply stream
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()

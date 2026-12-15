@@ -1,5 +1,5 @@
 # Runs inside lib/classes/tts_engines/venvs/chattts, never inside e2a's python_env:
-# it must not import anything from e2a. Driven by SubprocessPipe(keep_alive=True).
+# it must not import anything from e2a, worker_helpers.py beside it aside. Driven by SubprocessPipe(keep_alive=True).
 #
 # protocol (one JSON object per line):
 #   stdout <- {"ready": true, "samplerate": 24000, "device": "..."} once loaded
@@ -18,13 +18,11 @@
 # codes as spk_smp, its transcript as txt_smp), with the reference encoded and transcribed once per voice instead of
 # at every sentence. A voice it cannot clone (no English or Chinese speech in it) is refused: e2a stops there
 import os, sys, re, json, argparse, hashlib, gc, logging, faulthandler
+from typing import Callable
+from worker_helpers import stdout_to_stderr, torch_shims
 
 def main()->int:
-    # the protocol owns a private copy of fd 1; fd 1 itself is pointed at stderr so
-    # upstream's prints, tqdm and C extensions can never write into the reply stream.
-    proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
-    os.dup2(2, 1)
-    sys.stdout = sys.stderr
+    proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
     parser = argparse.ArgumentParser()
@@ -53,33 +51,7 @@ def main()->int:
             open(model_marker, 'w').close()
         import numpy as np
         import torch
-        # E2A_XPU_UNUSABLE: e2a found torch xpu cannot run on this Intel GPU (unsupported iGPU, driver too old). Its
-        # device count is a Windows access violation in the SYCL runtime, and transformers asks it at import, CPU
-        # sessions included. Set here too: a distro python's own sitecustomize.py comes first and hides the venv's copy
-        if os.environ.get('E2A_XPU_UNUSABLE') == '1' and hasattr(torch, 'xpu'):
-            torch.xpu.device_count = lambda: 0
-            torch.xpu.is_available = lambda: False
-        # E2A_CUDA_UNUSABLE / E2A_ROCM_UNUSABLE: e2a found torch cannot run on the NVIDIA / AMD GPUs (their GPU test
-        # failed, hung or killed the probe). Code that picks 'cuda' whenever torch.cuda.is_available() says yes stays on
-        # the CPU. Set here too, like above; each flag hides only the torch it was set for
-        if os.environ.get('E2A_ROCM_UNUSABLE' if getattr(torch.version, 'hip', None) else 'E2A_CUDA_UNUSABLE') == '1':
-            torch.cuda.device_count = lambda: 0
-            torch.cuda.is_available = lambda: False
-        import torch.distributed
-        if not torch.distributed.is_available():
-            # torch built without distributed support (USE_DISTRIBUTED=0: the jetson wheels, e2a's macOS builds):
-            # vector_quantize_pytorch (ChatTTS' DVAE quantizer) imports torch.distributed.nn, which takes group and
-            # ReduceOp from torch.distributed and asks torch.distributed.rpc whether it is available, and its
-            # residual_fsq.py calls is_initialized() at run time; single-process inference only needs them to exist
-            import types
-            try:
-                # importable without distributed support, it then reports itself unavailable
-                import torch.distributed.rpc
-            except Exception:
-                torch.distributed.rpc = types.SimpleNamespace(is_available=lambda: False)
-            for attr, value in (('group', types.SimpleNamespace(WORLD=None)), ('ReduceOp', types.SimpleNamespace(SUM='sum', AVG='avg', PRODUCT='product', MIN='min', MAX='max')), ('is_initialized', lambda: False), ('get_rank', lambda: 0), ('get_world_size', lambda: 1)):
-                if not hasattr(torch.distributed, attr):
-                    setattr(torch.distributed, attr, value)
+        torch_shims(torch)
         import soundfile as sf
         import soxr
         import ChatTTS
@@ -114,6 +86,17 @@ def main()->int:
         # here instead of speaking noise
         if not chat.load(source='custom', custom_path=args.model_dir, device=model_device, compile=False):
             raise RuntimeError(f'the ChatTTS files in {args.model_dir} do not match upstream\'s checksums: delete that folder to download them again')
+        if model_device.type == 'mps':
+            # upstream keeps the GPT on the cpu there and its embedding tables (Embed) on mps: from the second token on,
+            # GPT.generate looks each sampled token up from ids moved to the GPT's device (model_input.input_ids.to(
+            # device_gpt)), a cpu index into an mps table, which torch's MPS index_select kernel refuses: "Passed CPU
+            # tensor to MPS op" (mtl_setBuffer takes a cpu scalar only). The ids go to the table's device first; the
+            # embeddings then reach the GPT's device as upstream moves them (model_input.to(device_gpt))
+            def on_table_device(table:torch.nn.Embedding)->Callable:
+                return lambda ids: table(ids.to(table.weight.device))
+
+            chat.gpt.emb_code = [on_table_device(table) for table in chat.embed.emb_code]
+            chat.gpt.emb_text = on_table_device(chat.embed.emb_text)
         sampling_rate = int(chat.config.vocos.feature_extractor.init_args.sample_rate)
         # the host copies the other models were loaded through, back to the system before the first sentence
         gc.collect()
