@@ -121,7 +121,8 @@ print(json.dumps(out))
 
     def install(self, url:str, version:str, script_mode:str, reports_dir:str, voices_dir:str, enabled:bool)->bool:
         url = (url or '').strip()
-        if not enabled or not url.startswith('https://'):
+        # nothing from a fork (see origin()): its code is not upstream's, and every report mails the maintainer
+        if not enabled or not url.startswith('https://') or self.origin() == 'fork':
             return False
         self.url = url
         self.version = version
