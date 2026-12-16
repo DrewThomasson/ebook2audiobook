@@ -936,7 +936,7 @@ We accept any kind of hardware to test our development like:
 - Nvidia supporting cuda >= 11.8
 - XPU intel cards
 - ROCm AMD cards supporting ROCm >=5.7
-- Laptop HP Studio/Fury G10/G11
+- Laptop HP Fury G10/G11 or Dell 7780 I7 or I9
 
 ## Credits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- A deep learning toolkit for Text-to-Speech, battle-tested in research and production.

@@ -7,23 +7,6 @@ on:
         type: boolean
         description: 'Wipe & Re-Install E2A'
 
-  pull_request:
-    branches:
-      - main
-    types:
-      - opened
-      - synchronize
-      - reopened
-    paths-ignore:
-      - CODE_OF_CONDUCT.md
-      - LICENSE
-      - README.md
-      - readme/**
-      - dockerfiles/**
-      - Notebooks/**
-      - .github/workflows/stale.yml
-      - .github/workflows/custom-command.yml
-
   release:
     types:
       - published
