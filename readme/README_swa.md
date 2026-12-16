@@ -936,7 +936,7 @@ Tunakubali aina yoyote ya maunzi ili kujaribu maendeleo yetu kama vile:
 - Nvidia kusaidia cuda >= 11.8
 - Kadi za intel za XPU
 - Kadi za AMD za Rocm zinazounga mkono Rocm >=5.7
-- Kompyuta mpakato ya HP Studio/Fury G10/G11
+- Kompyuta mpakato ya HP Fury G10/G11 au Dell 7780 I7 au I9
 
 ## Credits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Zana ya kujifunza kwa kina kwa ajili ya Maandishi-kwa-maongezi, iliyojaribiwa katika utafiti na uzalishaji.

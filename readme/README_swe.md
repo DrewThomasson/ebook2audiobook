@@ -936,7 +936,7 @@ Vi tar emot alla typer av hårdvara för att testa vår utveckling, till exempel
 - Nvidia stödjande cuda >= 11,8
 - XPU-intelkort
 - ROCm AMD-kort som stöder ROCm >=5,7
-- Bärbar dator HP Studio/Fury G10/G11
+- Bärbar dator HP Fury G10/G11 eller Dell 7780 I7 eller I9
 
 ## Omfang
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) - En djupinlärningsverktygslåda för text-till-tal, stridstestad inom forskning och produktion.

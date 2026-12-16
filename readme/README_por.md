@@ -936,7 +936,7 @@ Aceitamos qualquer tipo de hardware para testar o nosso desenvolvimento, como:
 - Nvidia cuda de suporte >= 11,8
 - Cartões XPU Intel
 - Placas AMD ROCm que suportam ROCm >=5,7
-- Notebook HP Studio/Fury G10/G11
+- Notebook HP Fury G10/G11 ou Dell 7780 I7 ou I9
 
 ## Créditos
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Um kit de ferramentas de aprendizado profundo para conversão de texto em fala, testado em pesquisas e na produção.

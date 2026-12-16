@@ -936,7 +936,7 @@ Geliştirmemizi test etmek için her türlü donanımı kabul ediyoruz, örneği
 - NVIDIA destek Cuda >= 11.8
 - XPU bilgi kartları
 - ROCm >=5.7 destekleyen ROCm AMD kartları
-- HP Studio/Fury G10/G11 Dizüstü Bilgisayar
+- HP Fury G10/G11 veya Dell 7780 I7 veya I9 dizüstü bilgisayar
 
 ## Kredi
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Araştırma ve üretimde kendini kanıtlamış, metinden konuşmaya yönelik bir derin öğrenme araç seti.

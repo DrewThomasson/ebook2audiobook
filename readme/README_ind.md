@@ -936,7 +936,7 @@ Kami menerima segala jenis perangkat keras untuk menguji pengembangan kami seper
 - Nvidia penunjang cuda >= 11,8
 - Kartu intel XPU
 - Kartu AMD ROCm mendukung ROCm >=5,7
-- Laptop HP Studio/Fury G10/G11
+- Laptop HP Fury G10/G11 atau Dell 7780 I7 atau I9
 
 ## Kredit
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Toolkit pembelajaran mendalam untuk Teks-ke-Ucapan, yang telah teruji dalam penelitian dan produksi.

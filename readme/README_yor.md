@@ -936,7 +936,7 @@ A gba irú ohun-èlò èyíkéyìí láti dán ìdàgbàsókè wa wò bíi:
 - Nvidia ṣe àtìlẹyìn cuda >= 11.8
 - Àwọn káàdì XPU intel
 - Àwọn káàdì ROCm AMD tí ó ń ṣètìlẹ́yìn fún ROCm >=5.7
-- Kọ̀ǹpútà alágbèéká HP Studio/Fury G10/G11
+- Kọ̀ǹpútà alágbèéká HP Fury G10/G11 tàbí Dell 7780 I7 tàbí I9
 
 ## Awọn kirediti
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Ohun èlò ìkẹ́kọ̀ọ́ tó jinlẹ̀ fún Text-to-Speech, tí a dán wò nínú ìwádìí àti ìṣẹ̀dá.

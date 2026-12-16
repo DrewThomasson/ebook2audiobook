@@ -936,7 +936,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - Nvidia поддерживает cuda >= 11,8
 - Карты XPU Intel
 - Карты ROCm AMD, поддерживающие ROCm >=5,7
-- Ноутбук HP Studio/Fury G10/G11
+- Ноутбук HP Fury G10/G11 или Dell 7780 I7 или I9
 
 ## З.е.
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Инструментарий глубокого обучения для преобразования текста в речь, проверенный в бою в исследованиях и производстве.

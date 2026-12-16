@@ -936,7 +936,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - انویدیا از کودا = 11.8 پشتیبانی می‌کند
 - کارت‌های اینتل XPU
 - کارت‌های گرافیک ROCm AMD که از ROCm =5.7 پشتیبانی می‌کنند
-- لپ‌تاپ HP مدل Studio/Fury G10/G11
+- لپ‌تاپ HP Fury G10/G11 یا Dell 7780 I7 یا I9
 
 ## قیمت
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS)] -- یک جعبه ابزار یادگیری عمیق برای تبدیل متن به گفتار، که در تحقیقات و تولید، آزمایش خود را پس داده است.

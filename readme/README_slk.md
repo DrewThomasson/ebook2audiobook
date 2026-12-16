@@ -936,7 +936,7 @@ Prijímame akýkoľvek druh hardvéru na testovanie nášho vývoja, ako naprík
 - Nvidia podporujúca cuda >= 11,8
 - XPU Intel karty
 - Karty ROCm AMD podporujúce ROCm >=5,7
-- Notebook HP Studio/Fury G10/G11
+- Notebook HP Fury G10/G11 alebo Dell 7780 I7 alebo I9
 
 ## Poďakovanie
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Sada nástrojov na hlboké učenie pre Text-to-Speech, testovaná v boji vo výskume a výrobe.
