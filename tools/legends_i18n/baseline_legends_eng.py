@@ -449,6 +449,7 @@ legends = {
     'error_step_failed': '{step} failed! {e}',
     'msg_crash_reports_on': 'Crash reports: ON (anonymized, sent to the maintainer). Disable with DO_NOT_TRACK=1 or bug_report_enabled = False in lib/conf.py',
     'msg_crash_report_sent': 'Crash report sent: {fingerprint} {location}',
+    'msg_crash_report_foreign_module': '{module} is loaded from {path}, outside ebook2audiobook and its python environment (a folder in PYTHONPATH?): no crash report sent. Take that folder off the module search path, then start ebook2audiobook again.',
     'msg_device_info_write_failed': 'Warning: could not write .device_info.json: {e}',
     'msg_jetpack_unknown': 'Unrecognized JetPack version. Falling back to CPU.',
     'msg_jetpack_old': 'JetPack too old (L4T {version}). Please upgrade to JetPack 6+. Falling back to CPU.',
