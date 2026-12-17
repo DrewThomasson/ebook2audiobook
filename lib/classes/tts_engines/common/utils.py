@@ -208,6 +208,27 @@ def tqdm_progress(label:str)->Any:
             return throttled
     return TqdmProgress()
 
+# libsndfile's SF_ERR_SYSTEM, soundfile's LibsndfileError.code when the OS refused the file
+sndfile_system_error = 2
+# the OS refusing a write for lack of room: bytes or inodes (ENOSPC both) or the user's quota (EDQUOT, POSIX only)
+disk_full_errnos = {errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC)}
+
+def sndfile_os_error(path:str, e:BaseException)->OSError|None:
+    # the OSError behind libsndfile's bare "System error." (crash report 47b2639ddb37fd5a): soundfile keeps libsndfile's
+    # error code, not the errno, so a folder removed, inodes or a quota used up, a read-only remount and too many open
+    # files all read the same. The same open again gives the errno, None when it succeeds now or e is another error
+    if getattr(e, 'code', None) != sndfile_system_error:
+        return None
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666))
+    except OSError as os_error:
+        return os_error
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return None
+
 class TTSUtils:
 
     # Engines without a voice-conversion stage (bark, tortoise, yourtts, xtts)
@@ -1346,19 +1367,29 @@ class TTSUtils:
                         os.remove(tmp_path)
                     except OSError:
                         pass
+                folder = os.path.dirname(path)
                 # libsndfile reports a full disk as a bare "System error." or as a short write (the AssertionError
-                # above): tell it by the space left on the target drive (a sentence file is a few MB at most, so
-                # below 100 MB the write failed for lack of space)
-                try:
-                    disk_full = shutil.disk_usage(os.path.dirname(path)).free < 100 * 1024 ** 2
-                except OSError:
-                    disk_full = False
+                # above). The open refused: its errno says it (no space, inodes or quota used up). A short write: the
+                # space left on the target drive (a sentence file is a few MB at most, so below 100 MB the write
+                # failed for lack of space)
+                os_error = sndfile_os_error(tmp_path, e)
+                if os_error is not None:
+                    disk_full = os_error.errno in disk_full_errnos
+                else:
+                    try:
+                        disk_full = shutil.disk_usage(folder).free < 100 * 1024 ** 2
+                    except OSError:
+                        disk_full = False
                 if disk_full:
-                    raise OSError(errno.ENOSPC, legends['error_disk_full_audio'].format(dir=os.path.dirname(path))) from e
+                    raise OSError(errno.ENOSPC, legends['error_disk_full_audio'].format(dir=folder)) from e
                 # soundfile's short-write guard raises a bare AssertionError('') (the assert has no message), so
                 # f'... {e}' alone reaches the bug tracker as an empty 'audio_save(...): '. Name the exception type
                 # and add a hint when it carries no message of its own; str(e) is kept verbatim when it does
                 detail = str(e).strip() or f'{type(e).__name__}: libsndfile wrote fewer bytes than expected (disk full, quota, or a truncated/temp filesystem)'
+                if os_error is not None:
+                    # the folder gone: removed during the conversion, the block's earlier sentences were saved in it
+                    cause = f'{folder} no longer exists, removed during the conversion' if os_error.errno == errno.ENOENT and not os.path.isdir(folder) else os_error.strerror
+                    detail = f'{detail} ({cause})'
                 raise RuntimeError(f'audio_save({path}): {detail}') from e
             os.replace(tmp_path, path)
         except OSError as e:
@@ -1368,9 +1399,9 @@ class TTSUtils:
                     os.remove(tmp_path)
                 except OSError:
                     pass
-            # ENOSPC can also hit on a filesystem with inodes/quota exhausted: keep it an OSError(ENOSPC) so the
-            # caller's disk-full handling (core.py catches errno.ENOSPC) still sees it
-            if e.errno == errno.ENOSPC:
+            # a quota used up (EDQUOT) is a full disk too: keep it an OSError(ENOSPC) so the caller's disk-full
+            # handling (core.py catches errno.ENOSPC) and the bug reporter's still see it
+            if e.errno in disk_full_errnos:
                 raise OSError(errno.ENOSPC, legends['error_disk_full_audio'].format(dir=os.path.dirname(path))) from e
             raise RuntimeError(f'audio_save({path}): {e}') from e
         return True
