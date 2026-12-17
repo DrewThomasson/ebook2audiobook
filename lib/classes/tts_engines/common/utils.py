@@ -77,6 +77,11 @@ def gpu_fault_alert(device:str)->str|None:
         return None
     return legends['error_gpu_fault'].format(error=gpu_fault_state['error'], device=device.upper())
 
+class NonFiniteLogits(RuntimeError):
+    # raised by TTSUtils._finite_logits_guard() in place of torch.multinomial()'s own check: a plain error that leaves
+    # the GPU context of the process usable
+    pass
+
 def format_timestamp(seconds:float)->str:
     m, s = divmod(seconds, 60)
     h, m = divmod(m, 60)
@@ -921,6 +926,33 @@ class TTSUtils:
             out['num_beams'] = max(int(out['num_beams']), 1)
         return out
 
+    def _finite_logits_guard(self)->Any:
+        # logits_processor for the XTTS GPT's hf generate(). It samples with torch.multinomial(), which checks the
+        # probabilities with _assert_async: a RuntimeError on CPU, a device-side assert on CUDA / ROCm, the sticky
+        # error that loses the GPU context of the whole process (gpu_fault_re, the alert asking to restart), reported
+        # by a later innocent op (crash reports like de318b729a075baa: a GPT2 addmm). _xtts_inference()'s fp32 retry
+        # on 'probability tensor' never got it on a GPU. generate() runs custom processors before the temperature /
+        # top-k / top-p warpers: a row whose max is not finite (a NaN, a +inf or not one finite logit) gives softmax a
+        # NaN, so it raises here before any kernel samples it. One sync per step, generate() syncs per step anyway
+        import torch
+        from transformers import LogitsProcessorList
+        step = [0]
+
+        def finite_logits(input_ids:'torch.LongTensor', scores:'torch.FloatTensor')->'torch.FloatTensor':
+            step[0] += 1
+            if not bool(torch.isfinite(scores.amax(dim=-1)).all()):
+                error = f'GPT gave non-finite logits (nan / inf) at step {step[0]}'
+                raise NonFiniteLogits(error)
+            return scores
+
+        return LogitsProcessorList([finite_logits])
+
+    def _finite_latents(self, gpt_cond_latent:Any, speaker_embedding:Any)->bool:
+        # XTTS get_conditioning_latents(sound_norm_refs=True) divides the voice by its peak: a voice of digital silence
+        # (demucs vocals of a clip without speech) or with NaN samples gives NaN latents, then NaN logits at step 1
+        import torch
+        return bool(torch.isfinite(gpt_cond_latent).all()) and bool(torch.isfinite(speaker_embedding).all())
+
     def _xtts_inference(self, engine:Any, device:str, text:str, gpt_cond_latent:Any, speaker_embedding:Any, params:dict)->dict|bool:
         import torch
         device_type = torch.device(device).type
@@ -940,11 +972,13 @@ class TTSUtils:
                             language=self.language_iso1,
                             gpt_cond_latent=gpt_cond_latent,
                             speaker_embedding=speaker_embedding,
+                            logits_processor=self._finite_logits_guard(),
                             **params,
                         )
             except RuntimeError as e:
+                # on CUDA the sampler's own 'probability tensor' error is a device-side assert: only the guard gets here
                 msg = str(e).lower()
-                if 'probability tensor' not in msg and 'nan' not in msg and 'inf' not in msg:
+                if not isinstance(e, NonFiniteLogits) and 'probability tensor' not in msg and 'nan' not in msg and 'inf' not in msg:
                     raise
                 error = f'_xtts_inference() {dtype} sampling collapsed ({e}); retrying in float32'
                 print(error)
@@ -1051,7 +1085,7 @@ class TTSUtils:
                         # pin both to the compute device in fp32 before the GPT sees them.
                         gpt_cond_latent = self._tensor_type(gpt_cond_latent).to(device=device, dtype=torch.float32)
                         speaker_embedding = self._tensor_type(speaker_embedding).to(device=device, dtype=torch.float32)
-                        if not (torch.isfinite(gpt_cond_latent).all() and torch.isfinite(speaker_embedding).all()):
+                        if not self._finite_latents(gpt_cond_latent, speaker_embedding):
                             error = f'_check_xtts_builtin_speakers() error: non-finite conditioning latents for {speaker}'
                             print(error)
                             return False
