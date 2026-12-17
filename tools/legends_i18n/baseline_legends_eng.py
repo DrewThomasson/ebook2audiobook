@@ -667,6 +667,7 @@ legends = {
     'error_phonon_cpu_flags': '{engine} needs a CPU with AVX2, FMA and F16C (missing: {flags}). Please select another TTS engine.',
     'error_chattts_voice_language': '{engine} only clones a voice file speaking English or Chinese, and {voice} speaks {language}. Please select another voice file.',
     'error_chattts_voice_no_speech': '{engine} only clones a voice file speaking English or Chinese, and no speech was heard in {voice}. Please select another voice file.',
+    'error_xtts_voice_latents': '{engine} cannot clone {voice}: the file gives no usable voice print (silent or damaged audio). Please select another voice file.',
     'gr_ui_language': 'Interface language',
     'gr_ui_language_auto': 'Auto (browser)',
     'gr_theme': 'Theme',
