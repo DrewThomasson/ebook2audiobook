@@ -936,7 +936,7 @@ Accettiamo qualsiasi tipo di hardware per testare il nostro sviluppo, come:
 - Nvidia Supporting cuda >= 11,8
 - Schede intel XPU
 - Schede ROCm AMD che supportano ROCm >=5,7
-- Laptop HP Studio/Fury G10/G11
+- Laptop HP Fury G10/G11 o Dell 7780 I7 o I9
 
 ## Crediti
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Un toolkit di deep learning per la sintesi vocale, collaudato nella ricerca e nella produzione.

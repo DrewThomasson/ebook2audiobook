@@ -936,7 +936,7 @@ Prihvaćamo bilo koju vrstu hardvera za testiranje našeg razvoja, kao što su:
 - Nvidia s podrškom za CUDA >= 11.8
 - XPU kartice Intel
 - ROCm AMD kartice koje podržavaju ROCm >=5.7
-- Prijenosno računalo HP Studio/Fury G10/G11
+- Prijenosno računalo HP Fury G10/G11 ili Dell 7780 I7 ili I9
 
 ## Credits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Alat za duboko učenje za pretvaranje teksta u govor, testiran u istraživanju i proizvodnji.

@@ -936,7 +936,7 @@ We accepteren elk soort hardware om onze ontwikkeling te testen, zoals:
 - Nvidia ondersteunende cuda >= 11,8
 - XPU INTEL-kaarten
 - ROCm AMD-kaarten die ROCm ondersteunen >=5,7
-- Laptop HP Studio/Fury G10/G11
+- Laptop HP Fury G10/G11 of Dell 7780 I7 of I9
 
 ## Dankwoord
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Een deep learning-toolkit voor tekst-naar-spraak, beproefd in onderzoek en productie.

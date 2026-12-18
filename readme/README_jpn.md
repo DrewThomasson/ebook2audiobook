@@ -936,7 +936,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - CUDAをサポートするNVIDIA >= 11.8
 - XPUインテルカード
 - ROCmをサポートするROCm AMDカード>= 5.7
-- ノートパソコンHP Studio/Fury G10/G11
+- ノートパソコンHP Fury G10/G11またはDell 7780 I7またはI9
 
 ## クレジット
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- テキスト読み上げ用の深層学習ツールキット。研究および実稼働環境で実績あり。

@@ -936,7 +936,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - Nvidia सपोर्टिंग cuda >= 11.8
 - XPU इंटेल कार्ड
 - ROCm AMD कार्ड ROCm को सपोर्ट करते हैं >=5.7
-- लैपटॉप HP स्टूडियो/फ़्यूरी G10/G11
+- लैपटॉप HP Fury G10/G11 या Dell 7780 I7 या I9
 
 ## क्रेडिट
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- टेक्स्ट-टू-स्पीच के लिए एक डीप लर्निंग टूलकिट, जिसका रिसर्च और प्रोडक्शन में खूब परीक्षण किया गया है।

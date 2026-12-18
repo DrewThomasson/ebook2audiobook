@@ -936,7 +936,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - Nvidia supporting cuda > = 11.8
 - XPU INTEL CARDS
 - ROCm > = 5.7을 지원하는 ROCm AMD 카드
-- HP Studio/Fury G10/G11 노트북
+- 노트북 HP Fury G10/G11 또는 Dell 7780 I7 또는 I9
 
 ## 크레디트
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- 연구 및 실제 제작 과정에서 검증된 TTS(텍스트-음성 변환)용 딥러닝 툴킷.
