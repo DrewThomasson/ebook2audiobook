@@ -110,6 +110,8 @@ print(json.dumps(out))
         self.rules = []
         self.redact = []
         self.sent = set()
+        # module paths foreign_import() named already
+        self.foreign = set()
         self.selftest = None
         self.interrupted = False
         self.exiting = False
@@ -252,7 +254,7 @@ print(json.dumps(out))
         exc_type, exc, tb = exc_info if exc_info else sys.exc_info()
         if not self.url or not isinstance(exc, Exception) or exc_type.__module__ == 'gradio.exceptions' or getattr(exc, '_e2a_reported', False):
             return
-        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc):
+        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc):
             return
         try:
             exc._e2a_reported = True
@@ -1031,6 +1033,52 @@ print(json.dumps(out))
         cur, depth = exc, 0
         while cur is not None and depth < 8:
             if isinstance(cur, OSError) and cur.errno == errno.ENOSPC:
+                return True
+            cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        return False
+
+    def own_path(self, path:str)->bool:
+        # a file of e2a or of the python running it: the app, the interpreter's prefixes and its standard library and
+        # site-packages, or any site-packages / dist-packages folder (a venv, conda, the system's, nix's per package
+        # store paths). Not resolved through symlinks: nix links every package of its python env from another store path
+        path = os.path.normcase(os.path.abspath(path))
+        if re.search(r'[\\/](?:site|dist)-packages(?:[\\/]|$)', path, re.IGNORECASE):
+            return True
+        roots = [self.app_root, sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix]
+        try:
+            roots += [v for k, v in sysconfig.get_paths().items() if k in ('stdlib', 'platstdlib')]
+        except Exception:
+            pass
+        for root in roots:
+            root = os.path.normcase(os.path.abspath(root)) if root else ''
+            # a filesystem or drive root holds everything
+            if not root or os.path.dirname(root) == root:
+                continue
+            try:
+                if os.path.commonpath((path, root)) == root:
+                    return True
+            except ValueError:
+                pass
+        return False
+
+    def foreign_import(self, exc:BaseException)->bool:
+        # an import failing on a module loaded from a folder outside e2a and its python (crash report 9f3cc56992eba0e3:
+        # "cannot import name 'etree' from 'lxml'", an lxml folder of the user's ahead of site-packages on sys.path, most
+        # likely through PYTHONPATH): the user's setup, not a bug. Says so once per folder, the folder named
+        cur, depth = exc, 0
+        while cur is not None and depth < 8:
+            path = getattr(cur, 'path', None) if isinstance(cur, ImportError) else None
+            if isinstance(path, str) and path and not self.own_path(path):
+                with self.lock:
+                    first = path not in self.foreign
+                    self.foreign.add(path)
+                if first:
+                    try:
+                        from lib.lang import legends
+                        msg = legends['msg_crash_report_foreign_module'].format(module=cur.name or os.path.basename(path), path=path)
+                        print(msg)
+                    except Exception:
+                        pass
                 return True
             cur, depth = cur.__cause__ or cur.__context__, depth + 1
         return False

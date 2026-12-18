@@ -77,6 +77,11 @@ def gpu_fault_alert(device:str)->str|None:
         return None
     return legends['error_gpu_fault'].format(error=gpu_fault_state['error'], device=device.upper())
 
+class NonFiniteLogits(RuntimeError):
+    # raised by TTSUtils._finite_logits_guard() in place of torch.multinomial()'s own check: a plain error that leaves
+    # the GPU context of the process usable
+    pass
+
 def format_timestamp(seconds:float)->str:
     m, s = divmod(seconds, 60)
     h, m = divmod(m, 60)
@@ -207,6 +212,27 @@ def tqdm_progress(label:str)->Any:
                     callback(iterables)
             return throttled
     return TqdmProgress()
+
+# libsndfile's SF_ERR_SYSTEM, soundfile's LibsndfileError.code when the OS refused the file
+sndfile_system_error = 2
+# the OS refusing a write for lack of room: bytes or inodes (ENOSPC both) or the user's quota (EDQUOT, POSIX only)
+disk_full_errnos = {errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC)}
+
+def sndfile_os_error(path:str, e:BaseException)->OSError|None:
+    # the OSError behind libsndfile's bare "System error." (crash report 47b2639ddb37fd5a): soundfile keeps libsndfile's
+    # error code, not the errno, so a folder removed, inodes or a quota used up, a read-only remount and too many open
+    # files all read the same. The same open again gives the errno, None when it succeeds now or e is another error
+    if getattr(e, 'code', None) != sndfile_system_error:
+        return None
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666))
+    except OSError as os_error:
+        return os_error
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return None
 
 class TTSUtils:
 
@@ -900,6 +926,33 @@ class TTSUtils:
             out['num_beams'] = max(int(out['num_beams']), 1)
         return out
 
+    def _finite_logits_guard(self)->Any:
+        # logits_processor for the XTTS GPT's hf generate(). It samples with torch.multinomial(), which checks the
+        # probabilities with _assert_async: a RuntimeError on CPU, a device-side assert on CUDA / ROCm, the sticky
+        # error that loses the GPU context of the whole process (gpu_fault_re, the alert asking to restart), reported
+        # by a later innocent op (crash reports like de318b729a075baa: a GPT2 addmm). _xtts_inference()'s fp32 retry
+        # on 'probability tensor' never got it on a GPU. generate() runs custom processors before the temperature /
+        # top-k / top-p warpers: a row whose max is not finite (a NaN, a +inf or not one finite logit) gives softmax a
+        # NaN, so it raises here before any kernel samples it. One sync per step, generate() syncs per step anyway
+        import torch
+        from transformers import LogitsProcessorList
+        step = [0]
+
+        def finite_logits(input_ids:'torch.LongTensor', scores:'torch.FloatTensor')->'torch.FloatTensor':
+            step[0] += 1
+            if not bool(torch.isfinite(scores.amax(dim=-1)).all()):
+                error = f'GPT gave non-finite logits (nan / inf) at step {step[0]}'
+                raise NonFiniteLogits(error)
+            return scores
+
+        return LogitsProcessorList([finite_logits])
+
+    def _finite_latents(self, gpt_cond_latent:Any, speaker_embedding:Any)->bool:
+        # XTTS get_conditioning_latents(sound_norm_refs=True) divides the voice by its peak: a voice of digital silence
+        # (demucs vocals of a clip without speech) or with NaN samples gives NaN latents, then NaN logits at step 1
+        import torch
+        return bool(torch.isfinite(gpt_cond_latent).all()) and bool(torch.isfinite(speaker_embedding).all())
+
     def _xtts_inference(self, engine:Any, device:str, text:str, gpt_cond_latent:Any, speaker_embedding:Any, params:dict)->dict|bool:
         import torch
         device_type = torch.device(device).type
@@ -919,11 +972,13 @@ class TTSUtils:
                             language=self.language_iso1,
                             gpt_cond_latent=gpt_cond_latent,
                             speaker_embedding=speaker_embedding,
+                            logits_processor=self._finite_logits_guard(),
                             **params,
                         )
             except RuntimeError as e:
+                # on CUDA the sampler's own 'probability tensor' error is a device-side assert: only the guard gets here
                 msg = str(e).lower()
-                if 'probability tensor' not in msg and 'nan' not in msg and 'inf' not in msg:
+                if not isinstance(e, NonFiniteLogits) and 'probability tensor' not in msg and 'nan' not in msg and 'inf' not in msg:
                     raise
                 error = f'_xtts_inference() {dtype} sampling collapsed ({e}); retrying in float32'
                 print(error)
@@ -1030,7 +1085,7 @@ class TTSUtils:
                         # pin both to the compute device in fp32 before the GPT sees them.
                         gpt_cond_latent = self._tensor_type(gpt_cond_latent).to(device=device, dtype=torch.float32)
                         speaker_embedding = self._tensor_type(speaker_embedding).to(device=device, dtype=torch.float32)
-                        if not (torch.isfinite(gpt_cond_latent).all() and torch.isfinite(speaker_embedding).all()):
+                        if not self._finite_latents(gpt_cond_latent, speaker_embedding):
                             error = f'_check_xtts_builtin_speakers() error: non-finite conditioning latents for {speaker}'
                             print(error)
                             return False
@@ -1346,19 +1401,29 @@ class TTSUtils:
                         os.remove(tmp_path)
                     except OSError:
                         pass
+                folder = os.path.dirname(path)
                 # libsndfile reports a full disk as a bare "System error." or as a short write (the AssertionError
-                # above): tell it by the space left on the target drive (a sentence file is a few MB at most, so
-                # below 100 MB the write failed for lack of space)
-                try:
-                    disk_full = shutil.disk_usage(os.path.dirname(path)).free < 100 * 1024 ** 2
-                except OSError:
-                    disk_full = False
+                # above). The open refused: its errno says it (no space, inodes or quota used up). A short write: the
+                # space left on the target drive (a sentence file is a few MB at most, so below 100 MB the write
+                # failed for lack of space)
+                os_error = sndfile_os_error(tmp_path, e)
+                if os_error is not None:
+                    disk_full = os_error.errno in disk_full_errnos
+                else:
+                    try:
+                        disk_full = shutil.disk_usage(folder).free < 100 * 1024 ** 2
+                    except OSError:
+                        disk_full = False
                 if disk_full:
-                    raise OSError(errno.ENOSPC, legends['error_disk_full_audio'].format(dir=os.path.dirname(path))) from e
+                    raise OSError(errno.ENOSPC, legends['error_disk_full_audio'].format(dir=folder)) from e
                 # soundfile's short-write guard raises a bare AssertionError('') (the assert has no message), so
                 # f'... {e}' alone reaches the bug tracker as an empty 'audio_save(...): '. Name the exception type
                 # and add a hint when it carries no message of its own; str(e) is kept verbatim when it does
                 detail = str(e).strip() or f'{type(e).__name__}: libsndfile wrote fewer bytes than expected (disk full, quota, or a truncated/temp filesystem)'
+                if os_error is not None:
+                    # the folder gone: removed during the conversion, the block's earlier sentences were saved in it
+                    cause = f'{folder} no longer exists, removed during the conversion' if os_error.errno == errno.ENOENT and not os.path.isdir(folder) else os_error.strerror
+                    detail = f'{detail} ({cause})'
                 raise RuntimeError(f'audio_save({path}): {detail}') from e
             os.replace(tmp_path, path)
         except OSError as e:
@@ -1368,9 +1433,9 @@ class TTSUtils:
                     os.remove(tmp_path)
                 except OSError:
                     pass
-            # ENOSPC can also hit on a filesystem with inodes/quota exhausted: keep it an OSError(ENOSPC) so the
-            # caller's disk-full handling (core.py catches errno.ENOSPC) still sees it
-            if e.errno == errno.ENOSPC:
+            # a quota used up (EDQUOT) is a full disk too: keep it an OSError(ENOSPC) so the caller's disk-full
+            # handling (core.py catches errno.ENOSPC) and the bug reporter's still see it
+            if e.errno in disk_full_errnos:
                 raise OSError(errno.ENOSPC, legends['error_disk_full_audio'].format(dir=os.path.dirname(path))) from e
             raise RuntimeError(f'audio_save({path}): {e}') from e
         return True

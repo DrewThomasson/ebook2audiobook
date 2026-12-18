@@ -843,7 +843,9 @@ class DeviceInstaller():
                 f.write(card_vendor)
         except OSError:
             return
-        msg = legends['msg_gpu_choice_reconciled'].format(device=card_vendor, old=name)
+        # crash report e7a05a9806d76f2e: the legend tells which file to delete to choose again, KeyError 'file' without it
+        # (the choice was already written: only the first start after the update died, at app.py check_device_info())
+        msg = legends['msg_gpu_choice_reconciled'].format(device=card_vendor, old=name, file=gpu_choice_file)
         print(msg, file=sys.stderr)
 
     def detect_platform_tag(self)->str:
