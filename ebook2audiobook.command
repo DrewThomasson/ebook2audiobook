@@ -279,7 +279,7 @@ check_desktop_app() {
 
 get_iso3_lang() {
 	case "$1" in
-		en) echo "eng" ;; fr) echo "fra" ;; de) echo "deu" ;; it) echo "ita" ;; es) echo "spa" ;; pt) echo "por" ;; ar) echo "ara" ;; tr) echo "tur" ;; ru) echo "rus" ;; bn) echo "ben" ;; zh) echo "chi_sim" ;; fa) echo "fas" ;; hi) echo "hin" ;; hu) echo "hun" ;; id) echo "ind" ;; jv) echo "jav" ;; ja) echo "jpn" ;; ko) echo "kor" ;; pl) echo "pol" ;; ta) echo "tam" ;; te) echo "tel" ;; yo) echo "yor" ;; *) echo "eng" ;;
+		en) echo "eng" ;; fr) echo "fra" ;; de) echo "deu" ;; it) echo "ita" ;; es) echo "spa" ;; pt) echo "por" ;; ar) echo "ara" ;; tr) echo "tur" ;; ru) echo "rus" ;; bn) echo "ben" ;; zh) echo "chi_sim" ;; fa) echo "fas" ;; hi) echo "hin" ;; hu) echo "hun" ;; id) echo "ind" ;; jv) echo "jav" ;; ja) echo "jpn" ;; ko) echo "kor" ;; pl) echo "pol" ;; sv) echo "swe" ;; ta) echo "tam" ;; te) echo "tel" ;; yo) echo "yor" ;; *) echo "eng" ;;
 	esac
 }
 

@@ -936,7 +936,7 @@ Chúng tôi chấp nhận bất kỳ loại phần cứng nào để thử nghi�
 - Nvidia hỗ trợ cuda >= 11.8
 - Thẻ Intel XPU
 - Thẻ ROCm AMD hỗ trợ ROCm >=5.7
-- Máy tính xách tay HP Studio/Fury G10/G11
+- Máy tính xách tay HP Fury G10/G11 hoặc Dell 7780 I7 hoặc I9
 
 ## Tín dụng
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- Bộ công cụ học sâu dành cho công nghệ chuyển văn bản thành giọng nói, đã được kiểm nghiệm thực tế trong nghiên cứu và sản xuất.

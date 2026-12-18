@@ -1,7 +1,7 @@
 import os, locale, importlib
 from contextvars import ContextVar
-legends_langs = ['ara', 'ben', 'zho', 'eng', 'fra', 'deu', 'hin', 'hun', 'ind', 'ita', 'jav', 'jpn', 'kor', 'fas', 'pol', 'por', 'rus', 'spa', 'tam', 'tel', 'tur', 'yor']
-legends_iso1 = {'ar': 'ara', 'bn': 'ben', 'zh': 'zho', 'en': 'eng', 'fr': 'fra', 'de': 'deu', 'hi': 'hin', 'hu': 'hun', 'id': 'ind', 'it': 'ita', 'jv': 'jav', 'ja': 'jpn', 'ko': 'kor', 'fa': 'fas', 'pl': 'pol', 'pt': 'por', 'ru': 'rus', 'es': 'spa', 'ta': 'tam', 'te': 'tel', 'tr': 'tur', 'yo': 'yor'}
+legends_langs = ['ara', 'ben', 'zho', 'eng', 'fra', 'deu', 'hin', 'hun', 'ind', 'ita', 'jav', 'jpn', 'kor', 'fas', 'pol', 'por', 'rus', 'spa', 'swe', 'tam', 'tel', 'tur', 'yor']
+legends_iso1 = {'ar': 'ara', 'bn': 'ben', 'zh': 'zho', 'en': 'eng', 'fr': 'fra', 'de': 'deu', 'hi': 'hin', 'hu': 'hun', 'id': 'ind', 'it': 'ita', 'jv': 'jav', 'ja': 'jpn', 'ko': 'kor', 'fa': 'fas', 'pl': 'pol', 'pt': 'por', 'ru': 'rus', 'es': 'spa', 'sv': 'swe', 'ta': 'tam', 'te': 'tel', 'tr': 'tur', 'yo': 'yor'}
 legends_all = {lang: importlib.import_module(f'lib.lang.legends_{lang}').legends for lang in legends_langs}
 system_language = os.environ.get('ISO3_LANG', '').strip().lower()
 if system_language not in legends_all:

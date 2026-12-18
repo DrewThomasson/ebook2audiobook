@@ -936,7 +936,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - نفيديا دعم كودا >= 11.8
 - بطاقات إنتل XPU
 - بطاقات ROCm AMD التي تدعم ROCm >=5.7
-- كمبيوتر محمول HP Studio/Fury G10/G11
+- كمبيوتر محمول HP Fury G10/G11 أو Dell 7780 I7 أو I9
 
 ## الساعات المعتمدة
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) -- مجموعة أدوات للتعلم العميق لتحويل النص إلى كلام، تم اختبارها في البحث والإنتاج.

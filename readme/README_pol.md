@@ -936,7 +936,7 @@ Przyjmujemy każdy rodzaj sprzętu do testowania naszego rozwoju, taki jak:
 - Nvidia wspiera cuda >= 11,8
 - Karty wywiadowcze XPU
 - Karty ROCm AMD obsługujące ROCm >=5,7
-- Laptop HP Studio/Fury G10/G11
+- Laptop HP Fury G10/G11 lub Dell 7780 I7 lub I9
 
 ## Twórcy
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) - Zestaw narzędzi do głębokiego uczenia się do zamiany tekstu na mowę, sprawdzony w badaniach i produkcji.

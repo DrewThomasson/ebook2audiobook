@@ -936,7 +936,7 @@ Nous acceptons tout type de matériel pour tester notre développement comme :
 - Nvidia soutenant cuda >= 11,8
 - Cartes intel XPU
 - Cartes ROCm AMD prenant en charge ROCm >=5,7
-- Ordinateur portable HP Studio/Fury G10/G11
+- Ordinateur portable HP Fury G10/G11 ou Dell 7780 I7 ou I9
 
 ## Crédits
 - [Coqui-tts](https://github.com/idiap/coqui-ai-TTS) - Une boîte à outils d'apprentissage en profondeur pour la synthèse vocale, testée au combat dans la recherche et la production.
