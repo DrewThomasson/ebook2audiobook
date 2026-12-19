@@ -1,4 +1,4 @@
-import os, sys, re, ssl, json, glob, time, errno, atexit, shutil, signal, struct, getpass, hashlib, platform, threading, traceback, subprocess, sysconfig, faulthandler, urllib.request, urllib.error
+import os, sys, re, ssl, json, glob, time, errno, shlex, atexit, base64, shutil, signal, struct, getpass, hashlib, platform, threading, traceback, subprocess, sysconfig, faulthandler, urllib.request, urllib.error
 
 from datetime import datetime, timezone
 from importlib import metadata
@@ -116,6 +116,8 @@ print(json.dumps(out))
         self.foreign = set()
         # (package, its version, the one needing more) unmet_requirement() named already
         self.unmet = set()
+        # package files edited_package() named already
+        self.edited = set()
         self.selftest = None
         self.interrupted = False
         self.exiting = False
@@ -258,7 +260,7 @@ print(json.dumps(out))
         exc_type, exc, tb = exc_info if exc_info else sys.exc_info()
         if not self.url or not isinstance(exc, Exception) or exc_type.__module__ == 'gradio.exceptions' or getattr(exc, '_e2a_reported', False):
             return
-        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc) or self.unmet_requirement(exc):
+        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc) or self.unmet_requirement(exc) or self.edited_package(exc):
             return
         try:
             exc._e2a_reported = True
@@ -1087,6 +1089,73 @@ print(json.dumps(out))
             cur, depth = cur.__cause__ or cur.__context__, depth + 1
         return False
 
+    def site_frames(self, exc:BaseException)->list:
+        # (file, its top-level module) of the chain's frames in a site-packages / dist-packages folder, each file once
+        frames, cur, depth = [], exc, 0
+        while cur is not None and depth < 8:
+            for frame in traceback.extract_tb(cur.__traceback__):
+                m = self.site_top_re.search(frame.filename or '')
+                if m and all(frame.filename != path for path, _ in frames):
+                    frames.append((frame.filename, m.group(1).split('.', 1)[0]))
+            cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        return frames
+
+    def edited_package(self, exc:BaseException)->bool:
+        # a frame of the failing call in a package file that is not the one its release installed (crash reports
+        # 3c977a818dc09fce, 8db687f7c2d2ffe6: transformers/generation/utils.py edited by hand between two runs, its lines
+        # 2 further than 4.44.2's): the user's change, not a bug. The file's hash against the one its RECORD lists. Left
+        # alone: files RECORD lists without a hash (.pyc) or not at all (sitecustomize.py, which e2a writes), and
+        # packages without a RECORD (a distro's dist-packages). e2a edits no package's .py file: the libgomp links
+        # (Jetson) and execstack flags (sitecustomize.py) it writes are shared libraries, never a frame.
+        # The fix said comes without uv's cache: uv links the files from it (hardlinks on Linux and Windows), an edit
+        # made in place reaches the cached copy, and a reinstall from the cache links the edited file back. A package of
+        # the device step (dependency_skip_re) or with a local version (+cu128, +vulkan) comes from e2a's own indexes and
+        # wheels, not from PyPI: no command for it. Says so once per file
+        try:
+            from lib.classes.device_installer import DeviceInstaller
+            top_dists = metadata.packages_distributions()
+        except Exception:
+            return False
+        records = {}
+        for path, top in self.site_frames(exc):
+            for name in top_dists.get(top, []):
+                try:
+                    if name not in records:
+                        dist = metadata.distribution(name)
+                        root = dist.locate_file('')
+                        records[name] = (dist, {os.path.normcase(os.path.normpath(os.path.join(root, str(f)))): f for f in dist.files or [] if f.hash})
+                    dist, entries = records[name]
+                    entry = entries.get(os.path.normcase(os.path.abspath(path)))
+                    if entry is None or entry.hash.mode not in hashlib.algorithms_available:
+                        continue
+                    digest = hashlib.new(entry.hash.mode)
+                    with open(path, 'rb') as f:
+                        for chunk in iter(lambda: f.read(1 << 20), b''):
+                            digest.update(chunk)
+                    if base64.urlsafe_b64encode(digest.digest()).rstrip(b'=').decode('ascii') == entry.hash.value:
+                        continue
+                    dist_name = DeviceInstaller.pkg_head(dist.metadata['Name'] or name)
+                    dist_version = dist.version
+                except Exception:
+                    continue
+                with self.lock:
+                    first = path not in self.edited
+                    self.edited.add(path)
+                if first:
+                    try:
+                        from lib.lang import legends
+                        if DeviceInstaller.dependency_skip_re.match(dist_name) or '+' in dist_version:
+                            msg = legends['msg_crash_report_edited_device_package'].format(file=path, dist=dist_name, version=dist_version)
+                        else:
+                            cmd = [DeviceInstaller.find_uv() or 'uv', 'pip', 'install', '--python', sys.executable, '--no-cache', '--no-deps', '--reinstall-package', dist_name, f'{dist_name}=={dist_version}']
+                            command = subprocess.list2cmdline(cmd) if os.name == 'nt' else shlex.join(cmd)
+                            msg = legends['msg_crash_report_edited_package'].format(file=path, dist=dist_name, version=dist_version, command=command)
+                        print(msg)
+                    except Exception:
+                        pass
+                return True
+        return False
+
     def unmet_requirement(self, exc:BaseException)->bool:
         # a package of the failing call older than the floor another package of that call declares for it (crash reports
         # b664bafc4badc651, 3c977a818dc09fce, 8db687f7c2d2ffe6: coqui-tts 0.28.0 needs transformers>=4.57, its
@@ -1104,13 +1173,7 @@ print(json.dumps(out))
             top_dists = metadata.packages_distributions()
         except Exception:
             return False
-        dists, cur, depth = set(), exc, 0
-        while cur is not None and depth < 8:
-            for frame in traceback.extract_tb(cur.__traceback__):
-                m = self.site_top_re.search(frame.filename or '')
-                if m:
-                    dists.update(DeviceInstaller.pkg_head(dist) for dist in top_dists.get(m.group(1).split('.', 1)[0], []))
-            cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        dists = {DeviceInstaller.pkg_head(dist) for _, top in self.site_frames(exc) for dist in top_dists.get(top, [])}
         if len(dists) < 2:
             return False
         own_floors = {'transformers': DeviceInstaller.transformers_min}
