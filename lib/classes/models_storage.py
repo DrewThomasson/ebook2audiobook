@@ -1,30 +1,41 @@
-import os, re, json, stat, time, uuid, errno, shutil, threading, contextlib
+import os, re, sys, json, stat, time, uuid, errno, shutil, threading, contextlib
 
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 from lib import conf
-from lib.conf import tts_dir, hf_gated
+from lib.conf import models_dir, tts_dir, hf_gated
 from lib.conf_models import default_engine_settings
 from lib.lang import legends
 
-# The TTS models e2a downloads under tts_dir, the least recently used removed first when their drive runs out of space:
-# each one downloads again on its next use. A model folder goes whole, and only what a fresh install has not downloaded
-# yet goes:
+# The models e2a downloads under models_dir, the least recently used removed first when their drive runs out of space:
+# each one downloads again on its next use. A model goes whole, and only what a fresh install has not downloaded yet goes:
 #   tts_dir/models--org--repo               huggingface_hub cache (hf_download, transformers, pyannote) and its .locks entry
 #   tts_dir/tts_models--lang--set--name     coqui's models (vocoder_models--, voice_conversion_models-- alike)
 #   tts_dir/org--repo, faster-whisper-name  the ASR snapshots of the worker engines
 #   tts_dir/xet                             huggingface_hub's xet chunk cache
 #   tts_dir/<engine>/org--repo              an engine's own snapshots (local_dir), tts_dir/piper/<voice> piper's voices
 #   tts_dir/audiocpp/org--repo              audio.cpp's GGUF repos (not packages/, its servers)
+#   stanza_dir/<lang>                       a stanza language (not resources.json, the list of them)
+#   argos_dir/packages/<package>            an installed argos translation package
+#   argos_dir/downloads/<file>.argosmodel   the archive it was installed from
 # Never anything else (nltk_data, gptsovits' pretrained_models, the custom models in models/__sessions, a folder linked
-# from elsewhere...), and never a model in use: one a running e2a used since it started (models_used() stamps the folders
-# its downloads and its engines use, with its pid), one written since this process started (its own downloads, the
-# worker processes' ones too, a download in progress), the one a download makes room for.
+# from elsewhere...), and never a model in use: one a running e2a used since it started (models_used() stamps the models
+# its downloads, engines, stanza languages and translations use, with its pid), one written since this process started
+# (its own downloads, the worker processes' ones too, a download in progress), the one a download makes room for.
 # An old lib/conf.py put back after an update lacks the settings below: their defaults then
 evict_enabled = bool(getattr(conf, 'models_evict_enabled', True))
 free_min = int(float(getattr(conf, 'models_free_min', 2) or 0) * 1024 ** 3)
 started = time.time()
+# lib/conf.py sets both before any import of stanza or argostranslate (STANZA_RESOURCES_DIR, ARGOS_PACKAGES_DIR and
+# XDG_CACHE_HOME there)
+stanza_dir = os.path.abspath(os.environ.get('STANZA_RESOURCES_DIR') or os.path.join(models_dir, 'stanza'))
+argos_dir = os.path.join(models_dir, 'argos-translate')
 ledger_name = '.e2a_models_used.json'
+# what is being removed waits here: out of every folder a library lists (argos takes any folder of packages/ for a
+# package), on the drive of the models
+trash_name = '.e2a_evicted'
+# beside the model, in its root folder, when the models drive refuses the move to trash_name (another drive, no room
+# for a folder): the name the first version left in tts_dir too
 trash_prefix = '.evicted-'
 coqui_prefixes = ('tts_models--', 'vocoder_models--', 'voice_conversion_models--')
 hub_prefixes = ('models--', 'datasets--', 'spaces--')
@@ -51,10 +62,29 @@ def disk_full(e:BaseException, folder:str|None=None)->bool:
         return free is not None and free < 512 * 1024 ** 2
     return False
 
+def models_retry(load:Callable[[], Any], folder:str, label:str, failed:Callable[[], Any]|None=None)->Any:
+    # load(), done again after a failure on a full drive at folder made room (models_reclaim()): its downloads resume,
+    # as long as each round frees some space (8 rounds at most). failed(): called on each failure before any removal,
+    # to stamp what the failed round used (never removed to make room for itself). Any other failure is raised as is
+    for attempt in range(8):
+        since = time.time()
+        try:
+            return load()
+        except Exception as e:
+            if failed is not None:
+                failed()
+            if attempt == 7 or not disk_full(e, folder):
+                raise
+            freed = models_reclaim(since, folder)
+            if freed <= 0:
+                raise
+            msg = legends['msg_models_evicted_retry'].format(model=label, size=size_text(freed))
+            print(msg)
+
 def models_used(*items:Any)->None:
-    # stamps the model folders behind items as used now by this process: paths (a file or a folder under tts_dir), repo
-    # ids or coqui model names ('org/repo', 'tts_models/en/ljspeech/vits'), or an engine instance, its path and name
-    # attributes then (the ones a failed load set too: they stay this process's own while the load is retried)
+    # stamps the models behind items as used now by this process: paths (a file or a folder of a model), repo ids or
+    # coqui model names ('org/repo', 'tts_models/en/ljspeech/vits'), or an engine instance, its path and name attributes
+    # then (the ones a failed load set too: they stay this process's own while the load is retried)
     units = set()
     for item in items:
         if item is None:
@@ -80,9 +110,8 @@ def models_used(*items:Any)->None:
         print(f'models_used() error: {e}')
 
 def models_room(needed:int, folder:str=tts_dir, keep:tuple=())->int:
-    # removes the least recently used model folders of tts_dir until needed bytes are free on folder's drive (a folder on
-    # another drive gains nothing from it: none removed). keep: folders never removed, the one a download goes in.
-    # Returns the bytes freed
+    # removes the least recently used models until needed bytes are free on folder's drive (a model on another drive
+    # gains nothing: none removed). keep: models never removed, the one a download goes in. Returns the bytes freed
     if not evict_enabled or needed <= 0:
         return 0
     free = _free(folder)
@@ -129,30 +158,30 @@ def _evict(needed:int, folder:str, device:int|None, keep:tuple)->int:
                 print(msg)
                 now_free = _free(folder)
                 free = now_free if now_free is not None else free + size
-        # entries of folders gone (removed here, by hand, or never downloaded) whose processes ended
-        for key in [k for k, v in ledger.items() if not os.path.isdir(os.path.join(tts_dir, *k.split('/'))) and not (isinstance(v, dict) and any(_alive(p) for p in v.get('pids', [])))]:
+        # entries of models gone (removed here, by hand, or never downloaded) whose processes ended
+        for key in [k for k, v in ledger.items() if not os.path.exists(_path_of(k)) and not (isinstance(v, dict) and any(_alive(p) for p in v.get('pids', [])))]:
             ledger.pop(key, None)
         _ledger_write(ledger)
     return freed
 
-def models_reclaim(since:float)->int:
-    # a model load failed on a full models drive (a download whose size is not known beforehand: worker processes,
-    # coqui, piper): the coqui models written since `since` go, coqui takes any existing folder for a complete model and
-    # the load retried would fail on a half written one, then the least recently used models until max(free_min, 1 GB)
-    # more is free. Returns the bytes freed by the latter, 0 when retrying cannot help: nothing left to remove, or the
-    # models drive is not the full one
+def models_reclaim(since:float, folder:str=tts_dir)->int:
+    # a load failed on a full drive at folder (a download whose size is not known beforehand: worker processes, coqui,
+    # piper, stanza, argos): what coqui and argos wrote since `since` goes, both take what exists for complete (a coqui
+    # model folder, an argos .argosmodel or package folder) and the load retried would fail on a half written one; then
+    # the least recently used models until max(free_min, 1 GB) more is free. Returns the bytes freed by the latter, 0
+    # when retrying cannot help: nothing left to remove, or folder's drive is not the full one
     try:
         with _locked():
             for unit in _units():
-                if os.path.dirname(unit) == tts_dir and os.path.basename(unit).startswith(coqui_prefixes) and _measure(unit)[1] >= since - 2:
+                if _resumes_badly(unit) and _measure(unit)[1] >= since - 2:
                     _remove(unit)
     except Exception as e:
         print(f'models_reclaim() error: {e}')
     step = max(free_min, 1024 ** 3)
-    free = _free(tts_dir)
+    free = _free(folder)
     if free is None or free >= step:
         return 0
-    return models_room(free + step, tts_dir)
+    return models_room(free + step, folder)
 
 def hf_folder(**kwargs:Any)->str|None:
     # the model folder a hf_hub_download(**kwargs) writes in
@@ -201,6 +230,9 @@ def hf_make_room(**kwargs:Any)->None:
                         pass
     models_room(metadata.size - partial + free_min, str(local_dir or kwargs.get('cache_dir') or tts_dir), keep=(unit,))
 
+def size_text(size:int)->str:
+    return f'{size / 1024 ** 3:.1f} GB' if size >= 1024 ** 3 else f'{size / 1024 ** 2:.0f} MB'
+
 @contextlib.contextmanager
 def _locked()->Iterator[None]:
     # the ledger and the removals, one e2a thread or process at a time (GUI sessions, a CLI run beside the GUI). The
@@ -216,8 +248,8 @@ def _locked()->Iterator[None]:
         file_lock = None
         try:
             from filelock import FileLock
-            os.makedirs(tts_dir, exist_ok=True)
-            file_lock = FileLock(os.path.join(tts_dir, '.e2a_models_used.lock'), timeout=120)
+            os.makedirs(models_dir, exist_ok=True)
+            file_lock = FileLock(os.path.join(models_dir, '.e2a_models_used.lock'), timeout=120)
             file_lock.acquire()
         except Exception:
             # no filelock module, a lock file the full drive refuses, or another e2a holding it too long: this process only
@@ -231,15 +263,25 @@ def _locked()->Iterator[None]:
                 file_lock.release()
 
 def _ledger_read()->dict:
+    ledger = {}
+    # the first version kept it in tts_dir, its keys relative to tts_dir: merged, the ones here win
+    legacy = _json(os.path.join(tts_dir, ledger_name))
+    if legacy:
+        prefix = _key(tts_dir)
+        ledger.update({f'{prefix}/{key}': value for key, value in legacy.items()})
+    ledger.update(_json(os.path.join(models_dir, ledger_name)))
+    return ledger
+
+def _json(path:str)->dict:
     try:
-        with open(os.path.join(tts_dir, ledger_name), 'r', encoding='utf-8') as f:
-            ledger = json.load(f)
-        return ledger if isinstance(ledger, dict) else {}
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
 def _ledger_write(ledger:dict)->None:
-    path = os.path.join(tts_dir, ledger_name)
+    path = os.path.join(models_dir, ledger_name)
     tmp = f'{path}.{os.getpid()}.tmp'
     try:
         with open(tmp, 'w', encoding='utf-8') as f:
@@ -251,6 +293,11 @@ def _ledger_write(ledger:dict)->None:
             os.remove(tmp)
         except OSError:
             pass
+        return
+    try:
+        os.remove(os.path.join(tts_dir, ledger_name))
+    except OSError:
+        pass
 
 def _alive(pid:Any)->bool:
     # an e2a process still running (a pid reused since only keeps a model longer)
@@ -301,21 +348,40 @@ def _units_of(value:Any)->set:
         return {path for path in (os.path.join(tts_dir, name), os.path.join(tts_dir, f'models--{name}')) if _unit(path) and os.path.isdir(path)}
     return set()
 
-def _unit(path:str)->str|None:
-    # the model folder holding path (or path itself), None outside tts_dir and for what is never removed
+def _roots()->tuple:
+    return (tts_dir, stanza_dir, argos_dir)
+
+def _parts(path:str, root:str)->tuple|None:
+    # path's parts below root, None when it is not below it
     try:
-        rel = os.path.relpath(os.path.abspath(path), tts_dir)
+        rel = os.path.relpath(path, root)
     except ValueError:
         # another Windows drive
         return None
     parts = Path(rel).parts
     if not parts or parts[0] in (os.curdir, os.pardir):
         return None
-    if parts[0] in containers:
-        if len(parts) < 2 or not _unit_name(parts[1], parts[0]):
-            return None
-        return os.path.join(tts_dir, parts[0], parts[1])
-    return os.path.join(tts_dir, parts[0]) if _unit_name(parts[0], None) else None
+    return parts
+
+def _unit(path:str)->str|None:
+    # the model holding path (or path itself), None outside the roots and for what is never removed
+    path = os.path.abspath(path)
+    parts = _parts(path, tts_dir)
+    if parts is not None:
+        if parts[0] in containers:
+            if len(parts) < 2 or not _unit_name(parts[1], parts[0]):
+                return None
+            return os.path.join(tts_dir, parts[0], parts[1])
+        return os.path.join(tts_dir, parts[0]) if _unit_name(parts[0], None) else None
+    parts = _parts(path, stanza_dir)
+    if parts is not None:
+        # a language folder (en, zh-hans, multilingual), not resources.json beside them
+        return os.path.join(stanza_dir, parts[0]) if not parts[0].startswith('.') and '.' not in parts[0] else None
+    parts = _parts(path, argos_dir)
+    if parts is not None and len(parts) > 1 and not parts[1].startswith('.'):
+        if parts[0] == 'packages' or (parts[0] == 'downloads' and parts[1].endswith('.argosmodel')):
+            return os.path.join(argos_dir, parts[0], parts[1])
+    return None
 
 def _unit_name(name:str, container:str|None)->bool:
     if name.startswith('.') or name in kept_names:
@@ -326,7 +392,7 @@ def _unit_name(name:str, container:str|None)->bool:
     return container == 'piper' or '--' in name
 
 def _units()->list:
-    # the model folders on disk; a link (a folder kept on another drive by the user) is not one
+    # the models on disk; a link (kept on another drive by the user) is not one
     units = []
     for entry in _scan(tts_dir):
         if not entry.is_dir(follow_symlinks=False):
@@ -335,7 +401,16 @@ def _units()->list:
             units += [sub.path for sub in _scan(entry.path) if sub.is_dir(follow_symlinks=False) and _unit_name(sub.name, entry.name)]
         elif _unit_name(entry.name, None):
             units.append(entry.path)
+    units += [entry.path for entry in _scan(stanza_dir) if entry.is_dir(follow_symlinks=False) and _unit(entry.path) == entry.path]
+    units += [entry.path for entry in _scan(os.path.join(argos_dir, 'packages')) if entry.is_dir(follow_symlinks=False) and not entry.name.startswith('.')]
+    units += [entry.path for entry in _scan(os.path.join(argos_dir, 'downloads')) if entry.is_file(follow_symlinks=False) and entry.name.endswith('.argosmodel')]
     return units
+
+def _resumes_badly(unit:str)->bool:
+    # a model its library takes for complete as soon as it exists: a coqui model folder, an argos download or package
+    if _parts(unit, argos_dir) is not None:
+        return True
+    return os.path.dirname(unit) == tts_dir and os.path.basename(unit).startswith(coqui_prefixes)
 
 def _scan(folder:str)->list:
     try:
@@ -344,12 +419,18 @@ def _scan(folder:str)->list:
     except OSError:
         return []
 
-def _measure(folder:str)->tuple:
+def _measure(unit:str)->tuple:
     # (bytes held, last write): links are not followed (the huggingface_hub snapshots link to its blobs), the change
     # time counts as a write (an archive extracted with its own dates)
     size = 0
     newest = 0.0
-    for root, dirs, files in os.walk(folder):
+    if not os.path.isdir(unit):
+        try:
+            st = os.lstat(unit)
+            return (st.st_size if stat.S_ISREG(st.st_mode) else 0), max(st.st_mtime, st.st_ctime)
+        except OSError:
+            return 0, 0.0
+    for root, dirs, files in os.walk(unit):
         for name in [os.curdir] + dirs + files:
             try:
                 st = os.lstat(os.path.join(root, name))
@@ -361,32 +442,67 @@ def _measure(folder:str)->tuple:
     return size, newest
 
 def _remove(unit:str)->bool:
-    # renamed out of the way first, in one step: an engine never finds a half removed model (coqui takes any existing
-    # folder for a complete one), and a file still open (Windows) refuses the rename, the model stays whole
-    trash = os.path.join(os.path.dirname(unit), f'{trash_prefix}{uuid.uuid4().hex[:8]}')
-    try:
-        os.rename(unit, trash)
-    except OSError:
+    # moved out of the way first, in one step: a library never finds a half removed model (coqui, argos take what
+    # exists for complete), and a file still open (Windows) refuses the move, the model stays whole
+    name = uuid.uuid4().hex[:8]
+    root = next((r for r in _roots() if _parts(unit, r) is not None), os.path.dirname(unit))
+    moved = None
+    for trash in (os.path.join(models_dir, trash_name, name), os.path.join(root, f'{trash_prefix}{name}')):
+        try:
+            os.makedirs(os.path.dirname(trash), exist_ok=True)
+            os.rename(unit, trash)
+            moved = trash
+            break
+        except OSError:
+            continue
+    if moved is None:
         return False
-    shutil.rmtree(trash, ignore_errors=True)
-    name = os.path.basename(unit)
-    if os.path.dirname(unit) == tts_dir and name.startswith(hub_prefixes):
-        shutil.rmtree(os.path.join(tts_dir, '.locks', name), ignore_errors=True)
+    _delete(moved)
+    base = os.path.basename(unit)
+    if os.path.dirname(unit) == tts_dir and base.startswith(hub_prefixes):
+        shutil.rmtree(os.path.join(tts_dir, '.locks', base), ignore_errors=True)
+    if root == argos_dir:
+        # argos keeps its installed languages in a cache: a package removed must not be found there
+        translate = sys.modules.get('argostranslate.translate')
+        cache_clear = getattr(getattr(translate, 'get_installed_languages', None), 'cache_clear', None)
+        if cache_clear is not None:
+            cache_clear()
     return True
 
+def _delete(path:str)->None:
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
 def _purge_trash()->None:
-    for folder in [tts_dir] + [os.path.join(tts_dir, name) for name in containers]:
+    for entry in _scan(os.path.join(models_dir, trash_name)):
+        _delete(entry.path)
+    for folder in list(_roots()) + [os.path.join(tts_dir, name) for name in containers]:
         for entry in _scan(folder):
-            if entry.name.startswith(trash_prefix) and entry.is_dir(follow_symlinks=False):
-                shutil.rmtree(entry.path, ignore_errors=True)
+            if entry.name.startswith(trash_prefix):
+                _delete(entry.path)
 
 def _key(unit:str)->str:
-    return Path(os.path.relpath(unit, tts_dir)).as_posix()
+    # relative to models_dir, a root moved elsewhere by its environment variable keeps its absolute path
+    parts = _parts(os.path.abspath(unit), models_dir)
+    return '/'.join(parts) if parts is not None else os.path.abspath(unit)
+
+def _path_of(key:str)->str:
+    return key if os.path.isabs(key) else os.path.join(models_dir, *key.split('/'))
 
 def _label(unit:str)->str:
-    # models--coqui--XTTS-v2 as coqui/XTTS-v2, an engine's folder with its engine: SWivid/F5-TTS (f5tts)
-    parts = Path(os.path.relpath(unit, tts_dir)).parts
-    name = parts[-1]
+    # models--coqui--XTTS-v2 as coqui/XTTS-v2, an engine's folder with its engine: SWivid/F5-TTS (f5tts), a stanza
+    # language: en (stanza), an argos package: translate-en_fr-1_9 (argos)
+    name = os.path.basename(unit)
+    if _parts(unit, stanza_dir) is not None:
+        return f'{name} (stanza)'
+    if _parts(unit, argos_dir) is not None:
+        return f"{name[:-len('.argosmodel')] if name.endswith('.argosmodel') else name} (argos{' download' if name.endswith('.argosmodel') else ''})"
+    parts = _parts(unit, tts_dir) or (name,)
     for prefix in hub_prefixes:
         if name.startswith(prefix):
             name = name[len(prefix):]
@@ -394,11 +510,8 @@ def _label(unit:str)->str:
     name = name.replace('--', '/')
     return f'{name} ({parts[0]})' if len(parts) > 1 else name
 
-def size_text(size:int)->str:
-    return f'{size / 1024 ** 3:.1f} GB' if size >= 1024 ** 3 else f'{size / 1024 ** 2:.0f} MB'
-
 def _probe(path:str)->str|None:
-    # the nearest existing folder of path (a download target not created yet)
+    # the nearest existing folder of path (a download target not created yet, a file)
     probe = os.path.abspath(path)
     while not os.path.isdir(probe):
         parent = os.path.dirname(probe)

@@ -49,7 +49,7 @@ from lib.classes.non_text_filter import NonTextFilter
 #from lib.classes.redirect_console import RedirectConsole
 from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
-from lib.classes.models_storage import disk_full
+from lib.classes.models_storage import disk_full, models_retry, models_used, stanza_dir
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
 from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, XttsVoiceConverter
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
@@ -2014,13 +2014,22 @@ def load_stanza_nlp(lang_iso1:str, use_gpu:bool)->Pipeline:
     # the NER pipeline telling the years of the dates apart (see numbers2words()). Raises on failure: get_blocks() stops,
     # the sentence edit goes on without it. mwt only where the language has it
     stanza_has_mwt = False
+    stanza_lang = lang_iso1
     try:
         stanza_resources = stanza.resources.common.load_resources_json(os.getenv('STANZA_RESOURCES_DIR', stanza.resources.common.DEFAULT_MODEL_DIR))
         stanza_has_mwt = 'mwt' in stanza_resources.get(lang_iso1, {})
+        # its language folder: stanza resolves an alias (zh is zh-hans) the same way
+        stanza_lang = stanza_resources.get(lang_iso1, {}).get('alias', lang_iso1)
     except Exception:
         pass
     stanza_processors = 'tokenize,mwt,ner' if stanza_has_mwt else 'tokenize,ner'
-    return stanza.Pipeline(lang_iso1, processors=stanza_processors, use_gpu=use_gpu, download_method=DownloadMethod.REUSE_RESOURCES, dir=os.getenv('STANZA_RESOURCES_DIR'))
+    # the language folder stamped as used (never removed to make room while e2a uses it), the pipeline loaded again
+    # when its download fills the models drive and removing the unused models made room
+    lang_dir = os.path.join(stanza_dir, stanza_lang)
+    models_used(lang_dir)
+    nlp = models_retry(lambda: stanza.Pipeline(lang_iso1, processors=stanza_processors, use_gpu=use_gpu, download_method=DownloadMethod.REUSE_RESOURCES, dir=os.getenv('STANZA_RESOURCES_DIR')), stanza_dir, f'stanza {lang_iso1}')
+    models_used(lang_dir)
+    return nlp
 
 def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None)->str|None:
 

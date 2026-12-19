@@ -698,8 +698,8 @@ logging.getLogger('huggingface_hub.utils._http').addFilter(hf_log_filter)
 # ---------------------------------------------------------------------
 max_upload_size = '6GB' # MB or GB
 tmp_expire = 60 # days
-models_evict_enabled = True # a full models drive removes the least recently used TTS models to make room (downloaded again when needed), False never removes any
-models_free_min = 2 # in GB, left free on the models drive when a TTS model downloads
+models_evict_enabled = True # a full models drive removes the least recently used models (TTS, stanza, argos) to make room (downloaded again when needed), False never removes any
+models_free_min = 2 # in GB, left free on the models drive when a model downloads
 max_ebook_textarea_length = 1024 # chars
 default_vram_flush_ratio = 0.85 # 0 disables the check
 bug_report_enabled = True # automatic anonymized crash/exception reports (DO_NOT_TRACK=1 also disables)
