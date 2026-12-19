@@ -20,6 +20,8 @@ class BugReporter:
     upstream_repo = 'drewthomasson/ebook2audiobook'
     # modified() files a report lists, the rest counted
     max_modified = 20
+    # the top-level module of a frame in a site-packages / dist-packages folder (see unmet_requirement())
+    site_top_re = re.compile(r'[\\/](?:site|dist)-packages[\\/]([^\\/]+)', re.IGNORECASE)
     env_keys = ['CUDA_VISIBLE_DEVICES', 'NVIDIA_VISIBLE_DEVICES', 'NVIDIA_DRIVER_CAPABILITIES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'HSA_OVERRIDE_GFX_VERSION', 'ZE_AFFINITY_MASK', 'ONEAPI_DEVICE_SELECTOR', 'LD_LIBRARY_PATH', 'LD_PRELOAD', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE']
     # GPU stack errors worth a self-test in a fresh process (plain "CUDA out of memory" is not: VRAM state says it all)
     gpu_error_re = re.compile(r'CUDNN_STATUS|CUBLAS_STATUS|CUFFT_|CUSOLVER_STATUS|CUDA error|CUDA driver|cuda runtime error|no kernel image|HIP error|hipError|MIOpen|miopenStatus|UR_RESULT_ERROR|PI_ERROR', re.IGNORECASE)
@@ -112,6 +114,8 @@ print(json.dumps(out))
         self.sent = set()
         # module paths foreign_import() named already
         self.foreign = set()
+        # (package, its version, the one needing more) unmet_requirement() named already
+        self.unmet = set()
         self.selftest = None
         self.interrupted = False
         self.exiting = False
@@ -254,7 +258,7 @@ print(json.dumps(out))
         exc_type, exc, tb = exc_info if exc_info else sys.exc_info()
         if not self.url or not isinstance(exc, Exception) or exc_type.__module__ == 'gradio.exceptions' or getattr(exc, '_e2a_reported', False):
             return
-        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc):
+        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc) or self.unmet_requirement(exc):
             return
         try:
             exc._e2a_reported = True
@@ -1081,6 +1085,72 @@ print(json.dumps(out))
                         pass
                 return True
             cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        return False
+
+    def unmet_requirement(self, exc:BaseException)->bool:
+        # a package of the failing call older than the floor another package of that call declares for it (crash reports
+        # b664bafc4badc651, 3c977a818dc09fce, 8db687f7c2d2ffe6: coqui-tts 0.28.0 needs transformers>=4.57, its
+        # GPT2InferenceModel leaves prepare_inputs_for_generation and can_generate() to transformers 4.45+, and 4.44.2 ran
+        # it; the two later reports with transformers/generation/utils.py edited by hand in between): the env, not a bug.
+        # Every native start raises such a floor (install_python_packages(), install_missing_dependencies()), so the env
+        # changed after it or the start skipped it. Still reported: the device step's own builds (dependency_skip_re:
+        # torch family, GPU runtimes, onnxruntime builds) and what requirements.txt pins, their version is e2a's choice,
+        # and a device package at or above e2a's own floor (transformers_min), whose cap (transformers_caps) may be at
+        # work. Says so once per package, version and requirer
+        try:
+            from packaging.requirements import Requirement
+            from packaging.version import Version
+            from lib.classes.device_installer import DeviceInstaller
+            top_dists = metadata.packages_distributions()
+        except Exception:
+            return False
+        dists, cur, depth = set(), exc, 0
+        while cur is not None and depth < 8:
+            for frame in traceback.extract_tb(cur.__traceback__):
+                m = self.site_top_re.search(frame.filename or '')
+                if m:
+                    dists.update(DeviceInstaller.pkg_head(dist) for dist in top_dists.get(m.group(1).split('.', 1)[0], []))
+            cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        if len(dists) < 2:
+            return False
+        own_floors = {'transformers': DeviceInstaller.transformers_min}
+        pinned = DeviceInstaller.pinned_heads()
+        for dist in sorted(dists):
+            try:
+                requires = metadata.requires(dist) or []
+            except Exception:
+                continue
+            for line in requires:
+                try:
+                    req = Requirement(line)
+                    pkg = DeviceInstaller.pkg_head(req.name)
+                    if pkg == dist or pkg not in dists or pkg in pinned or DeviceInstaller.dependency_skip_re.match(pkg):
+                        continue
+                    # the base requirements only: an extra's ('cpu', 'languages') may not have been asked for
+                    if req.marker is not None and not req.marker.evaluate({'extra': ''}):
+                        continue
+                    floors = [Version(spec.version.removesuffix('.*')) for spec in req.specifier if spec.operator in ('>=', '>', '~=', '==')]
+                    installed = Version(metadata.version(pkg))
+                    # a cap passed (installed above every floor) is not this case
+                    if not floors or req.specifier.contains(installed, prereleases=True) or installed > max(floors):
+                        continue
+                    if pkg in DeviceInstaller.device_pkgs and (pkg not in own_floors or installed >= Version(own_floors[pkg])):
+                        continue
+                    dist_version = metadata.version(dist)
+                except Exception:
+                    continue
+                key = (pkg, str(installed), dist)
+                with self.lock:
+                    first = key not in self.unmet
+                    self.unmet.add(key)
+                if first:
+                    try:
+                        from lib.lang import legends
+                        msg = legends['msg_crash_report_unmet_requirement'].format(dist=dist, dist_version=dist_version, req=f'{pkg}{req.specifier}', pkg=pkg, version=installed)
+                        print(msg)
+                    except Exception:
+                        pass
+                return True
         return False
 
     def windows_fault(self, path:str)->dict|None:

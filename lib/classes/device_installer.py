@@ -1963,7 +1963,8 @@ class DeviceInstaller():
         if op == '<': return left < right
         return False
 
-    def pkg_head(self, requirement:str)->str:
+    @staticmethod
+    def pkg_head(requirement:str)->str:
         return re.sub(r'[-_.]+', '-', re.split(r'[<>=!\[;]', requirement, 1)[0].strip().lower())
 
     def apply_pins(self, requirements:list, pins:list)->list:
@@ -2509,15 +2510,17 @@ class DeviceInstaller():
                 missing.append(module_name)
         return missing
 
-    def pinned_heads(self)->set:
-        # the packages requirements.txt pins or caps (==, <, ~=): their version is e2a's choice, never raised for another
+    @classmethod
+    def pinned_heads(cls)->set:
+        # the packages requirements.txt pins or caps (==, <, ~=): their version is e2a's choice, never raised for another.
+        # A classmethod: BugReporter.unmet_requirement() asks it without an installer (no uv lookup at crash time)
         heads = set()
         try:
             with open(requirements_file, 'r', encoding='utf-8') as f:
                 for line in f:
                     pkg = line.split('#', 1)[0].strip()
                     if pkg and re.search(r'==|<|~=', pkg):
-                        heads.add(self.pkg_head(pkg))
+                        heads.add(cls.pkg_head(pkg))
         except OSError:
             pass
         return heads
