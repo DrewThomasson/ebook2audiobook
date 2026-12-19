@@ -49,6 +49,7 @@ from lib.classes.non_text_filter import NonTextFilter
 #from lib.classes.redirect_console import RedirectConsole
 from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
+from lib.classes.models_storage import disk_full
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
 from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, XttsVoiceConverter
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
@@ -4340,22 +4341,10 @@ def convert_chapters2audio(session_id:str)->bool:
             # ends as one alert instead of an exception_alert() at every level
             traceback.print_exc()
             session['tts_init_error'] = re.sub(r'^(?:\w+\(\) error: )+', '', str(e))
-            # disk full while loading the model: an OSError ENOSPC anywhere in the chain (Windows ERROR_DISK_FULL and
-            # ERROR_HANDLE_DISK_FULL map to it too), its text when it comes back from a worker process, or for a worker
-            # that only reports its exit code, the models drive left nearly full by the failed download
-            disk_full = False
-            err, seen = e, set()
-            while err is not None and id(err) not in seen and not disk_full:
-                seen.add(id(err))
-                disk_full = (isinstance(err, OSError) and err.errno == errno.ENOSPC) or bool(re.search(r'no space left on device|not enough space on the disk|\[errno 28\]|\[winerror 112\]|\benospc\b', str(err), re.IGNORECASE))
-                err = err.__cause__ or err.__context__
-            err = None
-            if not disk_full:
-                try:
-                    disk_full = shutil.disk_usage(models_dir).free < 512 * 1024 ** 2
-                except OSError:
-                    pass
-            if disk_full:
+            # disk full while loading the model, and TTSManager() could not make room by removing the unused models
+            # (models_storage.models_reclaim()): an OSError ENOSPC anywhere in the chain, its text when it comes back from
+            # a worker process, or for a worker that only reports its exit code, the models drive left nearly full
+            if disk_full(e, models_dir):
                 session['tts_init_error'] = legends['error_disk_full_models'].format(dir=models_dir)
             # out of memory while loading the model, in e2a or in a worker process (its error text comes back): the
             # CUDA/ROCm/XPU allocators, cuDNN/cuBLAS workspaces, the CPU allocator. On a Jetson the GPU allocates from

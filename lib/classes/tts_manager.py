@@ -1,3 +1,5 @@
+import time
+
 from typing import Any
 from lib.classes.tts_registry import TTSRegistry
 
@@ -17,8 +19,32 @@ class TTSManager:
             )
         # a native crash while loading (no Python exception, no session in the report) then says what loaded and the RAM left
         from lib.classes.bug_reporter import bug_reporter
+        from lib.classes.models_storage import disk_full, models_reclaim, models_used, size_text
+        from lib.conf import tts_dir
+        from lib.lang import legends
         bug_reporter.note(f"loading {engine_name} ({session.get('fine_tuned')}) on {session.get('device')}", ram=True)
-        self.engine = engine_cls(session)
+        # a full models drive while the engine downloads its models (worker processes, coqui, piper: sizes unknown
+        # beforehand): the least recently used models are removed and the engine loads again, its downloads resume, as
+        # long as each round frees some space. Every folder the engine points to is stamped as used first, the ones a
+        # failed load set too: never removed to make room for itself
+        for attempt in range(8):
+            since = time.time()
+            engine = engine_cls.__new__(engine_cls)
+            try:
+                engine.__init__(session)
+            except Exception as e:
+                models_used(engine)
+                if attempt == 7 or not disk_full(e, tts_dir):
+                    raise
+                freed = models_reclaim(since)
+                if freed <= 0:
+                    raise
+                msg = legends['msg_models_evicted_reload'].format(size=size_text(freed))
+                print(msg)
+                continue
+            models_used(engine)
+            break
+        self.engine = engine
         bug_reporter.note(f'{engine_name} loaded')
     
     def convert_sentence2audio(self, sentence_file:str, sentence:str, **kwargs)->tuple:
