@@ -450,6 +450,8 @@ legends = {
     'msg_crash_reports_on': 'Ìjábọ̀ jàǹbá: TAN (láìdárúkọ, a fi ránṣẹ́ sí olùtọ́jú). Ẹ pa á pẹ̀lú DO_NOT_TRACK=1 tàbí bug_report_enabled = False nínú lib/conf.py',
     'msg_crash_report_sent': 'A ti fi ìjábọ̀ jàǹbá ránṣẹ́: {fingerprint} {location}',
     'msg_crash_report_foreign_module': '{module} ti wa ni fifuye lati {path}, ni ita ebook2audiobook ati agbegbe python rẹ (folda kan ni PYTHONPATH?): ko si ijabọ ijamba ti a rán. Yọ folda yẹn kuro lọ́nà ìwádìí mójùlù náà, lẹ́yìn náà tún ebook2audiobook bẹ̀rẹ̀.',
+    'msg_crash_report_unmet_requirement': '{dist} {dist_version} nílò {req}, ṣùgbọ́n {pkg} {version} ni a fi sori ẹrọ (a yí i pada pẹ̀lú ọwọ́, tàbí ebook2audiobook bẹ̀rẹ̀ láìsí ìgbésẹ̀ fífí sori ẹrọ rẹ̀): kò sí ìjábọ̀ ìdìbàjẹ́ tí a rán. Bẹ̀rẹ̀ ebook2audiobook lẹ́ẹ̀kan síi pẹ̀lú olùbẹ̀rẹ̀ rẹ̀ láti fi {pkg} tí ó báamu padà sí ipò.',
+    'msg_crash_report_edited_package': '{file} kì í ṣe fáìlì {dist} {version} tí a fi sori ẹrọ (ṣé a fi ọwọ́ ṣe àtúnṣe rẹ̀ ni?): a kò fi ìjábọ̀ ìdìbàjẹ́ ránṣẹ́. Fi àwọn fáìlì ìtúpalẹ̀ náà padà pẹ̀lú: {command}',
     'msg_device_info_write_failed': 'Ìkìlọ̀: a kò lè kọ .device_info.json: {e}',
     'msg_jetpack_unknown': 'A kò mọ ẹ̀yà JetPack yìí. À ń yí padà sí CPU.',
     'msg_jetpack_old': 'JetPack ti pẹ́ jù (L4T {version}). Ẹ jọ̀wọ́ ẹ ṣe àtúnṣe sí JetPack 6+. À ń yí padà sí CPU.',
