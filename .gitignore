@@ -1,2 +1,3 @@
 __pycache__/
 *.pyc
+.git_ls_files.txt

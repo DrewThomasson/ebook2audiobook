@@ -482,11 +482,12 @@ print(json.dumps(out))
         # main@5130b9c5e, whose utils.py compiles, the line edited in by hand. Read from .git/index without the git
         # binary (see build_id()): a file whose size and mtime match its entry is unchanged (git's own shortcut), any
         # other is hashed as a blob, its CRLF checkout (core.autocrlf on Windows) too. Only *.py: pip rewrites the
-        # tracked egg-info. A file skip-worktree (sparse checkout) or assume-unchanged is not looked at. None out of a clone
+        # tracked egg-info. A file skip-worktree (sparse checkout) or assume-unchanged is not looked at. Out of a clone:
+        # the official docker image's manifest (manifest_modified()), None without one
         try:
             git_dir, common_dir = self.git_dirs()
             if not git_dir:
-                return None
+                return self.manifest_modified()
             algo = 'sha256' if self.git_config(common_dir).get('extensions.objectformat', '').lower() == 'sha256' else 'sha1'
             hash_len = hashlib.new(algo).digest_size
             with open(os.path.join(git_dir, 'index'), 'rb') as f:
@@ -546,12 +547,57 @@ print(json.dumps(out))
                 except OSError:
                     changed.add(name)
                     continue
-                if all(hashlib.new(algo, b'blob %d\0' % len(c) + c).digest() != oid for c in {content, content.replace(b'\r\n', b'\n')}):
+                if self.blob_differs(content, algo, oid):
                     changed.add(name)
-            changed = sorted(changed)
-            return changed[:self.max_modified] + ([f'... {len(changed) - self.max_modified} more'] if len(changed) > self.max_modified else [])
+            return self.listed(changed)
         except Exception:
             return None
+
+    def manifest_modified(self)->list|None:
+        # the tracked python files changed in the official docker image, which has no .git (the docker context leaves it
+        # out): Docker-Build.yml writes the commit's blob ids to .git_ls_files.txt (git ls-files -s), next to
+        # .git_archival.txt. Crash report 959fd2ffc02828be: gr.File(info=...) at lib/gradio.py line 195 on 2141366fa,
+        # whose line has no info=, reading 2 legends no commit ever had, sent with modified: -. Every file is hashed (no
+        # index, no size and mtime to trust). A file missing is left out: .dockerignore keeps tools/ out of the image.
+        # Only the workflow writes the manifest, from its clean checkout, never the Dockerfile: a docker build of a tree
+        # edited beforehand would take the edits as its baseline. A build without it (a local one) stays None
+        try:
+            with open(os.path.join(self.app_root, '.git_ls_files.txt'), 'r', encoding='utf-8') as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return None
+        changed = set()
+        for line in lines:
+            # '<mode> <object id> <stage>\t<path>', a path git had to quote ("...") left out
+            info, _, name = line.partition('\t')
+            parts = info.split()
+            if len(parts) != 3 or parts[0] not in ['100644', '100755'] or parts[2] != '0' or not name.endswith('.py') or name.startswith('"'):
+                continue
+            try:
+                oid = bytes.fromhex(parts[1])
+            except ValueError:
+                continue
+            algo = 'sha256' if len(oid) == 32 else 'sha1'
+            try:
+                with open(os.path.join(self.app_root, *name.split('/')), 'rb') as f:
+                    content = f.read()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                changed.add(name)
+                continue
+            if self.blob_differs(content, algo, oid):
+                changed.add(name)
+        return self.listed(changed)
+
+    def blob_differs(self, content:bytes, algo:str, oid:bytes)->bool:
+        # the file's content is not the git blob oid, as checked out or with its CRLF line ends (core.autocrlf on Windows)
+        return all(hashlib.new(algo, b'blob %d\0' % len(c) + c).digest() != oid for c in {content, content.replace(b'\r\n', b'\n')})
+
+    def listed(self, changed:set)->list:
+        # modified()'s files sorted, the first max_modified, the rest counted
+        changed = sorted(changed)
+        return changed[:self.max_modified] + ([f'... {len(changed) - self.max_modified} more'] if len(changed) > self.max_modified else [])
 
     def package_versions(self)->dict:
         packages = {}
