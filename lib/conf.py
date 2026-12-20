@@ -604,6 +604,22 @@ def get_cuda_compute_caps()->list:
     caps = [gpus[i][1] for i in seen]
     return [] if None in caps else caps
 
+def cuda_archs_cover(arch_list:list, cap:int)->bool:
+    # a CUDA build built for arch_list has kernels for the GPU of compute capability cap (major * 10 + minor, as
+    # get_cuda_compute_caps() gives it): its own SASS (sm_XY runs on the same major, minor Y or above) or PTX (compute_XY,
+    # compiled on the fly for XY and above). sm_75, sm_90a, sm_120, compute_120: the digits are major * 10 + minor
+    major, minor = divmod(cap, 10)
+    for arch in arch_list:
+        m = re.fullmatch(r'(sm|compute)_(\d+)[a-z]?', arch)
+        if not m:
+            continue
+        arch_major, arch_minor = divmod(int(m.group(2)), 10)
+        if m.group(1) == 'sm' and arch_major == major and arch_minor <= minor:
+            return True
+        if m.group(1) == 'compute' and (arch_major, arch_minor) <= (major, minor):
+            return True
+    return False
+
 # ---------------------------------------------------------------------
 # TLS trust
 # ---------------------------------------------------------------------

@@ -105,6 +105,21 @@ class DeviceInstaller():
         'onnxruntime': ['onnxruntime', 'onnxruntime-gpu', 'onnxruntime-directml'],
         'phonemizer': ['phonemizer', 'phonemizer-fork']
     }
+    # the CUDA kernels in onnxruntime_providers_cuda of the CUDA 12 onnxruntime-gpu wheels select_pkg() can install, read
+    # from its fatbin (cuda_archs_cover()): 1.26.0, the newest below 1.27, and 1.20.2. ORT checks none of it: the session
+    # loads on any GPU and fails at the first node it runs (crash report 2507e1f4700cebf8, Piper on a Quadro M4000, sm_52,
+    # with 1.26.0 on Linux: "no kernel image is available for execution on the device"). From 1.21 the Linux build stops
+    # at Pascal (6.0), the Windows one has no P100 (6.0), Volta (7.0) nor A100 (8.0); 1.20 has them all, from 5.2
+    onnx_cuda12_archs = {
+        '1.26.0': {
+            systems['LINUX']: ['sm_60', 'sm_70', 'sm_75', 'sm_80', 'sm_86', 'sm_90', 'compute_90'],
+            systems['WINDOWS']: ['sm_52', 'sm_61', 'sm_75', 'sm_86', 'sm_89', 'compute_90']
+        },
+        '1.20.2': {
+            systems['LINUX']: ['sm_52', 'sm_60', 'sm_61', 'sm_70', 'sm_75', 'sm_80', 'compute_52', 'compute_60', 'compute_61', 'compute_70', 'compute_75', 'compute_80'],
+            systems['WINDOWS']: ['sm_52', 'sm_60', 'sm_61', 'sm_70', 'sm_75', 'sm_80', 'compute_52', 'compute_60', 'compute_61', 'compute_70', 'compute_75', 'compute_80']
+        }
+    }
     # dependencies install_missing_dependencies() never pulls from PyPI: install_device_packages() puts them in from
     # its own wheels/indexes (a PyPI torchvision would drag a CPU torch in), finalize_exclusive_packages() swaps the
     # onnxruntime builds and keeps phonemizer over phonemizer-fork, demucs-simple replaces demucs,
@@ -2779,6 +2794,12 @@ class DeviceInstaller():
                         # exists for CUDA 11 here, so stay on the CPU one.
                         return 'onnxruntime'
                     if cuda_major == 12:
+                        # a GPU the newest CUDA 12 build has no kernels for keeps 1.20, the last one built for it
+                        # (onnx_cuda12_archs). Its wheels stop at cp313, max_python_version is 3.12
+                        newest_archs = self.onnx_cuda12_archs['1.26.0'].get(self.system, [])
+                        legacy_archs = self.onnx_cuda12_archs['1.20.2'].get(self.system, [])
+                        if self.python_version <= (3, 13) and any(not cuda_archs_cover(newest_archs, cap) and cuda_archs_cover(legacy_archs, cap) for cap in get_cuda_compute_caps()):
+                            return 'onnxruntime-gpu>=1.20,<1.21'
                         return 'onnxruntime-gpu<1.27'
                     return 'onnxruntime-gpu'
                 if name == devices['CPU']['proc'] or self.python_version < (3, 12) or self.system != systems['WINDOWS']:

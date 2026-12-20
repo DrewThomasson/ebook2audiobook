@@ -372,6 +372,29 @@ class TTSUtils:
             error = f'_try_dml(): DirectML GPU path unavailable ({e!r}); ONNX will run on CPU.'
             print(error)
 
+    def _check_onnx_cuda(self, engine:Any)->None:
+        # onnxruntime-gpu loads a CUDA session on any GPU and fails at the first node it runs when its build has no kernel
+        # for it (crash report 2507e1f4700cebf8: a Quadro M4000, sm_52, with onnxruntime-gpu 1.26.0, whose Linux build
+        # starts at sm_60, failed at the first sentence). The shortest input (BOS, PAD, EOS) runs every node once: the load
+        # stops here with the reason. Any other error is left to the conversion, as before
+        if 'CUDAExecutionProvider' not in engine.session.get_providers():
+            return
+        try:
+            engine.phoneme_ids_to_audio(engine.phonemes_to_ids([]))
+        except Exception as e:
+            if not re.search(r'cudaErrorNoKernelImageForDevice|no kernel image is available', str(e)):
+                return
+            import onnxruntime as ort
+            gpu, cc = 'GPU', '?'
+            try:
+                import torch
+                gpu = torch.cuda.get_device_name(0)
+                cc = '{}.{}'.format(*torch.cuda.get_device_capability(0))
+            except Exception:
+                pass
+            error = legends['error_onnx_cuda_arch_unsupported'].format(version=getattr(ort, '__version__', '?'), gpu=gpu, cc=cc)
+            raise RuntimeError(error) from e
+
     def _model_size_bytes(self, model:Any)->int:
         total = 0
         try:
@@ -727,6 +750,8 @@ class TTSUtils:
                         progress_bar((1, 2), desc=msg)
                     use_cuda = device == devices['CUDA']['proc']
                     engine = PiperVoice.load(checkpoint_path, config_path=config_path, use_cuda=use_cuda)
+                    if use_cuda:
+                        self._check_onnx_cuda(engine)
                     if device == devices['CPU']['proc']:
                         self._try_dml(engine, checkpoint_path)
                     if progress_bar is not None:

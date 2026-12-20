@@ -55,7 +55,7 @@ from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestam
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
-from lib.conf import no_proxy_host
+from lib.conf import no_proxy_host, cuda_archs_cover
 from lib.lang import legends, legends_langs, legends_iso1, ui_language, system_language
 
 #import logging
@@ -5437,17 +5437,7 @@ def cuda_arch_error()->str|None:
             return None
         major, minor = torch.cuda.get_device_capability(0)
         arch_list = torch.cuda.get_arch_list()
-        for arch in arch_list:
-            # sm_75, sm_90a, sm_120, compute_120: the digits are major * 10 + minor
-            m = re.fullmatch(r'(sm|compute)_(\d+)[a-z]?', arch)
-            if not m:
-                continue
-            arch_major, arch_minor = divmod(int(m.group(2)), 10)
-            if m.group(1) == 'sm' and arch_major == major and arch_minor <= minor:
-                return None
-            if m.group(1) == 'compute' and (arch_major, arch_minor) <= (major, minor):
-                return None
-        if not arch_list:
+        if not arch_list or cuda_archs_cover(arch_list, major * 10 + minor):
             return None
         return legends['error_cuda_arch_unsupported'].format(gpu=torch.cuda.get_device_name(0), cc=f'{major}.{minor}', torch=torch.__version__, archs=', '.join(arch_list))
     except Exception:
