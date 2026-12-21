@@ -428,6 +428,14 @@ class DeviceInstaller():
                         print(error)
                         name = devices['CPU']['proc']
                         os.environ['E2A_CUDA_UNUSABLE'] = '1'
+                # same for the xpu image: without an Intel GPU torch xpu runs on (no --device=/dev/dri, an integrated GPU
+                # PyTorch does not support) the container runs on CPU
+                elif name == devices['XPU']['proc']:
+                    error = self.xpu_runtime_error(device_info.get('tag', ''))
+                    if error:
+                        print(error)
+                        name = devices['CPU']['proc']
+                        os.environ[gpu_unusable_flags[devices['XPU']['proc']]] = '1'
                 devices[name.upper()]['found'] = True
                 return json.dumps(device_info)
         return ''
@@ -481,6 +489,30 @@ class DeviceInstaller():
         if m and (int(m.group(1)), int(m.group(2))) >= (12, 8) and caps and all((gpu[0], gpu[1]) < (7, 5) for gpu in caps):
             return legends['msg_cuda_image_gpu_old'].format(tag=tag, gpu=caps[0][2], cap=f'{caps[0][0]}.{caps[0][1]}')
         return None
+
+    def xpu_runtime_error(self, tag:str)->Union[str, None]:
+        # why the XPU torch of this image cannot run here, None when it can: the GPU probe of the native install
+        # (probe_gpus(), in a child process), which an image never went through. Its device was taken from the tag alone,
+        # so XPU was offered on any Intel GPU, and failed in the conversion (crash report baf3d8f40180952b: a
+        # UHD Graphics 770 on Unraid, UR_RESULT_ERROR_INVALID_ARGUMENT in XTTS)
+        # an inherited flag would make sitecustomize.py answer 0 for torch in the probe too
+        os.environ.pop(gpu_unusable_flags[devices['XPU']['proc']], None)
+        gpu_info = self.probe_gpus()
+        reason = gpu_info.get('error')
+        if gpu_info['count'] > 0:
+            # some of the GPUs rejected (an unsupported iGPU next to an Arc card): only the others stay visible. None
+            # rejected: the container's own ZE_AFFINITY_MASK / ONEAPI_DEVICE_SELECTOR stay as they are
+            if reason:
+                error = legends['error_gpu_detection_warning'].format(e=reason)
+                print(error)
+                self.xpu_visible(gpu_info['devices'])
+            return None
+        if gpu_info.get('listed'):
+            return legends['msg_xpu_image_gpu_unusable'].format(tag=tag, reason=reason or '-')
+        if reason:
+            error = legends['error_gpu_detection_warning'].format(e=reason)
+            print(error)
+        return legends['msg_xpu_image_no_gpu'].format(tag=tag) if gpu_info.get('probed') else legends['msg_xpu_probe_no_answer']
 
     def get_package_version(self, pkg:str)->Union[str, bool]:
         try:

@@ -55,7 +55,7 @@ from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestam
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
-from lib.conf import no_proxy_host, cuda_archs_cover
+from lib.conf import no_proxy_host, cuda_archs_cover, gpu_unusable_flags
 from lib.lang import legends, legends_langs, legends_iso1, ui_language, system_language
 
 #import logging
@@ -5811,14 +5811,15 @@ def convert_ebook(args:dict)->tuple:
                         if not devices['ROCM']['found']:
                             device_error = legends['error_device_not_supported'].format(device='ROCM', wiki=default_gpu_wiki)
                     elif session['device'] == devices['XPU']['proc']:
-                        # devices['XPU']['found'] is a static capability flag: on an
-                        # image built for xpu it stays True even when no Intel GPU is
-                        # visible at runtime (Level Zero driver absent, /dev/dri not
-                        # passed to the container). Unlike CUDA that never trips the
-                        # branch below, so the failure surfaces as a crash inside
-                        # TTSManager() instead of a clear error here. Ask torch directly.
+                        # the GPU probe at startup turned XPU off (native install and
+                        # xpu image alike): torch is an XPU one, the GPU is what it
+                        # cannot run on. Else ask torch directly: a GPU gone since
+                        # then would crash inside TTSManager() instead of a clear
+                        # error here.
                         xpu_error = None
-                        if not devices['XPU']['found']:
+                        if os.environ.get(gpu_unusable_flags[devices['XPU']['proc']]) == '1':
+                            xpu_error = 'XPU not available: Torch found no Intel GPU it can run on, the reason is in the startup log!'
+                        elif not devices['XPU']['found']:
                             xpu_error = 'XPU not supported by the Torch installed!'
                         else:
                             try:
