@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'در حال بارگیری {model} روی {device} ({dtype})…',
     'msg_genre_detected': 'میان‌پرده‌ها: ژانر کتاب از روی {count} گزیده، {genre} تشخیص داده شد ({score}، سپس {genre2} {score2})',
     'msg_genre_unclear': 'میان‌پرده‌ها: ژانر کتاب از روی {count} گزیده نامشخص است (بهترین {genre} {score}، سپس {genre2} {score2})، سازهای خنثی به کار می‌روند',
+    'msg_interlude_magenta_fallback': 'فاصله‌ها: Magenta RealTime 3 قابل استفاده نیست ({error})، MusicGen جایگزین می‌شود',
     'msg_interlude_cancelled': '{desc} لغو شد، چیزی ذخیره نشد',
     'msg_interlude_saved': 'میان‌پرده در {path} ذخیره شد',
     'error_interlude': 'خطای میان‌پرده: {e}',

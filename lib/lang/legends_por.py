@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'Carregando {model} em {device} ({dtype})…',
     'msg_genre_detected': 'Interlúdios: gênero do livro detectado como {genre} ({score}, depois {genre2} {score2}) a partir de {count} trechos',
     'msg_genre_unclear': 'Interlúdios: gênero do livro indefinido (melhor {genre} {score}, depois {genre2} {score2}) a partir de {count} trechos, instrumentos neutros são usados',
+    'msg_interlude_magenta_fallback': 'Interlúdios: o Magenta RealTime 3 não pode ser usado ({error}), o MusicGen assume',
     'msg_interlude_cancelled': '{desc} cancelado, nada foi salvo',
     'msg_interlude_saved': 'Interlúdio salvo em {path}',
     'error_interlude': 'Erro de interlúdio: {e}',

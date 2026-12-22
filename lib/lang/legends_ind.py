@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'Memuat {model} di {device} ({dtype})…',
     'msg_genre_detected': 'Jeda musik: genre buku terdeteksi sebagai {genre} ({score}, lalu {genre2} {score2}) dari {count} kutipan',
     'msg_genre_unclear': 'Jeda musik: genre buku tidak jelas (terbaik {genre} {score}, lalu {genre2} {score2}) dari {count} kutipan, instrumen netral digunakan',
+    'msg_interlude_magenta_fallback': 'Interlude: Magenta RealTime 3 tidak dapat digunakan ({error}), MusicGen mengambil alih',
     'msg_interlude_cancelled': '{desc} dibatalkan, tidak ada yang disimpan',
     'msg_interlude_saved': 'Jeda musik disimpan ke {path}',
     'error_interlude': 'Kesalahan jeda musik: {e}',

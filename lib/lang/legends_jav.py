@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'Muat {model} ing {device} ({dtype})…',
     'msg_genre_detected': 'Selingan: genre buku kadeteksi minangka {genre} ({score}, banjur {genre2} {score2}) saka {count} kutipan',
     'msg_genre_unclear': 'Selingan: genre buku ora cetha (paling apik {genre} {score}, banjur {genre2} {score2}) saka {count} kutipan, nganggo instrumen netral',
+    'msg_interlude_magenta_fallback': 'Interlude: Magenta RealTime 3 ora bisa digunakake ({error}), MusicGen bakal njupuk alih',
     'msg_interlude_cancelled': '{desc} dibatalake, ora ana sing disimpen',
     'msg_interlude_saved': 'Selingan disimpen ing {path}',
     'error_interlude': 'Kesalahan selingan: {e}',

@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'Загрузка {model} на {device} ({dtype})…',
     'msg_genre_detected': 'Интерлюдии: жанр книги определён как {genre} ({score}, затем {genre2} {score2}) по {count} фрагментам',
     'msg_genre_unclear': 'Интерлюдии: жанр книги неясен (лучший {genre} {score}, затем {genre2} {score2}) по {count} фрагментам, используются нейтральные инструменты',
+    'msg_interlude_magenta_fallback': 'Интерлюдии: Magenta RealTime 3 использовать нельзя ({error}), вместо него используется MusicGen',
     'msg_interlude_cancelled': '{desc} отменено, ничего не сохранено',
     'msg_interlude_saved': 'Интерлюдия сохранена в {path}',
     'error_interlude': 'Ошибка интерлюдии: {e}',

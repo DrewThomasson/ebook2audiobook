@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'جارٍ تحميل {model} على {device} ({dtype})…',
     'msg_genre_detected': 'الفواصل: تم تحديد نوع الكتاب على أنه {genre} ({score}، ثم {genre2} {score2}) من {count} مقتطفاً',
     'msg_genre_unclear': 'الفواصل: نوع الكتاب غير واضح (الأفضل {genre} {score}، ثم {genre2} {score2}) من {count} مقتطفاً، تُستخدم آلات محايدة',
+    'msg_interlude_magenta_fallback': 'الفواصل الموسيقية: لا يمكن استخدام Magenta RealTime 3 ({error})، ويحل MusicGen محله',
     'msg_interlude_cancelled': 'أُلغي {desc}، لم يُحفظ أي شيء',
     'msg_interlude_saved': 'تم حفظ الفاصل في {path}',
     'error_interlude': 'خطأ في الفاصل: {e}',

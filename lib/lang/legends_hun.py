@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'A(z) {model} betöltése ide: {device} ({dtype})…',
     'msg_genre_detected': 'Közjátékok: a könyv műfaja {genre} ({score}, utána {genre2} {score2}), {count} részlet alapján',
     'msg_genre_unclear': 'Közjátékok: a könyv műfaja bizonytalan (legjobb {genre} {score}, utána {genre2} {score2}), {count} részlet alapján, semleges hangszerek lesznek használva',
+    'msg_interlude_magenta_fallback': 'Közjátékok: A Magenta RealTime 3 nem használható ({error}), a MusicGen veszi át a szerepét',
     'msg_interlude_cancelled': '{desc} megszakítva, semmi sem lett mentve',
     'msg_interlude_saved': 'Közjáték mentve ide: {path}',
     'error_interlude': 'Közjáték-hiba: {e}',
