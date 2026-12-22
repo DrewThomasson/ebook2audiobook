@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDAイメージ（{tag}）はあるものの、コンテナ内にNVIDIA GPUが見つかりません。CPUで実行しています。GPUをコンテナに渡す（docker run --gpus all）か、Hugging FaceでSpace用のGPUハードウェアを選択します。',
     'msg_cuda_image_driver_old': 'CUDAイメージ（{tag}）にはCUDA {major}.x用のNVIDIAドライバーが必要です。これはCUDA {version}用のドライバーです。CPUで実行しています。ドライバーをアップグレードするか、古いCUDAタグのイメージを使用してください。',
     'msg_cuda_image_gpu_old': 'CUDAイメージ（{tag}）には、{gpu}（Compute Capability {cap}、7.5より古い）用のtorchカーネルがありません。CPUで実行しています。このGPUで実行するには、cu126を使用する./ebook2audiobook.command --script_mode build_dockerでホスト上にイメージをビルドしてください。',
+    'msg_xpu_image_no_gpu': 'XPUイメージ（{tag}）ですが、Torchはコンテナ内にIntel GPUを認識しません。CPUで実行中です。GPUをコンテナに渡します（docker run --device=/dev/dri）。',
+    'msg_xpu_image_gpu_unusable': 'XPUイメージ（{tag}）ですが、このマシン（{reason}）のIntel GPUではTorchを実行できません。CPUで実行しています。PyTorchは、Intel ArcおよびCore Ultra（Arc）GPUをサポートしますが、古い統合型GPU（UHD Graphics、Iris Xe）はサポートしません。',
     'msg_gpu_choice_header': 'ここで複数のGPUがe2aを実行できますが、1つのtorchはGPUのうち1つにのみ対応します。',
     'msg_gpu_choice_prompt': '何を？ [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': '0から{last}までの数字を入力してください： ',

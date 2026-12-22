@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDA इमेज ({tag}) है, लेकिन कंटेनर में कोई NVIDIA GPU दिखाई नहीं दे रहा है: CPU पर चल रहा है। GPU को कंटेनर में पास करें (docker run --gpus all) या Hugging Face पर, स्पेस के लिए GPU हार्डवेयर चुनें।',
     'msg_cuda_image_driver_old': 'CUDA इमेज ({tag}) को CUDA {major}.x के लिए NVIDIA ड्राइवर की ज़रूरत है, यह CUDA {version} के लिए है: CPU पर चल रहा है। ड्राइवर को अपग्रेड करें या पुराने CUDA टैग वाली इमेज का इस्तेमाल करें।',
     'msg_cuda_image_gpu_old': 'CUDA इमेज ({tag}) में {gpu} के लिए कोई टॉर्च कर्नेल नहीं है (कम्प्यूट क्षमता {cap}, 7.5 से पुरानी): CPU पर चल रही है। इस GPU पर रन करने के लिए, होस्ट पर ./ebook2audiobook.command --script_mode build_docker के साथ इमेज बिल्ड करें, जिसके लिए cu126 की आवश्यकता होती है।',
+    'msg_xpu_image_no_gpu': 'XPU इमेज ({tag}), लेकिन टॉर्च को कंटेनर में कोई Intel GPU दिखाई नहीं देता: CPU पर चल रहा है। GPU को कंटेनर में पास करें (docker run --device=/dev/dri)।',
+    'msg_xpu_image_gpu_unusable': 'XPU इमेज ({tag}), लेकिन टॉर्च इस मशीन के Intel GPU ({reason}) पर नहीं चल सकती: CPU पर चल रही है। PyTorch इंटेल आर्क और कोर अल्ट्रा (आर्क) GPU का सपोर्ट करता है, पुराने इंटीग्रेटेड GPU (UHD ग्राफ़िक्स, आइरिस ज़ी) का नहीं।',
     'msg_gpu_choice_header': 'यहाँ कई GPU e2a को रन कर सकते हैं, लेकिन एक टॉर्च उनमें से सिर्फ़ एक को ही सर्व करती है:',
     'msg_gpu_choice_prompt': 'कौन सा? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': '0 से {last} तक कोई संख्या टाइप करें: ',

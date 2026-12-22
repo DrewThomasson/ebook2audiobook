@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDA ఇమేజ్ ({tag}) కానీ కంటైనర్‌లో NVIDIA GPU కనిపించడం లేదు: CPUపై రన్ అవుతోంది. GPUను కంటైనర్‌కు పాస్ చేయండి (docker run --gpus all) లేదా, Hugging Faceలో, స్పేస్ కోసం GPU హార్డ్‌వేర్‌ను ఎంచుకోండి.',
     'msg_cuda_image_driver_old': 'CUDA ఇమేజ్‌కు ({tag}) CUDA {major}.x కోసం NVIDIA డ్రైవర్ అవసరం, ఇది CUDA {version} కోసం: CPUపై రన్ అవుతోంది. డ్రైవర్‌ను అప్‌గ్రేడ్ చేయండి లేదా పాత CUDA ట్యాగ్‌తో ఉన్న ఇమేజ్‌ను ఉపయోగించండి.',
     'msg_cuda_image_gpu_old': 'CUDA ఇమేజ్ ({tag}) లో {gpu} (కంప్యూట్ సామర్థ్యం {cap}, 7.5 కంటే పాతది) కోసం టార్చ్ కెర్నల్‌లు లేవు: CPUపై నడుస్తోంది. ఈ GPUపై అమలు చేయడానికి, ./ebook2audiobook.command --script_mode build_dockerతో హోస్ట్‌పై ఇమేజ్‌ను బిల్డ్ చేయండి, దీనికి cu126 అవసరం.',
+    'msg_xpu_image_no_gpu': 'XPU ఇమేజ్ ({tag}) కానీ టార్చ్ కంటైనర్‌లో ఎలాంటి Intel GPUను చూడలేదు: CPUపై రన్ అవుతోంది. GPUను కంటైనర్‌కు పాస్ చేయండి (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'XPU ఇమేజ్ ({tag}), కానీ ఈ మెషిన్ ({reason}) యొక్క Intel GPUపై torch అమలు కాలేదు: CPUపై అమలు అవుతోంది. PyTorch పాత ఇంటిగ్రేటెడ్ GPUలు (UHD గ్రాఫిక్స్, ఐరిస్ Xe) కాకుండా, Intel Arc మరియు Core Ultra (Arc) GPUలను సపోర్ట్ చేస్తుంది.',
     'msg_gpu_choice_header': 'ఇక్కడ అనేక GPUలు e2aను అమలు చేయగలవు, కానీ ఒక torch వాటిలో ఒకదానిని మాత్రమే అందిస్తుంది:',
     'msg_gpu_choice_prompt': 'ఏది? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': '0 నుండి {last} వరకు ఒక సంఖ్యను టైప్ చేయండి: ',

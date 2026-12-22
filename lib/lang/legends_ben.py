@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDA ইমেজ ({tag}) কিন্তু কন্টেনারে কোনও NVIDIA GPU দেখা যাচ্ছে না: CPU-তে চলছে। কনটেইনারে GPU পাস করুন (docker run --gpus all) অথবা, Hugging Face-এ, স্পেসের জন্য একটি GPU হার্ডওয়্যার বেছে নিন।',
     'msg_cuda_image_driver_old': 'CUDA ইমেজ ({tag})-এর জন্য CUDA {major}.x-এর জন্য একটি NVIDIA ড্রাইভার প্রয়োজন, এটি CUDA {version}-এর জন্য: CPU-তে চলছে। ড্রাইভারটি আপগ্রেড করুন বা একটি পুরানো CUDA ট্যাগ সহ একটি ইমেজ ব্যবহার করুন।',
     'msg_cuda_image_gpu_old': 'CUDA ইমেজ ({tag})-এর {gpu}-এর জন্য কোনও torch কার্নেল নেই (কম্পিউট ক্যাপাবিলিটি {cap}, 7.5-এর চেয়ে পুরনো): CPU-তে চলছে। এই GPU-তে চালানোর জন্য, ./ebook2audiobook.command --script_mode build_docker সহ হোস্টটিতে ইমেজটি তৈরি করুন, যা এর জন্য cu126 গ্রহণ করে।',
+    'msg_xpu_image_no_gpu': 'XPU ইমেজ ({tag}) কিন্তু টর্চ কন্টেনারে কোনও Intel GPU দেখতে পাচ্ছে না: CPU-তে চলছে। GPU-কে কন্টেনারে পাস করুন (docker run --device=/dev/dri)।',
+    'msg_xpu_image_gpu_unusable': 'XPU ইমেজ ({tag}) কিন্তু টর্চ এই মেশিনের Intel GPU-তে চলতে পারে না ({reason}): CPU-তে চলছে। PyTorch Intel Arc এবং Core Ultra (Arc) GPU-গুলিকে সাপোর্ট করে, পুরনো ইন্টিগ্রেটেড GPU-গুলিকে (UHD গ্রাফিক্স, Iris Xe) সাপোর্ট করে না।',
     'msg_gpu_choice_header': 'এখানে বেশ কয়েকটি GPU e2a চালাতে পারে, কিন্তু একটি torch শুধুমাত্র একটিকে পরিষেবা দেয়:',
     'msg_gpu_choice_prompt': 'সেটির নাম কী? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': '0 থেকে {last} পর্যন্ত একটি সংখ্যা টাইপ করুন: ',

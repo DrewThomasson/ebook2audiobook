@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'Gambar CUDA ({tag}) nanging ora ana GPU NVIDIA sing katon ing kontainer: mlaku ing CPU. Kirim GPU menyang kontainer (docker run --gpus all) utawa, ing Hugging Face, pilih hardware GPU kanggo Space.',
     'msg_cuda_image_driver_old': 'Gambar CUDA ({tag}) mbutuhake driver NVIDIA kanggo CUDA {major}.x, iki kanggo CUDA {version}: mlaku ing CPU. Nganyari driver utawa nggunakake gambar kanthi tag CUDA sing luwih lawas.',
     'msg_cuda_image_gpu_old': 'Gambar CUDA ({tag}) ora duwe kernel obor kanggo {gpu} (kemampuan komputasi {cap}, luwih tuwa saka 7.5): mlaku ing CPU. Kanggo mbukak ing GPU iki, gawe gambar ing host nganggo ./ebook2audiobook.command --script_mode build_docker, sing mbutuhake cu126 kanggo kuwi.',
+    'msg_xpu_image_no_gpu': 'Gambar XPU ({tag}) nanging torch ora ndeleng GPU Intel ing kontainer: mlaku ing CPU. Kirim GPU menyang kontainer (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'Gambar XPU ({tag}) nanging torch ora bisa mlaku ing GPU Intel saka mesin iki ({reason}): mlaku ing CPU. PyTorch ndhukung GPU Intel Arc lan Core Ultra (Arc), dudu GPU terintegrasi sing luwih lawas (UHD Graphics, Iris Xe).',
     'msg_gpu_choice_header': 'Sawetara GPU bisa mbukak e2a ing kene, nanging siji torch mung nglayani salah sijine:',
     'msg_gpu_choice_prompt': 'Sing endi? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Ketik nomer saka 0 nganti {last}: ',

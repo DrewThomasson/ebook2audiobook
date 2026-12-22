@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDA-kép ({tag}), de nincs látható NVIDIA GPU a konténerben: a CPU-n fut. Adja át a GPU-t a konténernek (docker run --gpus all), vagy a Hugging Face-en válasszon GPU-hardvert a Space számára.',
     'msg_cuda_image_driver_old': 'A CUDA-képhez ({tag}) NVIDIA-illesztőprogramra van szükség a CUDA {major}.x verzióhoz, ez pedig a CUDA {version} verzióhoz való: a CPU-n fut. Frissítse az illesztőprogramot, vagy használjon egy régebbi CUDA-címkével ellátott képet.',
     'msg_cuda_image_gpu_old': 'A CUDA-kép ({tag}) nem rendelkezik torch-kernelekkel a következőhöz: {gpu} (számítási képesség: {cap}, régebbi, mint 7.5): a CPU-n fut. Az ezen a GPU-n történő futtatáshoz építse meg a képet a gazdagépen a következőkkel: ./ebook2audiobook.command --script_mode build_docker, amely ehhez a cu126-ot használja.',
+    'msg_xpu_image_no_gpu': 'XPU-kép ({tag}), de a Torch nem lát Intel GPU-t a konténerben: a CPU-n fut. Adja át a GPU-t a konténernek (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'XPU-kép ({tag}), de a Torch nem futtatható a gép Intel GPU-ján ({reason}): a CPU-n fut. A PyTorch támogatja az Intel Arc és Core Ultra (Arc) GPU-kat, de a régebbi integrált GPU-kat (UHD Graphics, Iris Xe) nem.',
     'msg_gpu_choice_header': 'Itt több GPU is futtathatja az e2a-t, de egy torch csak az egyiket szolgálja ki:',
     'msg_gpu_choice_prompt': 'Melyiknek? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Írjon be egy számot 0 és {last} között: ',

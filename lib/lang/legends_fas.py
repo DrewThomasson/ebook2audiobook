@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'تصویر CUDA ({tag}) اما هیچ GPU NVIDIA در کانتینر قابل مشاهده نیست: در حال اجرا روی CPU. GPU را به کانتینر منتقل کنید (docker run --gpus all) یا در Hugging Face، یک سخت‌افزار GPU برای Space انتخاب کنید.',
     'msg_cuda_image_driver_old': 'ایمیج CUDA ({tag}) به یک درایور NVIDIA برای CUDA {major}.x نیاز دارد، این درایور برای CUDA {version} است: در حال اجرا روی CPU. درایور را ارتقا دهید یا از تصویری با برچسب CUDA قدیمی‌تر استفاده کنید.',
     'msg_cuda_image_gpu_old': 'تصویر CUDA ({tag}) هیچ هسته تورچی برای {gpu} (قابلیت محاسباتی {cap}، قدیمی‌تر از 7.5) ندارد: در حال اجرا روی CPU. برای اجرای آن روی این GPU، ایمیج را روی میزبان با ./ebook2audiobook.command --script_mode build_docker بسازید که برای آن از cu126 استفاده می‌کند.',
+    'msg_xpu_image_no_gpu': 'تصویر XPU ({tag}) اما Torch هیچ GPU اینتل را در کانتینر نمی‌بیند: در حال اجرا روی CPU. GPU را به کانتینر منتقل کنید (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'تصویر XPU ({tag}) اما Torch نمی‌تواند روی پردازنده گرافیکی Intel این دستگاه ({reason}) اجرا شود: در حال اجرا روی پردازنده مرکزی. PyTorch از پردازنده‌های گرافیکی Intel Arc و Core Ultra (Arc) پشتیبانی می‌کند، اما از پردازنده‌های گرافیکی یکپارچه قدیمی‌تر (UHD Graphics، Iris Xe) پشتیبانی نمی‌کند.',
     'msg_gpu_choice_header': 'در اینجا چندین GPU می‌توانند e2a را اجرا کنند، اما یک torch فقط یکی از آنها را پشتیبانی می‌کند:',
     'msg_gpu_choice_prompt': 'با کدومشون؟ [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'عددی بین 0 تا {last} وارد کنید: ',

@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'Image CUDA ({tag}) tetapi tidak ada GPU NVIDIA yang terlihat di kontainer: berjalan di CPU. Alihkan GPU ke kontainer (docker run --gpus all) atau, di Hugging Face, pilih perangkat keras GPU untuk Space.',
     'msg_cuda_image_driver_old': 'Image CUDA ({tag}) memerlukan driver NVIDIA untuk CUDA {major}.x, yang ini untuk CUDA {version}: berjalan di CPU. Tingkatkan driver atau gunakan image dengan tag CUDA yang lebih lama.',
     'msg_cuda_image_gpu_old': 'Gambar CUDA ({tag}) tidak memiliki kernel torch untuk {gpu} (kemampuan komputasi {cap}, lebih lama dari 7.5): berjalan di CPU. Untuk menjalankan di GPU ini, buat image di host dengan ./ebook2audiobook.command --script_mode build_docker, yang menggunakan cu126 untuk itu.',
+    'msg_xpu_image_no_gpu': 'Image XPU ({tag}) tetapi torch tidak melihat GPU Intel di kontainer: berjalan di CPU. Sampaikan GPU ke kontainer (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'Gambar XPU ({tag}) tetapi torch tidak dapat berjalan pada GPU Intel di komputer ini ({reason}): berjalan pada CPU. PyTorch mendukung GPU Intel Arc dan Core Ultra (Arc), bukan GPU terintegrasi yang lebih lama (UHD Graphics, Iris Xe).',
     'msg_gpu_choice_header': 'Beberapa GPU dapat menjalankan e2a di sini, tetapi satu torch hanya melayani salah satunya:',
     'msg_gpu_choice_prompt': 'WHICH ONE? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Ketik angka dari 0 hingga {last}: ',

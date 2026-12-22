@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'Imagen CUDA ({tag}), pero no hay ninguna GPU NVIDIA visible en el contenedor: se está ejecutando en la CPU. Pase la GPU al contenedor (docker run --gpus all) o, en Hugging Face, elija un hardware GPU para el espacio.',
     'msg_cuda_image_driver_old': 'La imagen CUDA ({tag}) necesita un controlador NVIDIA para CUDA {major}.x; este es para CUDA {version}: se ejecuta en la CPU. Actualice el controlador o utilice una imagen con una etiqueta CUDA más antigua.',
     'msg_cuda_image_gpu_old': 'La imagen CUDA ({tag}) no tiene núcleos Torch para {gpu} (capacidad de computación {cap}, anterior a 7.5): se está ejecutando en la CPU. Para ejecutarla en esta GPU, compile la imagen en el host con ./ebook2audiobook.command --script_mode build_docker, que utiliza cu126 para ello.',
+    'msg_xpu_image_no_gpu': 'Imagen XPU ({tag}), pero Torch no detecta ninguna GPU Intel en el contenedor: se está ejecutando en la CPU. Pase la GPU al contenedor (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'Imagen XPU ({tag}), pero Torch no puede ejecutarse en la GPU Intel de este equipo ({reason}): se está ejecutando en la CPU. PyTorch es compatible con las GPU Intel Arc y Core Ultra (Arc), pero no con las GPU integradas más antiguas (UHD Graphics, Iris Xe).',
     'msg_gpu_choice_header': 'Aquí pueden ejecutarse varias GPU con e2a, pero una antorcha solo sirve para una de ellas:',
     'msg_gpu_choice_prompt': '¿Cuál? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Escriba un número del 0 al {last}: ',

@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDA 镜像 ({tag})，但容器中没有可见的 NVIDIA GPU：正在 CPU 上运行。将 GPU 传递给容器（docker run --gpus all），或者在 Hugging Face 上为 Space 选择 GPU 硬件。',
     'msg_cuda_image_driver_old': 'CUDA镜像（{tag}）需要适用于CUDA {major}.x的NVIDIA驱动程序，此驱动程序适用于CUDA {version}：在CPU上运行。升级驱动程序或使用带有较旧CUDA标签的镜像。',
     'msg_cuda_image_gpu_old': 'CUDA 镜像（{tag}）没有适用于 {gpu} 的 Torch 内核（计算能力为 {cap}，早于 7.5）：正在 CPU 上运行。要在此GPU上运行，请使用./ebook2audiobook.command --script_mode build_docker在主机上构建镜像，该镜像需要cu126。',
+    'msg_xpu_image_no_gpu': 'XPU 镜像 ({tag})，但 Torch 在容器中未检测到英特尔 GPU：正在 CPU 上运行。将 GPU 传递给容器 (docker run --device=/dev/dri)。',
+    'msg_xpu_image_gpu_unusable': 'XPU 镜像 ({tag})，但 Torch 无法在此机器的英特尔 GPU ({reason}) 上运行：正在 CPU 上运行。PyTorch 支持英特尔 Arc 和酷睿 Ultra (Arc) GPU，不支持较旧的集成式 GPU（UHD Graphics、Iris Xe）。',
     'msg_gpu_choice_header': '这里有几块 GPU 可以运行 e2a，但一个 torch 仅为其中一块服务：',
     'msg_gpu_choice_prompt': '哪個 ？ [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': '输入一个从 0 到 {last} 的数字： ',

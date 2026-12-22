@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'صورة CUDA ({tag}) ولكن لا توجد وحدة معالجة رسومات NVIDIA مرئية في الحاوية: يتم التشغيل على وحدة المعالجة المركزية. مرّر وحدة معالجة الرسومات (GPU) إلى الحاوية (docker run --gpus all) أو، على Hugging Face، اختر أجهزة وحدة معالجة الرسومات (GPU) للمساحة.',
     'msg_cuda_image_driver_old': 'تحتاج صورة CUDA ({tag}) إلى برنامج تشغيل NVIDIA لـ CUDA {major}.x، وهذا البرنامج مخصص لـ CUDA {version}: يعمل على وحدة المعالجة المركزية (CPU). قم بترقية برنامج التشغيل أو استخدم صورة ذات علامة CUDA أقدم.',
     'msg_cuda_image_gpu_old': 'لا تحتوي صورة CUDA ({tag}) على نوى Torch لـ {gpu} (قدرة الحوسبة {cap}، أقدم من 7.5): يتم التشغيل على وحدة المعالجة المركزية (CPU). لتشغيلها على وحدة معالجة الرسومات (GPU) هذه، قم بإنشاء الصورة على المضيف باستخدام ./ebook2audiobook.command --script_mode build_docker، والتي تستخدم cu126 لها.',
+    'msg_xpu_image_no_gpu': 'صورة XPU ({tag}) لكن Torch لا ترى وحدة معالجة رسومات Intel في الحاوية: تعمل على وحدة المعالجة المركزية. قم بتمرير وحدة معالجة الرسومات إلى الحاوية (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'صورة XPU ({tag}) ولكن لا يمكن تشغيل Torch على وحدة معالجة الرسومات من Intel لهذا الجهاز ({reason}): يتم التشغيل على وحدة المعالجة المركزية. يدعم PyTorch وحدات معالجة الرسومات Intel Arc وCore Ultra (Arc)، وليس الوحدات المدمجة الأقدم (UHD Graphics، Iris Xe).',
     'msg_gpu_choice_header': 'يمكن للعديد من وحدات معالجة الرسومات تشغيل e2a هنا، ولكن وحدة torch واحدة تخدم واحدة فقط منها:',
     'msg_gpu_choice_prompt': 'ما هي؟ [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'اكتب رقمًا من 0 إلى {last}: ',

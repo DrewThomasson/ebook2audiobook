@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDA-avbildning ({tag}) men ingen NVIDIA-GPU synlig i containern: körs på CPU. Skicka in GPU till containern (docker run --gpus all) eller välj GPU-hårdvara för din Space på Hugging Face.',
     'msg_cuda_image_driver_old': 'CUDA-avbildningen ({tag}) kräver en NVIDIA-drivrutin för CUDA {major}.x, den här är för CUDA {version}: körs på CPU. Uppgradera drivrutinen eller använd en avbildning med en äldre CUDA-tagg.',
     'msg_cuda_image_gpu_old': 'CUDA-avbildningen ({tag}) har inga torch-kärnor för {gpu} (beräkningskapacitet {cap}, äldre än 7.5): körs på CPU. För att köra på den här GPU-enheten bygger du avbildningen på värden med ./ebook2audiobook.command --script_mode build_docker, som använder cu126 för den.',
+    'msg_xpu_image_no_gpu': 'XPU-avbildning ({tag}) men Torch ser ingen Intel GPU i containern: körs på CPU. Skicka GPU:n till containern (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'XPU-bild ({tag}) men Torch kan inte köras på den här datorns Intel-GPU ({reason}): körs på CPU. PyTorch stöder Intel Arc- och Core Ultra (Arc)-grafikprocessorer, inte de äldre integrerade (UHD Graphics, Iris Xe).',
     'msg_gpu_choice_header': 'Flera GPU-enheter kan köra e2a här, men en torch-installation betjänar bara en av dem:',
     'msg_gpu_choice_prompt': 'Vilken vill du använda? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Ange ett tal från 0 till {last}: ',

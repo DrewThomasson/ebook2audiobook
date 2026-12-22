@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'Образ CUDA ({tag}), но в контейнере не видно графического процессора NVIDIA: выполняется на ЦП. Передайте графический процессор в контейнер (docker run --gpus all) или выберите аппаратное обеспечение с графическим процессором для Space на Hugging Face.',
     'msg_cuda_image_driver_old': 'Для образа CUDA ({tag}) требуется драйвер NVIDIA для CUDA {major}.x, а этот драйвер предназначен для CUDA {version}: работа на ЦП. Обновите драйвер или используйте образ с более старым тегом CUDA.',
     'msg_cuda_image_gpu_old': 'Образ CUDA ({tag}) не содержит ядер Torch для {gpu} (вычислительная способность {cap}, версия старше 7.5): выполняется на ЦП. Чтобы запустить на этом графическом процессоре, соберите образ на хосте с помощью ./ebook2audiobook.command --script_mode build_docker, для которого требуется cu126.',
+    'msg_xpu_image_no_gpu': 'Образ XPU ({tag}), но Torch не видит графический процессор Intel в контейнере: выполняется на ЦП. Передайте GPU в контейнер (docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'Изображение XPU ({tag}), но Torch не может работать на графическом процессоре Intel этого компьютера ({reason}): выполняется на ЦП. PyTorch поддерживает графические процессоры Intel Arc и Core Ultra (Arc), но не более старые интегрированные модели (UHD Graphics, Iris Xe).',
     'msg_gpu_choice_header': 'Здесь несколько графических процессоров могут запускать e2a, но один torch обслуживает только один из них:',
     'msg_gpu_choice_prompt': 'Какой? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': 'Введите число от 0 до {last}: ',

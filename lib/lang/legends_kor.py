@@ -656,6 +656,8 @@ legends = {
     'msg_cuda_image_no_gpu': 'CUDA 이미지({tag})이지만 컨테이너에 NVIDIA GPU가 표시되지 않음: CPU에서 실행 중. GPU를 컨테이너로 전달하거나(docker run --gpus all), Hugging Face에서 Space용 GPU 하드웨어를 선택하세요.',
     'msg_cuda_image_driver_old': 'CUDA 이미지({tag})에는 CUDA {major}.x용 NVIDIA 드라이버가 필요합니다. 이 드라이버는 CUDA {version}용이며 CPU에서 실행됩니다. 드라이버를 업그레이드하거나 이전 CUDA 태그가 있는 이미지를 사용하세요.',
     'msg_cuda_image_gpu_old': 'CUDA 이미지({tag})에 {gpu}(컴퓨트 기능 {cap}, 7.5보다 이전 버전)용 Torch 커널이 없습니다. CPU에서 실행 중입니다. 이 GPU에서 실행하려면 cu126을 사용하는 ./ebook2audiobook.command --script_mode build_docker으로 호스트에서 이미지를 빌드하세요.',
+    'msg_xpu_image_no_gpu': 'XPU 이미지({tag})이지만 Torch는 컨테이너에 Intel GPU가 없는 것으로 인식합니다. CPU에서 실행 중입니다. GPU를 컨테이너로 전달합니다(docker run --device=/dev/dri).',
+    'msg_xpu_image_gpu_unusable': 'XPU 이미지({tag})이지만 이 기기({reason})의 Intel GPU에서 Torch를 실행할 수 없습니다. CPU에서 실행 중입니다. PyTorch는 Intel Arc 및 Core Ultra(Arc) GPU를 지원하며, 이전의 내장형 GPU(UHD Graphics, Iris Xe)는 지원하지 않습니다.',
     'msg_gpu_choice_header': '여기에서 여러 GPU가 e2a를 실행할 수 있지만 하나의 torch는 그중 하나만 지원합니다.',
     'msg_gpu_choice_prompt': '어느 걸 말하는 거죠? [0-{last}, Enter = 0, {seconds} s]: ',
     'msg_gpu_choice_invalid': '0~{last} 사이의 숫자를 입력하세요. ',
