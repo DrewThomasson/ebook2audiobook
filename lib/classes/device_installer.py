@@ -589,7 +589,7 @@ class DeviceInstaller():
         opener = urllib.request.build_opener(NoRedirect)
         py_tag = f'cp{py[0]}{py[1]}'
         for abi in (f'{py_tag}-{py_tag}', 'py3-none'):
-            url = f'{default_jetson_url}/{pkg}/{pkg}-{release}%2B{local}-{abi}-{plat}.whl'
+            url = f'{default_py_pkg_url}/{pkg}/{pkg}-{release}%2B{local}-{abi}-{plat}.whl'
             try:
                 code = opener.open(urllib.request.Request(url, method='HEAD'), timeout=15).status
             except urllib.error.HTTPError as e:
@@ -3752,7 +3752,7 @@ class DeviceInstaller():
                 # py-pkg's own builds: jetson7 (torch >= 2.9, no aarch64 torchcodec on PyPI, built like torch/torchaudio)
                 # and macOS's +vulkan one. Named for its Python or py3-none (py_pkg_wheel_url); none found or no answer:
                 # the Python's name, uv's error then says what is missing
-                torchcodec_wheel_url = self.py_pkg_wheel_url('torchcodec', torchcodec_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+                torchcodec_wheel_url = self.py_pkg_wheel_url('torchcodec', torchcodec_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{default_py_pkg_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                 rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
             else:
                 # CPU on aarch64 Linux too: the cpu index carries its build ('+cpu'), resolved like the others. Its
@@ -3848,7 +3848,7 @@ class DeviceInstaller():
             # Windows +vulkan torch published without the OpenMP runtime it links: same version as the fixed wheel
             if device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['WINDOWS']:
                 py_major, py_minor = device_info['pyvenv']
-                vulkan_torch_url = f"{default_jetson_url}/torch/torch-{torch_version_matrix}%2B{tag}-cp{py_major}{py_minor}-cp{py_major}{py_minor}-{device_info['os']}_{device_info['arch']}.whl"
+                vulkan_torch_url = f"{default_py_pkg_url}/torch/torch-{torch_version_matrix}%2B{tag}-cp{py_major}{py_minor}-cp{py_major}{py_minor}-{device_info['os']}_{device_info['arch']}.whl"
                 if self.vulkan_torch_lacks_libomp(vulkan_torch_url):
                     return True
             # nightly builds installed while a release was not published: once a day, is its stable build out
@@ -3943,7 +3943,7 @@ class DeviceInstaller():
                                 # torch / torchaudio from py-pkg (build-torch-jetson.sh). torchaudio named for its Python or
                                 # py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none found or no
                                 # answer: the Python's name, uv's error then says what is missing
-                                url = default_jetson_url
+                                url = default_py_pkg_url
                                 torch_pkg = f"{url}/torch/torch-{torch_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 torchaudio_release = self.torchaudio_version(torchaudio_version_matrix)
                                 torchaudio_pkg = self.py_pkg_wheel_url('torchaudio', torchaudio_release, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{url}/torchaudio/torchaudio-{torchaudio_release}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
@@ -3955,7 +3955,7 @@ class DeviceInstaller():
                                 # +vulkan torch / torchaudio from py-pkg (build-torch-vulkan.sh / .cmd). torchaudio named for
                                 # its Python or py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none
                                 # found or no answer: the Python's name, uv's error then says what is missing
-                                url = default_jetson_url
+                                url = default_py_pkg_url
                                 torch_pkg = f"{url}/torch/torch-{torch_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 torchaudio_pkg = self.py_pkg_wheel_url('torchaudio', torchaudio_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{url}/torchaudio/torchaudio-{torchaudio_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torch_pkg, torchaudio_pkg))
