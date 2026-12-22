@@ -232,7 +232,7 @@ audiocpp_packages = {
 # 0.9.9 only once py-pkg has rebuilt them with its new families (chotu_tts, irodori_tts_v5, longcat_audiodit2,
 # magenta_realtime_3): the first 0.9.9 ones, of 2026-12-22, were compiled without ("unsupported model family hint").
 # Below it those engines take the official packages
-audiocpp_own_version = '0.9.8'
+audiocpp_own_version = '0.9.9'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
 # --backend cpu: audio.cpp's opt-in CPU kernels (--backend-impl optimized_v1, v0.9.9 on), given to the worker for every
