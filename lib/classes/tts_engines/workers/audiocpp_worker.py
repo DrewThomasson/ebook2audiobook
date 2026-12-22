@@ -16,11 +16,14 @@
 #             and the only op is {"op": "vc", "source" (the wav to convert), "voice" (the voice file), "file"}
 #             --vc-task s2s (the voice isolator of VoiceExtractor): no voice, the only op is {"op": "s2s", "source", "file"},
 #             sent in --s2s-chunk windows: {"progress": done / total} lines (0..1) come before its reply
+#   stdin  -> --music (the interludes of InterludeGenerator): --model/--family is the music model and the only op is
+#             {"op": "music", "text" (the style prompt), "duration" (seconds), "file", "options" ({name: value}, optional)},
+#             {"progress": 0..1} lines before its reply
 #   stdout <- {"ok": true, "file": "..."}
 #             {"ok": false, "error": "...", "oom": bool, "server_exited": bool, "runaway": bool}
 #             runaway: the model never reached its end on that text, every try (e2a splits the text then)
 #   EOF on stdin -> the server is stopped, exit 0
-import os, sys, re, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
+import io, os, sys, re, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
 import urllib.request, urllib.error
 from worker_helpers import stdout_to_stderr
 
@@ -58,6 +61,9 @@ def main()->int:
     parser.add_argument('--model', required=True)
     parser.add_argument('--family', required=True)
     parser.add_argument('--backend', choices=['cpu', 'cuda', 'vulkan', 'metal'], default='cpu')
+    # the backend's kernels ("backend_impl" of the server config, CPU: optimized_v1), empty = audio.cpp's default ones. A
+    # server that does not start with them starts again with the default ones
+    parser.add_argument('--backend-impl', default='')
     parser.add_argument('--load-options', default='{}')
     parser.add_argument('--session-options', default='{}')
     parser.add_argument('--request-options', default='{}')
@@ -80,6 +86,7 @@ def main()->int:
     parser.add_argument('--s2s-chunk', type=float, default=12.0)
     parser.add_argument('--s2s-overlap', type=float, default=2.0)
     parser.add_argument('--vc-only', action='store_true')
+    parser.add_argument('--music', action='store_true')
     parser.add_argument('--samplerate', type=int, default=24000)
     args = parser.parse_args()
     server_dir = os.path.dirname(os.path.abspath(args.server))
@@ -98,8 +105,9 @@ def main()->int:
     vc_wanted = not args.clone and bool(args.vc_model)
     # ggml's CPU pool (also the CPU side of GPU backends): physical cores on x86 (SMT siblings slow ggml down), all elsewhere
     threads = max(1, (os.cpu_count() or 2) // (2 if platform.machine().lower() in ('x86_64', 'amd64') else 1))
-    # --vc-only: the model is the VC one (same id as the lazy VC entry below), resident before the server listens
-    models = [{'id': 'e2a-vc' if args.vc_only else 'e2a', 'family': args.family, 'path': os.path.abspath(args.model), 'task': args.vc_task if args.vc_only else 'tts', 'mode': 'offline'}]
+    # --vc-only: the model is the VC one (same id as the lazy VC entry below), resident before the server listens. --music:
+    # streaming mode, the only one that tells how far the generation is (one event per audio frame)
+    models = [{'id': 'e2a-vc' if args.vc_only else 'e2a', 'family': args.family, 'path': os.path.abspath(args.model), 'task': args.vc_task if args.vc_only else 'gen' if args.music else 'tts', 'mode': 'streaming' if args.music else 'offline'}]
     for key, value in (('load_options', json.loads(args.load_options)), ('session_options', json.loads(args.session_options)), ('default_request_options', request_defaults)):
         if value:
             models[0][key] = value
@@ -112,6 +120,8 @@ def main()->int:
     # max_loaded_models 0: loading the ASR or VC model must not evict the TTS one. busy_timeout_ms 0: this worker sends one
     # request at a time, nothing to wait for
     config = {'host': '127.0.0.1', 'port': 0, 'backend': args.backend, 'threads': threads, 'lazy_load': False, 'max_loaded_models': 0, 'busy_timeout_ms': 0, 'models': models}
+    if args.backend_impl:
+        config['backend_impl'] = args.backend_impl
     popen_kw = {}
     if sys.platform.startswith('linux'):
         # the kernel kills the server if this worker dies (SIGKILL, native crash): no orphan holding VRAM
@@ -182,7 +192,8 @@ def main()->int:
         if server is not None and server.poll() is None:
             server.terminate()
             try:
-                server.wait(timeout=10)
+                # it ends the request it runs first: not waited for on a cancelled interlude (--music)
+                server.wait(timeout=2 if args.music else 10)
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait(timeout=5)
@@ -237,7 +248,11 @@ def main()->int:
                 break
             time.sleep(0.2)   # let drain() collect the last lines
             if not any('could not bind' in line for line in state['tail']):
-                break
+                if not config.pop('backend_impl', None):
+                    break
+                # kernels this build or CPU does not have ("implementation 'optimized_v1' is unavailable on this
+                # build/device"), or any other start they fail: the default ones, always there
+                sys.stderr.write(f"audiocpp worker: no start with the {args.backend_impl} kernels ({' | '.join(line for line in state['tail'][-2:] if line.strip())}), default ones used\n")
         if server.poll() is not None:
             tail = ' | '.join(l for l in state['tail'] if l.strip())
             proto.write(json.dumps({'ready': False, 'error': f'audiocpp_server exited ({exit_label(server.poll())}): {tail}'}) + '\n')
@@ -418,7 +433,39 @@ def main()->int:
                 out.extend(part[fade:])
                 proto.write(json.dumps({'progress': round(done / len(starts), 4)}) + '\n')
             write_pcm(out, dst)
-        proto.write(json.dumps({'ready': True, 'samplerate': args.samplerate, 'backend': args.backend, 'port': config['port']}) + '\n')
+
+        def music(text:str, duration:float, options:dict, dst:str)->None:
+            # one server-sent event per generated frame, its audio in it: the progress is the audio received so far. The
+            # last event carries the whole take
+            body = {'model': 'e2a', 'stream_format': 'sse', 'request': {'text': text, 'options': {**options, 'duration_sec': duration}}}
+            request = urllib.request.Request(base + '/v1/tasks/stream', data=json.dumps(body).encode('utf-8'), headers={'Content-Type': 'application/json'})
+            result = None
+            done = shown = 0.0
+            try:
+                with opener.open(request, timeout=1800) as r:
+                    for raw in r:
+                        if not raw.startswith(b'data: {'):
+                            continue
+                        event = json.loads(raw[6:])
+                        if event.get('type') == 'error':
+                            raise RuntimeError(f"/v1/tasks/stream: {str((event.get('error') or {}).get('message'))[:400]}")
+                        if event.get('type') == 'task.stream.done':
+                            result = event.get('result') or {}
+                            break
+                        audio = (event.get('event') or {}).get('audio')
+                        if audio:
+                            with wave.open(io.BytesIO(base64.b64decode(audio)), 'rb') as w:
+                                done += w.getnframes() / w.getframerate()
+                            if done / duration - shown >= 0.01:
+                                shown = min(1.0, done / duration)
+                                proto.write(json.dumps({'progress': round(shown, 4)}) + '\n')
+            except urllib.error.HTTPError as e:
+                raise RuntimeError(f"/v1/tasks/stream: HTTP {e.code} {e.read().decode('utf-8', errors='replace')[:400]}")
+            if not (result or {}).get('audio'):
+                raise RuntimeError(f'{args.family} returned no audio: {str(result)[:200]}')
+            with open(dst, 'wb') as f:
+                f.write(base64.b64decode(result['audio']))
+        proto.write(json.dumps({'ready': True, 'samplerate': args.samplerate, 'backend': args.backend, 'backend_impl': config.get('backend_impl', ''), 'port': config['port']}) + '\n')
         while True:
             raw = sys.stdin.buffer.readline()
             if not raw:
@@ -428,7 +475,7 @@ def main()->int:
             except Exception as e:
                 proto.write(json.dumps({'ok': False, 'error': f'bad request: {e}', 'oom': False}) + '\n')
                 continue
-            if req.get('op') != (vc_op if args.vc_only else 'tts'):
+            if req.get('op') != (vc_op if args.vc_only else 'music' if args.music else 'tts'):
                 proto.write(json.dumps({'ok': False, 'error': f"unknown op {req.get('op')!r}", 'oom': False}) + '\n')
                 continue
             state['oom'] = None
@@ -436,6 +483,10 @@ def main()->int:
                 if server.poll() is not None:
                     tail = ' | '.join(l for l in state['tail'][-5:] if l.strip())
                     raise RuntimeError(f'audiocpp_server exited ({exit_label(server.poll())})' + (f': {tail}' if tail else ''))
+                if args.music:
+                    music(req['text'], float(req['duration']), dict(req.get('options') or {}), req['file'])
+                    proto.write(json.dumps({'ok': True, 'file': req['file']}) + '\n')
+                    continue
                 if args.vc_only and vc_op == 's2s':
                     s2s(os.path.abspath(req['source']), req['file'])
                     proto.write(json.dumps({'ok': True, 'file': req['file']}) + '\n')

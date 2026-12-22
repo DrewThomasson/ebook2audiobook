@@ -27,7 +27,7 @@ os.makedirs(tts_dir, exist_ok=True)
 conf.hf_token_setup()
 from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_soxr, audiocpp_repo, audiocpp_asr
 from lib.conf_lang import year_to_decades_languages
-from lib.conf_interlude import interlude_classifier_repo
+from lib.conf_interlude import interlude_classifier_repo, interlude_magenta_model
 languages = {lang.strip().lower() for lang in args.languages.split(',') if lang.strip()}
 skip = {c for c in args.skip.split(',') if c}
 only = [c for c in args.only.split(',') if c] or categories
@@ -421,7 +421,7 @@ if 'audiocpp_server' in selected:
         vc_spec.loader.exec_module(vc_module)
         # every package version an engine asks for (min_version): the newest families may need another package
         from lib.conf_models import audiocpp_families
-        min_versions = sorted({cfg['min_version'] for cfg in audiocpp_families.values()} | {version for cfg in audiocpp_families.values() for version in cfg['min_version_by_language'].values()} | {cfg.get('min_version', '0.0') for cfg in TTS_VOICE_CONVERSION.values()} | {default_voice_isolator_model['min_version']}, key=vc_module.VoiceConversion.version)
+        min_versions = sorted({cfg['min_version'] for cfg in audiocpp_families.values()} | {version for cfg in audiocpp_families.values() for version in cfg['min_version_by_language'].values()} | {cfg.get('min_version', '0.0') for cfg in TTS_VOICE_CONVERSION.values()} | {default_voice_isolator_model['min_version'], interlude_magenta_model['min_version']}, key=vc_module.VoiceConversion.version)
         acpp_packages = []
         for device in (conf.devices['CPU']['proc'], conf.devices['CUDA']['proc'], conf.devices['VULKAN']['proc']):
             for min_version in min_versions:
@@ -568,6 +568,9 @@ vi = default_voice_isolator_model
 add('voice_isolator', f"{vi['repo']}/{vi['file']}", lambda: hf_file(vi['repo'], vi['file'], os.path.join(tts_dir, 'audiocpp', vi['repo'].replace('/', '--')), vi['revision']))
 for repo in [interlude_classifier_repo] + [f'facebook/musicgen-{stereo}{size}' for stereo in ('', 'stereo-') for size in ('small', 'medium')]:
     add('interlude', repo, lambda repo=repo: hf_cache_repo(repo))
+# the other music model of the interludes, where InterludeGenerator reads it
+magenta = interlude_magenta_model
+add('interlude', f"{magenta['repo']}/{magenta['file']}", lambda: hf_file(magenta['repo'], magenta['file'], os.path.join(tts_dir, 'audiocpp', magenta['repo'].replace('/', '--')), magenta['revision']))
 add('argos', f"argos-translate packages ({','.join(sorted(languages)) or 'all'})", argos_packages)
 add('tessdata', f"tessdata_best ({','.join(sorted(languages)) or 'all'})", tessdata)
 if 'jieba' in selected and wanted('zho'):

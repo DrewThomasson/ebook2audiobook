@@ -33,6 +33,7 @@ TTS_ENGINES = {
     # one engine each, all run by the AudioCpp class (audiocpp.py)
     "BREEZE_TTS": "breeze_tts",
     "CHATTERBOX": "chatterbox",
+    "CHOTU_TTS": "chotu_tts",
     "CONFUCIUS4_TTS": "confucius4_tts",
     "COSYVOICE3": "cosyvoice3",
     "DOTS_TTS": "dots_tts",
@@ -44,11 +45,13 @@ TTS_ENGINES = {
     "HIGGS_AUDIO_TTS": "higgs_audio_tts",
     "INDEX_TTS2": "index_tts2",
     "IRODORI_TTS": "irodori_tts",
+    "IRODORI_TTS_V5": "irodori_tts_v5",
     "KALE_TTS": "kale_tts",
     "KITTEN_TTS2": "kitten_tts2",
     "KOKORO_TTS": "kokoro_tts",
     "KUGELAUDIO": "kugelaudio",
     "LIBRA_TTS": "libra_tts",
+    "LONGCAT_AUDIODIT2": "longcat_audiodit2",
     "M5_TTS": "m5_tts",
     "MAGPIE_TTS": "magpie_tts",
     "MAYA1": "maya1",
@@ -173,7 +176,7 @@ tts_engines_with_custom_model = (TTS_ENGINES['PIPER'], TTS_ENGINES['XTTS'], TTS_
 # engine, plus the GGUF weights of each engine's fine_tuned preset (presets/audiocpp_presets.py), driven by
 # workers/audiocpp_worker.py. No torch, no venv (as ZONOS2).
 # Release pinned for the official packages: asset names carry the tag and releases/latest points at side releases
-audiocpp_version = '0.9.8'
+audiocpp_version = '0.9.9'
 audiocpp_release = f'https://github.com/0xShug0/audio.cpp/releases/download/v{audiocpp_version}/audio-v{audiocpp_version}'
 audiocpp_packages = {
     # sm_min (CUDA builds, here and in the zonos2 / zonos3 "packages"): the oldest NVIDIA GPU the build has kernels for,
@@ -225,10 +228,19 @@ audiocpp_packages = {
 # the audio.cpp release each package holds ("version"), so an engine needing a newer one (min_version: families added by
 # that release) skips the older packages: audiocpp_version for the official ones, audiocpp_own_version for e2a's own
 # builds, whose urls carry no version. Bump audiocpp_own_version once they are republished from a newer tag: the
-# install record names the version, so the copies already installed are downloaded again
+# install record names the version, so the copies already installed are downloaded again.
+# Not 0.9.9 yet: the own builds republished from v0.9.9 on 2026-12-22 were compiled without its new families (chotu_tts,
+# irodori_tts_v5, longcat_audiodit2, magenta_realtime_3: "unsupported model family hint") and, the Linux x64 CPU ones,
+# without the optimized_v1 kernels. Until a build has them those engines take the official packages
 audiocpp_own_version = '0.9.8'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
+# --backend cpu: audio.cpp's opt-in CPU kernels (--backend-impl optimized_v1, v0.9.9 on), given to the worker for every
+# audio.cpp engine running on the CPU (VoiceConversion.cpu_impl()), which takes a package holding them before the others
+# (packages()). x86-64 with cpu_flags only (the server picks AVX-512 and AMX on its own). Measured on 4 cores: Irodori v5 mf
+# 25 to 30 % faster, Kokoro and Supertonic the same. A package built without them starts with the default kernels instead.
+# name '' turns them off
+audiocpp_cpu_impl = {"name": "optimized_v1", "min_version": "0.9.9", "cpu_flags": ["avx2", "fma"]}
 # soxr: a package whose server finds no libsoxr on its own. audiocpp_server loads soxr.dll by name, from its own folder
 # first, and without it resamples with a slower sinc fallback and a warning each time (Seed-VC: each sentence); audio.cpp's
 # Windows zips carry none. install() puts conda-forge's MSVC build (LGPL-2.1-or-later) next to the server, from the copy
@@ -1226,6 +1238,9 @@ default_engine_settings = {
 audiocpp_families = {
     TTS_ENGINES['BREEZE_TTS']: {"family": "breeze_tts", "languages": {"zho": "zh", "eng": "en"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 4}},
     TTS_ENGINES['CHATTERBOX']: {"family": "chatterbox", "languages": {"ara": "ar", "dan": "da", "deu": "de", "ell": "el", "eng": "en", "spa": "es", "fin": "fi", "fra": "fr", "hin": "hi", "ita": "it", "kor": "ko", "zlm": "ms", "nld": "nl", "nob": "no", "nor": "no", "pol": "pl", "por": "pt", "swe": "sv", "swh": "sw", "tur": "tr"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 3, "CPU": 3, "RAM": 4, "Realism": 5}},
+    # Chotu-TTS v0.3 (KingNish/Chotu-TTS-v0.3): 806K parameters, English only, eight built-in voices (Kokoro's names, the
+    # bf_ / bm_ ones British), words through eSpeak-ng alone. FP32, its session refuses any backend but the CPU
+    TTS_ENGINES['CHOTU_TTS']: {"family": "chotu_tts", "languages": {"eng": "en"}, "clone": False, "voice_ids": {"*": "af_heart"}, "espeak": "env", "devices": [devices['CPU']['proc']], "min_version": "0.9.9", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 2}},
     # F32 package only: the heaviest of the small models
     TTS_ENGINES['CONFUCIUS4_TTS']: {"family": "confucius4_tts", "languages": {"zho": "zh", "eng": "en", "jpn": "ja", "kor": "ko", "deu": "de", "fra": "fr", "spa": "es", "ind": "id", "ita": "it", "tha": "th", "por": "pt", "rus": "ru", "zlm": "ms", "vie": "vi"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 22050, "rating": {"VRAM": 6, "CPU": 2, "RAM": 8, "Realism": 4}},
     # zero_shot needs the transcript; without one, cross_lingual clones from the audio alone
@@ -1255,6 +1270,9 @@ audiocpp_families = {
     # reads its language from the request options only (else zh on Han text, en otherwise); v2 presets: zh, en
     TTS_ENGINES['INDEX_TTS2']: {"family": "index_tts2", "languages": {"zho": "zh", "eng": "en", "jpn": "ja", "spa": "es", "ara": "ar"}, "language_option": True, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 22050, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 5}},
     TTS_ENGINES['IRODORI_TTS']: {"family": "irodori_tts", "languages": {"jpn": "ja"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 48000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 4, "Realism": 4}},
+    # Irodori-TTS v5 Small, a family of its own in audio.cpp (irodori_tts runs v3 and v4): the clone reads the voice from the
+    # audio alone. internal: rectified flow, 40 steps; mf: its MeanFlow distillation, 4 steps, several times faster
+    TTS_ENGINES['IRODORI_TTS_V5']: {"family": "irodori_tts_v5", "languages": {"jpn": "ja"}, "clone": True, "ref_text": None, "ref_fallback": {}, "min_version": "0.9.9", "samplerate": 48000, "rating": {"VRAM": 3, "CPU": 2, "RAM": 4, "Realism": 4}},
     # kale-tts-1 (nano 7.5M, tiny 45.7M), distilled from a Kokoro-82M fine-tune: English only, eight US voices, amy and jack
     # British. Words from its own word list, eSpeak-ng only for numbers and words missing from it. The text side runs on the
     # CPU, the decoder on the backend: audio.cpp tested CPU and Metal only
@@ -1274,6 +1292,9 @@ audiocpp_families = {
     # its default. Japanese is read as written: its kanji readings need a UTF-8 IPADIC (AUDIOCPP_LIBRA_TTS_MECAB_DICDIR),
     # not e2a's unidic-lite
     TTS_ENGINES['LIBRA_TTS']: {"family": "libra_tts", "languages": {"eng": "en", "zho": "zh", "jpn": "ja", "kor": "ko", "deu": "de", "fra": "fr", "spa": "es", "ita": "it", "por": "pt", "rus": "ru", "ara": "ar", "hin": "hi", "pan": "pa", "ben": "bn", "urd": "ur", "ind": "id"}, "clone": False, "voice_ids": {"*": "nina"}, "min_version": "0.9.8", "samplerate": 24000, "rating": {"VRAM": 3, "CPU": 2, "RAM": 4, "Realism": 4}},
+    # LongCat-AudioDiT2 NAR 3.5B DMDR (meituan-longcat): two-pass diffusion, a UMT5 text encoder; reads the language from the
+    # text. The clone needs the reference's transcript, both share its 60 s window with the sentence
+    TTS_ENGINES['LONGCAT_AUDIODIT2']: {"family": "longcat_audiodit2", "languages": {"zho": "", "eng": ""}, "clone": True, "ref_text": "required", "ref_fallback": {}, "min_version": "0.9.9", "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 5}},
     # VoiceClone packages only (CustomVoice speaks its one trained speaker): the clone needs the transcript; yue = Cantonese.
     # Native text normalization for Chinese and English only, e2a's own for the others
     TTS_ENGINES['M5_TTS']: {"family": "m5_tts", "languages": {"zho": "zh", "yue": "yue", "eng": "en", "deu": "de", "fra": "fr", "jpn": "ja", "kor": "ko"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "min_version": "0.9.6", "samplerate": 24000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 3, "Realism": 4}},

@@ -4,7 +4,7 @@ from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.tts_engines.common.hf_download import hf_download
 from lib.conf import systems, devices, tts_dir, get_cpu_flags, has_vulkan_gpu, get_cuda_compute_caps
-from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_soxr, audiocpp_asr, audiocpp_repo
+from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_cpu_impl, audiocpp_soxr, audiocpp_asr, audiocpp_repo
 from lib.lang import legends
 
 class VoiceConversion(SubprocessPipe):
@@ -87,7 +87,7 @@ class VoiceConversion(SubprocessPipe):
                 worker_env['PYTHONUNBUFFERED'] = '1'
                 try:
                     server_bin = VoiceConversion.install(self.package_name, engine_name, worker_env)
-                    cmd = [sys.executable, '-u', worker_script, '--server', server_bin, '--model', self.model_path, '--family', cfg['family'], '--backend', self.backend]
+                    cmd = [sys.executable, '-u', worker_script, '--server', server_bin, '--model', self.model_path, '--family', cfg['family'], '--backend', self.backend, '--backend-impl', VoiceConversion.cpu_impl(self.package_name, self.backend)]
                     if self.resynthesis:
                         # the engine's clone, as AudioCpp.load_engine() starts it (reference transcript by the ASR model)
                         cmd += [
@@ -156,6 +156,14 @@ class VoiceConversion(SubprocessPipe):
     def version(text:str)->tuple:
         # '0.9.6' -> (0, 9, 6), for comparisons
         return tuple(int(x) for x in re.findall(r'\d+', text))
+
+    @staticmethod
+    def cpu_impl(package_name:str, backend:str)->str:
+        # the worker's --backend-impl: audio.cpp's faster CPU kernels (audiocpp_cpu_impl) when the package and this CPU may
+        # have them, '' = its default ones
+        if backend != 'cpu' or VoiceConversion.version(audiocpp_packages[package_name].get('version', '0.0')) < VoiceConversion.version(audiocpp_cpu_impl['min_version']):
+            return ''
+        return audiocpp_cpu_impl['name'] if platform.machine().lower() in ('x86_64', 'amd64') and set(audiocpp_cpu_impl['cpu_flags']) <= get_cpu_flags() else ''
 
     @staticmethod
     def packages(device:str, engine_name:str, min_version:str='0.0')->tuple:
@@ -246,7 +254,8 @@ class VoiceConversion(SubprocessPipe):
                 error = legends['error_zonos2_no_gpu_package'].format(engine=engine_name, machine=machine_desc, device=device.upper())
                 raise ValueError(error)
         else:
-            attempts = [usable[0]]
+            # the first one with the faster CPU kernels this machine runs, else the first one
+            attempts = [next((k for k in usable if VoiceConversion.cpu_impl(k, 'cpu')), usable[0])]
         return attempts, gpu_wanted
 
     @staticmethod

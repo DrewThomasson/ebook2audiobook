@@ -4176,9 +4176,10 @@ def generate_interludes(session_id:str)->None:
         generator = InterludeGenerator(
             session['device'],
             2 if session['output_channel'] == 'stereo' else 1,
-            progress_bar if session['is_gui_process'] else None
+            progress_bar if session['is_gui_process'] else None,
+            session['script_mode']
         )
-        msg = f'Generating {len(positions) + 1} interludes via MusicGen...'
+        msg = f"Generating {len(positions) + 1} interludes via {' / '.join(generator.music_models.values())}..."
         show_alert(session_id, {'type': 'info', 'msg': msg})
         # book genre: detected once from the metadata and the opening pages, then kept in book_genre.json so every
         # run of this book uses the same one. Set "genre" there to one of the "available" values to force another
@@ -4281,7 +4282,8 @@ def generate_interludes(session_id:str)->None:
         exception_alert(session_id, error)
     finally:
         if generator is not None:
-            # MusicGen and the classifier live in e2a's process: release them before the final merge
+            # MusicGen and the classifier live in e2a's process, Magenta RealTime 3 in its worker: release them before the final merge
+            generator.unload()
             generator = None
             gc.collect()
             if sys.platform == 'linux':

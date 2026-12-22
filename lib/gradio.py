@@ -2090,7 +2090,8 @@ def build_interface(args:dict)->gr.Blocks:
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False) and session.get('audiobook_edit_interlude') is not None:
-                        # interlude: the text is its MusicGen prompt, ◉ generates a new take (unchanged prompt = another variation)
+                        # interlude: the text is its music prompt, ◉ generates a new take (unchanged prompt = another variation), by one of
+                        # the music models drawn again (interlude_music_models)
                         error = None
                         prompt = ' '.join(str(text or '').split())
                         interlude = session['audiobook_edit_interlude']
@@ -2121,7 +2122,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 msg = legends['msg_generating_interlude'].format(prompt=prompt)
                                 print(msg)
                                 progress_bar(0.0, desc=msg)
-                                generator = InterludeGenerator(session['device'], channels, progress_bar)
+                                generator = InterludeGenerator(session['device'], channels, progress_bar, session['script_mode'])
                                 if generator.generate_interlude(prompt, preview_file, duration=duration, samplerate=default_audio_proc_samplerate, desc='Interlude', is_cancelled=lambda: session['cancellation_requested']):
                                     session['audiobook_edit_preview'] = preview_file
                                     session['audiobook_edit_preview_text'] = prompt
@@ -2131,7 +2132,9 @@ def build_interface(args:dict)->gr.Blocks:
                                     return gr.update(value=preview_file), gr.update(interactive=True), gr.update(interactive=True), gr.update(interactive=True), gr.update()
                                 error = legends['error_interlude_generation_failed']
                             finally:
-                                # MusicGen runs in this process: release it right away
+                                # MusicGen runs in this process, Magenta RealTime 3 in its worker: release them right away
+                                if generator is not None:
+                                    generator.unload()
                                 generator = None
                                 import gc
                                 gc.collect()
