@@ -152,9 +152,13 @@ torch_matrix = {
     "jetson5":   {"os": [systems['LINUX']], "arch": [archs['AARCH64']], "last": "2.3.1", "codec": ""},
     "jetson6":   {"os": [systems['LINUX']], "arch": [archs['AARCH64']], "last": "2.8.0", "codec": ""},
     "jetson7":   {"os": [systems['LINUX']], "arch": [archs['AARCH64']], "last": "2.9.1", "codec": "0.9.1"},
-    # VULKAN:
-    "vulkan":    {"os": [systems['LINUX'], systems['WINDOWS'], systems['MACOS']], "arch": [archs['X86_64'], archs['AMD64'], archs['ARM64'], archs['AARCH64']], "last": "2.14.1", "codec": "0.17.0"}
+    # VULKAN: the highest torch py-pkg has a +vulkan build of on Linux and macOS, Windows has its own below
+    "vulkan":    {"os": [systems['LINUX'], systems['WINDOWS'], systems['MACOS']], "arch": [archs['X86_64'], archs['AMD64'], archs['ARM64'], archs['AARCH64']], "last": "2.16.0", "codec": "1.0.0"}
 }
+# py-pkg builds the +vulkan wheels per OS / arch, not all at the same torch release: Windows x64 stops at 2.15.0, Windows
+# arm64 at 2.14.1. A release without its wheel there would turn Vulkan off (DeviceInstaller.vulkan_wheels_ok)
+if DEVICE_SYSTEM == systems['WINDOWS']:
+    torch_matrix['vulkan'].update({"last": "2.14.1", "codec": "0.17.0"} if platform.machine().lower() == archs['ARM64'] else {"last": "2.15.0", "codec": "1.0.0"})
 
 torchaudio_max = '2.11.0'
 transformers_caps = {'2.4': '5.1', '2.5': '5.8', '2.6': '5.19'}
