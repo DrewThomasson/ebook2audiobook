@@ -41,17 +41,27 @@ def main()->int:
         from tqdm import tqdm
         from TTS.api import TTS
         from TTS.utils.manage import ModelManager
-        from TTS.vc.layers.freevc import wavlm as wavlm_module
-        # WavLM-Large (1.2 GB) as coqui's get_wavlm() would fetch it, but through a .part file: get_wavlm() writes
-        # straight to the final path, so a cut download stays there broken. tqdm lines on stderr move e2a's bar
-        wavlm_file = os.path.join(wavlm_module.get_user_data_dir('tts'), 'wavlm', 'WavLM-Large.pt')
-        if not os.path.exists(wavlm_file):
+        # WavLM-Large (1.2 GB), per coqui-tts release:
+        # - 0.28 (python 3.10, DeviceInstaller.coqui_tts_py310_max): as its get_wavlm() would fetch it, but through a .part
+        #   file: get_wavlm() writes straight to the final path, so a cut download stays there broken. tqdm lines on
+        #   stderr move e2a's bar
+        # - 0.29+: no TTS.vc.layers.freevc.wavlm anymore, get_wavlm() (TTS.vc.layers.wavlm) loads transformers' WavLMModel
+        #   from the Hugging Face cache. TTS() below downloads it there, a cut download is never taken for complete.
+        #   huggingface_hub mutes its bars on a piped stderr: TQDM_POSITION=-1 is its switch to draw them (set once tqdm
+        #   is imported, which reads the same variable for itself)
+        try:
+            from TTS.vc.layers.freevc.wavlm import model_uri, get_user_data_dir
+            wavlm_file = os.path.join(get_user_data_dir('tts'), 'wavlm', 'WavLM-Large.pt')
+        except ImportError:
+            wavlm_file = None
+            os.environ['TQDM_POSITION'] = '-1'
+        if wavlm_file and not os.path.exists(wavlm_file):
             os.makedirs(os.path.dirname(wavlm_file), exist_ok=True)
             with tqdm(unit='B', unit_scale=True, desc='WavLM-Large.pt', file=sys.stderr) as bar:
                 def hook(blocks:int, block_size:int, total:int)->None:
                     bar.total = total if total > 0 else None
                     bar.update(blocks * block_size - bar.n)
-                urllib.request.urlretrieve(wavlm_module.model_uri, f'{wavlm_file}.part', reporthook=hook)
+                urllib.request.urlretrieve(model_uri, f'{wavlm_file}.part', reporthook=hook)
             os.replace(f'{wavlm_file}.part', wavlm_file)
         # coqui treats any existing model folder as downloaded: a vocoder folder left half-written by a cut download
         # is wiped and fetched again (knnvc itself has no files, its config is written by the manager)

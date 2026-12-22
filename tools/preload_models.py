@@ -184,8 +184,14 @@ def coqui_model(name:str)->None:
         manager.download_model(vocoder)
 
 def wavlm()->None:
-    # kNN-VC's WavLM-Large, where coqui's get_wavlm() looks for it (workers/knnvc_worker.py fetches it the same way)
-    from TTS.vc.layers.freevc.wavlm import model_uri
+    # kNN-VC's WavLM-Large, where coqui's get_wavlm() looks for it (workers/knnvc_worker.py fetches it the same way): a .pt
+    # file up to coqui-tts 0.28 (python 3.10), the Hugging Face cache from 0.29 on, filled by get_wavlm() itself
+    try:
+        from TTS.vc.layers.freevc.wavlm import model_uri
+    except ImportError:
+        from TTS.vc.layers.wavlm import get_wavlm
+        get_wavlm()
+        return
     from trainer.io import get_user_data_dir
     url_file(model_uri, os.path.join(get_user_data_dir('tts'), 'wavlm', 'WavLM-Large.pt'))
 
@@ -340,7 +346,8 @@ for vc_cfg in TTS_VOICE_CONVERSION.values():
         add('common', f'{vc_repo}/{file}', lambda repo=vc_repo, file=file: hf_file(repo, file, os.path.join(tts_dir, 'audiocpp', repo.replace('/', '--'))))
 # kNN-VC, the voice conversion of a CPU device (default_vc_model_cpu): coqui's knnvc with its prematched HiFi-GAN, and WavLM-Large
 add('common', default_vc_model_cpu, lambda: coqui_model(default_vc_model_cpu))
-add('common', 'WavLM-Large.pt', wavlm)
+# (not labelled WavLM-Large.pt anymore: a folder where that job is done has the coqui-tts 0.28 file only)
+add('common', 'WavLM-Large', wavlm)
 for name, cfg in load_presets('xtts').items():
     if not engine_wanted(TTS_ENGINES['XTTS']) or (name != 'internal' and languages and cfg['lang'] not in languages):
         continue
