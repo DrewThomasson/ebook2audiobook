@@ -316,7 +316,7 @@ default_engine_settings = {
         # Zyphra publishes no zonos3.cpp release: every package is e2a's own build (py-pkg release "zonos3", built from
         # the commit below). The server refuses GGUFs of another schema, so the build commit and the weights revision
         # are pinned together and move together
-        "commit": "96d9e0ec1e39083ed336ac78f24e3dbc93721c0f",
+        "commit": "77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74",
         "packages": {
             # glibc floors of the x64 CUDA builds (Ubuntu 22.04 / 20.04 CUDA images): an older system skips them instead of
             # failing to start them
