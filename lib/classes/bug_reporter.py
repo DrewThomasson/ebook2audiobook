@@ -1,4 +1,4 @@
-import os, sys, re, ssl, json, glob, time, errno, atexit, shutil, signal, struct, getpass, hashlib, platform, threading, traceback, subprocess, sysconfig, faulthandler, urllib.request, urllib.error
+import os, sys, re, ssl, json, glob, time, errno, shlex, atexit, base64, shutil, signal, struct, getpass, hashlib, platform, threading, traceback, subprocess, sysconfig, faulthandler, urllib.request, urllib.error
 
 from datetime import datetime, timezone
 from importlib import metadata
@@ -20,6 +20,8 @@ class BugReporter:
     upstream_repo = 'drewthomasson/ebook2audiobook'
     # modified() files a report lists, the rest counted
     max_modified = 20
+    # the top-level module of a frame in a site-packages / dist-packages folder (see unmet_requirement())
+    site_top_re = re.compile(r'[\\/](?:site|dist)-packages[\\/]([^\\/]+)', re.IGNORECASE)
     env_keys = ['CUDA_VISIBLE_DEVICES', 'NVIDIA_VISIBLE_DEVICES', 'NVIDIA_DRIVER_CAPABILITIES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'HSA_OVERRIDE_GFX_VERSION', 'ZE_AFFINITY_MASK', 'ONEAPI_DEVICE_SELECTOR', 'LD_LIBRARY_PATH', 'LD_PRELOAD', 'HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE']
     # GPU stack errors worth a self-test in a fresh process (plain "CUDA out of memory" is not: VRAM state says it all)
     gpu_error_re = re.compile(r'CUDNN_STATUS|CUBLAS_STATUS|CUFFT_|CUSOLVER_STATUS|CUDA error|CUDA driver|cuda runtime error|no kernel image|HIP error|hipError|MIOpen|miopenStatus|UR_RESULT_ERROR|PI_ERROR', re.IGNORECASE)
@@ -110,6 +112,12 @@ print(json.dumps(out))
         self.rules = []
         self.redact = []
         self.sent = set()
+        # module paths foreign_import() named already
+        self.foreign = set()
+        # (package, its version, the one needing more) unmet_requirement() named already
+        self.unmet = set()
+        # package files edited_package() named already
+        self.edited = set()
         self.selftest = None
         self.interrupted = False
         self.exiting = False
@@ -252,7 +260,7 @@ print(json.dumps(out))
         exc_type, exc, tb = exc_info if exc_info else sys.exc_info()
         if not self.url or not isinstance(exc, Exception) or exc_type.__module__ == 'gradio.exceptions' or getattr(exc, '_e2a_reported', False):
             return
-        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc):
+        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc) or self.unmet_requirement(exc) or self.edited_package(exc):
             return
         try:
             exc._e2a_reported = True
@@ -474,11 +482,12 @@ print(json.dumps(out))
         # main@5130b9c5e, whose utils.py compiles, the line edited in by hand. Read from .git/index without the git
         # binary (see build_id()): a file whose size and mtime match its entry is unchanged (git's own shortcut), any
         # other is hashed as a blob, its CRLF checkout (core.autocrlf on Windows) too. Only *.py: pip rewrites the
-        # tracked egg-info. A file skip-worktree (sparse checkout) or assume-unchanged is not looked at. None out of a clone
+        # tracked egg-info. A file skip-worktree (sparse checkout) or assume-unchanged is not looked at. Out of a clone:
+        # the official docker image's manifest (manifest_modified()), None without one
         try:
             git_dir, common_dir = self.git_dirs()
             if not git_dir:
-                return None
+                return self.manifest_modified()
             algo = 'sha256' if self.git_config(common_dir).get('extensions.objectformat', '').lower() == 'sha256' else 'sha1'
             hash_len = hashlib.new(algo).digest_size
             with open(os.path.join(git_dir, 'index'), 'rb') as f:
@@ -538,12 +547,57 @@ print(json.dumps(out))
                 except OSError:
                     changed.add(name)
                     continue
-                if all(hashlib.new(algo, b'blob %d\0' % len(c) + c).digest() != oid for c in {content, content.replace(b'\r\n', b'\n')}):
+                if self.blob_differs(content, algo, oid):
                     changed.add(name)
-            changed = sorted(changed)
-            return changed[:self.max_modified] + ([f'... {len(changed) - self.max_modified} more'] if len(changed) > self.max_modified else [])
+            return self.listed(changed)
         except Exception:
             return None
+
+    def manifest_modified(self)->list|None:
+        # the tracked python files changed in the official docker image, which has no .git (the docker context leaves it
+        # out): Docker-Build.yml writes the commit's blob ids to .git_ls_files.txt (git ls-files -s), next to
+        # .git_archival.txt. Crash report 959fd2ffc02828be: gr.File(info=...) at lib/gradio.py line 195 on 2141366fa,
+        # whose line has no info=, reading 2 legends no commit ever had, sent with modified: -. Every file is hashed (no
+        # index, no size and mtime to trust). A file missing is left out: .dockerignore keeps tools/ out of the image.
+        # Only the workflow writes the manifest, from its clean checkout, never the Dockerfile: a docker build of a tree
+        # edited beforehand would take the edits as its baseline. A build without it (a local one) stays None
+        try:
+            with open(os.path.join(self.app_root, '.git_ls_files.txt'), 'r', encoding='utf-8') as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return None
+        changed = set()
+        for line in lines:
+            # '<mode> <object id> <stage>\t<path>', a path git had to quote ("...") left out
+            info, _, name = line.partition('\t')
+            parts = info.split()
+            if len(parts) != 3 or parts[0] not in ['100644', '100755'] or parts[2] != '0' or not name.endswith('.py') or name.startswith('"'):
+                continue
+            try:
+                oid = bytes.fromhex(parts[1])
+            except ValueError:
+                continue
+            algo = 'sha256' if len(oid) == 32 else 'sha1'
+            try:
+                with open(os.path.join(self.app_root, *name.split('/')), 'rb') as f:
+                    content = f.read()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                changed.add(name)
+                continue
+            if self.blob_differs(content, algo, oid):
+                changed.add(name)
+        return self.listed(changed)
+
+    def blob_differs(self, content:bytes, algo:str, oid:bytes)->bool:
+        # the file's content is not the git blob oid, as checked out or with its CRLF line ends (core.autocrlf on Windows)
+        return all(hashlib.new(algo, b'blob %d\0' % len(c) + c).digest() != oid for c in {content, content.replace(b'\r\n', b'\n')})
+
+    def listed(self, changed:set)->list:
+        # modified()'s files sorted, the first max_modified, the rest counted
+        changed = sorted(changed)
+        return changed[:self.max_modified] + ([f'... {len(changed) - self.max_modified} more'] if len(changed) > self.max_modified else [])
 
     def package_versions(self)->dict:
         packages = {}
@@ -1033,6 +1087,179 @@ print(json.dumps(out))
             if isinstance(cur, OSError) and cur.errno == errno.ENOSPC:
                 return True
             cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        return False
+
+    def own_path(self, path:str)->bool:
+        # a file of e2a or of the python running it: the app, the interpreter's prefixes and its standard library and
+        # site-packages, or any site-packages / dist-packages folder (a venv, conda, the system's, nix's per package
+        # store paths). Not resolved through symlinks: nix links every package of its python env from another store path
+        path = os.path.normcase(os.path.abspath(path))
+        if re.search(r'[\\/](?:site|dist)-packages(?:[\\/]|$)', path, re.IGNORECASE):
+            return True
+        roots = [self.app_root, sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix]
+        try:
+            roots += [v for k, v in sysconfig.get_paths().items() if k in ('stdlib', 'platstdlib')]
+        except Exception:
+            pass
+        for root in roots:
+            root = os.path.normcase(os.path.abspath(root)) if root else ''
+            # a filesystem or drive root holds everything
+            if not root or os.path.dirname(root) == root:
+                continue
+            try:
+                if os.path.commonpath((path, root)) == root:
+                    return True
+            except ValueError:
+                pass
+        return False
+
+    def foreign_import(self, exc:BaseException)->bool:
+        # an import failing on a module loaded from a folder outside e2a and its python (crash report 9f3cc56992eba0e3:
+        # "cannot import name 'etree' from 'lxml'", an lxml folder of the user's ahead of site-packages on sys.path, most
+        # likely through PYTHONPATH): the user's setup, not a bug. Says so once per folder, the folder named
+        cur, depth = exc, 0
+        while cur is not None and depth < 8:
+            path = getattr(cur, 'path', None) if isinstance(cur, ImportError) else None
+            if isinstance(path, str) and path and not self.own_path(path):
+                with self.lock:
+                    first = path not in self.foreign
+                    self.foreign.add(path)
+                if first:
+                    try:
+                        from lib.lang import legends
+                        msg = legends['msg_crash_report_foreign_module'].format(module=cur.name or os.path.basename(path), path=path)
+                        print(msg)
+                    except Exception:
+                        pass
+                return True
+            cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        return False
+
+    def site_frames(self, exc:BaseException)->list:
+        # (file, its top-level module) of the chain's frames in a site-packages / dist-packages folder, each file once
+        frames, cur, depth = [], exc, 0
+        while cur is not None and depth < 8:
+            for frame in traceback.extract_tb(cur.__traceback__):
+                m = self.site_top_re.search(frame.filename or '')
+                if m and all(frame.filename != path for path, _ in frames):
+                    frames.append((frame.filename, m.group(1).split('.', 1)[0]))
+            cur, depth = cur.__cause__ or cur.__context__, depth + 1
+        return frames
+
+    def edited_package(self, exc:BaseException)->bool:
+        # a frame of the failing call in a package file that is not the one its release installed (crash reports
+        # 3c977a818dc09fce, 8db687f7c2d2ffe6: transformers/generation/utils.py edited by hand between two runs, its lines
+        # 2 further than 4.44.2's): the user's change, not a bug. The file's hash against the one its RECORD lists. Left
+        # alone: files RECORD lists without a hash (.pyc) or not at all (sitecustomize.py, which e2a writes), and
+        # packages without a RECORD (a distro's dist-packages). e2a edits no package's .py file: the libgomp links
+        # (Jetson) and execstack flags (sitecustomize.py) it writes are shared libraries, never a frame.
+        # The fix said comes without uv's cache: uv links the files from it (hardlinks on Linux and Windows), an edit
+        # made in place reaches the cached copy, and a reinstall from the cache links the edited file back. A package of
+        # the device step (dependency_skip_re) or with a local version (+cu128, +vulkan) comes from e2a's own indexes and
+        # wheels, not from PyPI: no command for it. Says so once per file
+        try:
+            from lib.classes.device_installer import DeviceInstaller
+            top_dists = metadata.packages_distributions()
+        except Exception:
+            return False
+        records = {}
+        for path, top in self.site_frames(exc):
+            for name in top_dists.get(top, []):
+                try:
+                    if name not in records:
+                        dist = metadata.distribution(name)
+                        root = dist.locate_file('')
+                        records[name] = (dist, {os.path.normcase(os.path.normpath(os.path.join(root, str(f)))): f for f in dist.files or [] if f.hash})
+                    dist, entries = records[name]
+                    entry = entries.get(os.path.normcase(os.path.abspath(path)))
+                    if entry is None or entry.hash.mode not in hashlib.algorithms_available:
+                        continue
+                    digest = hashlib.new(entry.hash.mode)
+                    with open(path, 'rb') as f:
+                        for chunk in iter(lambda: f.read(1 << 20), b''):
+                            digest.update(chunk)
+                    if base64.urlsafe_b64encode(digest.digest()).rstrip(b'=').decode('ascii') == entry.hash.value:
+                        continue
+                    dist_name = DeviceInstaller.pkg_head(dist.metadata['Name'] or name)
+                    dist_version = dist.version
+                except Exception:
+                    continue
+                with self.lock:
+                    first = path not in self.edited
+                    self.edited.add(path)
+                if first:
+                    try:
+                        from lib.lang import legends
+                        if DeviceInstaller.dependency_skip_re.match(dist_name) or '+' in dist_version:
+                            msg = legends['msg_crash_report_edited_device_package'].format(file=path, dist=dist_name, version=dist_version)
+                        else:
+                            cmd = [DeviceInstaller.find_uv() or 'uv', 'pip', 'install', '--python', sys.executable, '--no-cache', '--no-deps', '--reinstall-package', dist_name, f'{dist_name}=={dist_version}']
+                            command = subprocess.list2cmdline(cmd) if os.name == 'nt' else shlex.join(cmd)
+                            msg = legends['msg_crash_report_edited_package'].format(file=path, dist=dist_name, version=dist_version, command=command)
+                        print(msg)
+                    except Exception:
+                        pass
+                return True
+        return False
+
+    def unmet_requirement(self, exc:BaseException)->bool:
+        # a package of the failing call older than the floor another package of that call declares for it (crash reports
+        # b664bafc4badc651, 3c977a818dc09fce, 8db687f7c2d2ffe6: coqui-tts 0.28.0 needs transformers>=4.57, its
+        # GPT2InferenceModel leaves prepare_inputs_for_generation and can_generate() to transformers 4.45+, and 4.44.2 ran
+        # it; the two later reports with transformers/generation/utils.py edited by hand in between): the env, not a bug.
+        # Every native start raises such a floor (install_python_packages(), install_missing_dependencies()), so the env
+        # changed after it or the start skipped it. Still reported: the device step's own builds (dependency_skip_re:
+        # torch family, GPU runtimes, onnxruntime builds) and what requirements.txt pins, their version is e2a's choice,
+        # and a device package at or above e2a's own floor (transformers_min), whose cap (transformers_caps) may be at
+        # work. Says so once per package, version and requirer
+        try:
+            from packaging.requirements import Requirement
+            from packaging.version import Version
+            from lib.classes.device_installer import DeviceInstaller
+            top_dists = metadata.packages_distributions()
+        except Exception:
+            return False
+        dists = {DeviceInstaller.pkg_head(dist) for _, top in self.site_frames(exc) for dist in top_dists.get(top, [])}
+        if len(dists) < 2:
+            return False
+        own_floors = {'transformers': DeviceInstaller.transformers_min}
+        pinned = DeviceInstaller.pinned_heads()
+        for dist in sorted(dists):
+            try:
+                requires = metadata.requires(dist) or []
+            except Exception:
+                continue
+            for line in requires:
+                try:
+                    req = Requirement(line)
+                    pkg = DeviceInstaller.pkg_head(req.name)
+                    if pkg == dist or pkg not in dists or pkg in pinned or DeviceInstaller.dependency_skip_re.match(pkg):
+                        continue
+                    # the base requirements only: an extra's ('cpu', 'languages') may not have been asked for
+                    if req.marker is not None and not req.marker.evaluate({'extra': ''}):
+                        continue
+                    floors = [Version(spec.version.removesuffix('.*')) for spec in req.specifier if spec.operator in ('>=', '>', '~=', '==')]
+                    installed = Version(metadata.version(pkg))
+                    # a cap passed (installed above every floor) is not this case
+                    if not floors or req.specifier.contains(installed, prereleases=True) or installed > max(floors):
+                        continue
+                    if pkg in DeviceInstaller.device_pkgs and (pkg not in own_floors or installed >= Version(own_floors[pkg])):
+                        continue
+                    dist_version = metadata.version(dist)
+                except Exception:
+                    continue
+                key = (pkg, str(installed), dist)
+                with self.lock:
+                    first = key not in self.unmet
+                    self.unmet.add(key)
+                if first:
+                    try:
+                        from lib.lang import legends
+                        msg = legends['msg_crash_report_unmet_requirement'].format(dist=dist, dist_version=dist_version, req=f'{pkg}{req.specifier}', pkg=pkg, version=installed)
+                        print(msg)
+                    except Exception:
+                        pass
+                return True
         return False
 
     def windows_fault(self, path:str)->dict|None:

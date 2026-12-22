@@ -1,5 +1,7 @@
 import os, time, threading, regex as re
 
+from typing import Any
+
 from lib.conf import models_dir
 
 # importing argostranslate.settings creates its data folder, XDG_DATA_HOME/argos-translate else ~/.local/share/argos-translate:
@@ -20,6 +22,7 @@ finally:
 argostranslate.settings.local_package_index = argostranslate.settings.package_data_dir.parent / 'index.json'
 
 from iso639 import Lang
+from lib.classes.models_storage import models_retry, models_used
 from lib.conf_lang import language_mapping
 from lib.lang import legends
 
@@ -161,6 +164,23 @@ class ArgosTranslator:
             time.sleep(1.0)
         return None
 
+    @staticmethod
+    def install(pkg:Any)->None:
+        # pkg downloaded and installed, again when it fills the models drive and removing the unused models made room:
+        # what the failed round wrote goes first (argos takes any existing .argosmodel for a complete download and any
+        # folder of its packages for an installed package)
+        models_retry(lambda: argostranslate.package.install_from_path(pkg.download()), str(argostranslate.settings.package_data_dir), f'argos {pkg.from_code}→{pkg.to_code}')
+
+    @staticmethod
+    def stamp_used(source_iso1:str, target_iso1:str)->None:
+        # the installed packages of the pair (its English pivot too) stamped as used: never removed to make room while e2a
+        # translates with them
+        pairs = {(source_iso1, target_iso1), (source_iso1, 'en'), ('en', target_iso1)}
+        try:
+            models_used(*[pkg.package_path for pkg in argostranslate.package.get_installed_packages() if (pkg.from_code, pkg.to_code) in pairs])
+        except Exception:
+            pass
+
     def download_and_install(self, source_iso1:str, target_iso1:str)->tuple[str|None, bool]:
         try:
             pair_lock = self.get_pair_lock(source_iso1, target_iso1)
@@ -179,8 +199,7 @@ class ArgosTranslator:
                 if direct_pkg is not None:
                     if not self.is_pair_installed(source_iso1, target_iso1):
                         print(legends['msg_argos_downloading'].format(src=source_iso1, dst=target_iso1))
-                        download_path = direct_pkg.download()
-                        argostranslate.package.install_from_path(download_path)
+                        self.install(direct_pkg)
                         msg = legends['msg_argos_installed'].format(src=source_iso1, dst=target_iso1)
                         print(msg)
                     return None, True
@@ -207,15 +226,13 @@ class ArgosTranslator:
                         if not self.is_pair_installed(source_iso1, 'en'):
                             msg = legends['msg_argos_downloading'].format(src=source_iso1, dst='en')
                             print(msg)
-                            download_path = src_to_en.download()
-                            argostranslate.package.install_from_path(download_path)
+                            self.install(src_to_en)
                             msg = legends['msg_argos_installed'].format(src=source_iso1, dst='en')
                             print(msg)
                         if not self.is_pair_installed('en', target_iso1):
                             msg = legends['msg_argos_downloading'].format(src='en', dst=target_iso1)
                             print(msg)
-                            download_path = en_to_tgt.download()
-                            argostranslate.package.install_from_path(download_path)
+                            self.install(en_to_tgt)
                             msg = legends['msg_argos_installed'].format(src='en', dst=target_iso1)
                             print(msg)
                         msg = legends['msg_argos_pivot_ready'].format(src=source_iso1, dst=target_iso1)
@@ -232,6 +249,7 @@ class ArgosTranslator:
         try:
             if self.neural_machine != 'argostranslate':
                 return legends['error_argos_machine_unsupported'].format(machine=self.neural_machine), False
+            self.stamp_used(source_iso1, target_iso1)
             error, ok = self.download_and_install(source_iso1, target_iso1)
             if not ok:
                 return error, False
@@ -239,6 +257,7 @@ class ArgosTranslator:
             if translation is None:
                 error = legends['error_argos_no_path'].format(src=source_iso1, dst=target_iso1)
                 return error, False
+            self.stamp_used(source_iso1, target_iso1)
             self.translation = translation
             self.source_lang_iso1 = source_iso1
             self.target_lang_iso1 = target_iso1

@@ -99,6 +99,10 @@ jobs:
           # the docker context leaves .git out: the image reads its commit from here (lib/classes/bug_reporter.py build_id()),
           # the next run's git reset --hard puts the tracked file back
           printf 'node: %s\n' "$(git rev-parse HEAD)" > .git_archival.txt
+          # and the blob ids of its tracked python files, which the image's files are compared with (bug_reporter.py
+          # manifest_modified()). Written here from the clean checkout, never in the Dockerfile: a build of an edited tree
+          # would take the edits as its baseline. Untracked (.gitignore), rewritten at every run
+          git -c core.quotepath=off ls-files -s -- '*.py' > .git_ls_files.txt
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

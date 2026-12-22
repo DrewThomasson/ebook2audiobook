@@ -2,6 +2,7 @@ import os, time, shutil, inspect, contextvars
 
 from typing import Any, Callable
 from lib.classes.bug_reporter import bug_reporter
+from lib.classes.models_storage import hf_folder, hf_make_room, models_used
 from lib.conf import interface_progress_interval, tts_dir, hf_gated
 from lib.lang import legends
 
@@ -44,6 +45,10 @@ def hf_download(progress_bar:Callable|None, desc:str, **kwargs:Any)->str:
     # while there is room left on the download disk (same guard as audio_save()'s full-disk handling)
     from huggingface_hub import hf_hub_download
     target = kwargs.get('local_dir') or kwargs.get('cache_dir') or tts_dir
+    # the model folder stamped as used now (the least recently used ones go first when the drive fills up), and room
+    # made on its drive for a file not downloaded yet
+    models_used(hf_folder(**kwargs))
+    hf_make_room(**kwargs)
     for attempt in range(4):
         try:
             # anonymous or the user's own HF_TOKEN first, e2a's shared token only when a gated repo refuses it

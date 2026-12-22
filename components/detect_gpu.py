@@ -224,18 +224,30 @@ def gpu_test(torch, accel, prefix:str, index:int)->str|None:
     moved to it killed e2a (crash report 8a1a1c471e8f6852: a BC-250, gfx1013, which no ROCm supports, under the user's
     HSA_OVERRIDE_GFX_VERSION=10.3.0, the gfx1030 code of another ISA family; Aborted in a ROCm thread at XTTS
     module.to()). The device gets what a model load starts with: a host tensor copied over (Module.to()), kernels on it,
-    the result read back. A native fault kills this child: usable_devices() says which device it tests first"""
+    the result read back. Then what a generation starts with, int64 token ids compared with a 0-dim tensor of the GPU,
+    the attention mask of XTTS's GPT: a GPU can run every float32 kernel and fail there (crash report
+    baf3d8f40180952b: a UHD Graphics 770, which torch xpu does not support, passing matmul and conv1d, then
+    UR_RESULT_ERROR_INVALID_ARGUMENT on inputs.ne(pad_token_id) in the conversion).
+    A native fault kills this child: usable_devices() says which device it tests first"""
     size = 1 << 22
     device = f'{prefix}:{index}'
     try:
         on_gpu = torch.ones(size).to(device)
         # 3 * 2**22 stays below 2**24: every partial sum of the reduction is exact in float32
         total = (on_gpu * 2 + 1).sum().item()
+        ids = torch.ones((1, 64), dtype=torch.long, device=device)
+        ids[:, -1] = 2
+        pad_id = torch.tensor(2, dtype=torch.long, device=device)
+        # same calls, same order as coqui's _prepare_attention_mask_for_generation()
+        has_pad = torch.isin(ids, pad_id).any()
+        kept = (ids.ne(pad_id).long() * has_pad).sum().item()
         accel.synchronize(index)
     except Exception as e:
         return f'{device} GPU test failed: {type(e).__name__}: {e}'
     if total != 3 * size:
         return f'{device} GPU test failed: computed {total:g} instead of {3 * size}'
+    if kept != 63:
+        return f'{device} GPU test failed: kept {kept} token ids instead of 63'
     return None
 
 def usable_devices(torch, backend:str, count:int, override:str|None, skip:set[int])->tuple[list[int], list[str], dict|None]:
