@@ -161,7 +161,8 @@ class VoiceConversion(SubprocessPipe):
     def cpu_impl(package_name:str, backend:str)->str:
         # the worker's --backend-impl: audio.cpp's faster CPU kernels (audiocpp_cpu_impl) when the package and this CPU may
         # have them, '' = its default ones
-        if backend != 'cpu' or VoiceConversion.version(audiocpp_packages[package_name].get('version', '0.0')) < VoiceConversion.version(audiocpp_cpu_impl['min_version']):
+        package = audiocpp_packages[package_name]
+        if backend != 'cpu' or not package.get('cpu_impl', True) or VoiceConversion.version(package.get('version', '0.0')) < VoiceConversion.version(audiocpp_cpu_impl['min_version']):
             return ''
         return audiocpp_cpu_impl['name'] if platform.machine().lower() in ('x86_64', 'amd64') and set(audiocpp_cpu_impl['cpu_flags']) <= get_cpu_flags() else ''
 

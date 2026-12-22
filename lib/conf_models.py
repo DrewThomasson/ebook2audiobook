@@ -196,8 +196,8 @@ audiocpp_packages = {
     "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "sm_min": 75},
     "linux-x64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda12.tar.gz"], "gpu": True, "backend": "cuda"},
     "linux-x64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["avx2", "fma", "f16c"]},
-    "linux-x64-cpu-avx2": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-avx2.tar.gz"], "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
-    "linux-x64-cpu-sse42": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-sse42.tar.gz"], "gpu": False, "cpu_flags": ["sse4_2"]},
+    "linux-x64-cpu-avx2": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-avx2.tar.gz"], "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"], "cpu_impl": False},
+    "linux-x64-cpu-sse42": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-sse42.tar.gz"], "gpu": False, "cpu_flags": ["sse4_2"], "cpu_impl": False},
     # published: Metal shaders embedded, macOS 11 on (audio.cpp's own macos-arm64-metal: 13.3)
     "macos-arm64": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-macos-arm64.tar.gz"], "gpu": True, "backend": "metal", "macos_min": "11.0"},
     "macos-arm64-cpu": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-macos-arm64.tar.gz"], "gpu": False, "macos_min": "11.0"},
@@ -229,9 +229,9 @@ audiocpp_packages = {
 # that release) skips the older packages: audiocpp_version for the official ones, audiocpp_own_version for e2a's own
 # builds, whose urls carry no version. Bump audiocpp_own_version once they are republished from a newer tag: the
 # install record names the version, so the copies already installed are downloaded again.
-# Not 0.9.9 yet: the own builds republished from v0.9.9 on 2026-12-22 were compiled without its new families (chotu_tts,
-# irodori_tts_v5, longcat_audiodit2, magenta_realtime_3: "unsupported model family hint") and, the Linux x64 CPU ones,
-# without the optimized_v1 kernels. Until a build has them those engines take the official packages
+# 0.9.9 only once py-pkg has rebuilt them with its new families (chotu_tts, irodori_tts_v5, longcat_audiodit2,
+# magenta_realtime_3): the first 0.9.9 ones, of 2026-12-22, were compiled without ("unsupported model family hint").
+# Below it those engines take the official packages
 audiocpp_own_version = '0.9.8'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
@@ -239,7 +239,8 @@ for _acpp_package in audiocpp_packages.values():
 # audio.cpp engine running on the CPU (VoiceConversion.cpu_impl()), which takes a package holding them before the others
 # (packages()). x86-64 with cpu_flags only (the server picks AVX-512 and AMX on its own). Measured on 4 cores: Irodori v5 mf
 # 25 to 30 % faster, Kokoro and Supertonic the same. A package built without them starts with the default kernels instead.
-# name '' turns them off
+# "cpu_impl": False in a package: never asked for there. The own Linux x64 CPU ones have them, but the server finds them
+# unavailable: __builtin_cpu_supports() sees no CPU feature in a zig build (0.17.1). name '' turns them off
 audiocpp_cpu_impl = {"name": "optimized_v1", "min_version": "0.9.9", "cpu_flags": ["avx2", "fma"]}
 # soxr: a package whose server finds no libsoxr on its own. audiocpp_server loads soxr.dll by name, from its own folder
 # first, and without it resamples with a slower sinc fallback and a warning each time (Seed-VC: each sentence); audio.cpp's
