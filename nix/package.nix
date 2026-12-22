@@ -8,13 +8,13 @@
 }:
 
 let
-  version = "26.12.16";
+  version = "26.12.21";
 
   src = fetchFromGitHub {
     owner = "DrewThomasson";
     repo = "ebook2audiobook";
     tag = "v${version}";
-    hash = "sha256-ZAWuvsBQE4MI06pZGA9sKdPHvoI/QyBRl5WBlFXVwH8=";
+    hash = "sha256-9s8aRqTS4+akv6XceyoJL0uFwRkQNzjQA1ffjfNilJM=";
   };
 
   # The pip package of upstream: a bootstrap on the standard library only (tools/pip_bootstrap) shipping the app

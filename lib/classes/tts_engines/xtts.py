@@ -142,7 +142,7 @@ class XTTS(TTSUtils, TTSRegistry, name='xtts'):
         # speakers_xtts.pth ships CPU tensors, not guaranteed fp32: on the model's device in fp32, autocast does the rest
         gpt_cond_latent = self._tensor_type(gpt_cond_latent).to(device=self.device, dtype=torch.float32)
         speaker_embedding = self._tensor_type(speaker_embedding).to(device=self.device, dtype=torch.float32)
-        if not (torch.isfinite(gpt_cond_latent).all() and torch.isfinite(speaker_embedding).all()):
+        if not self._finite_latents(gpt_cond_latent, speaker_embedding):
             error = f'_builtin_latents() error: non-finite latents for {speaker}, cloning {voice} instead'
             print(error)
             return None
@@ -245,6 +245,12 @@ class XTTS(TTSUtils, TTSRegistry, name='xtts'):
                                 self.params['gpt_cond_latent'], self.params['speaker_embedding'] = builtin_latents
                             else:
                                 self.params['gpt_cond_latent'], self.params['speaker_embedding'] = self.engine.get_conditioning_latents(audio_path=[self.params['current_voice']], load_sr=24000, sound_norm_refs=True)
+                                # NaN latents make NaN logits at the GPT's first step: refused here, not cached, before
+                                # the sampler turns them into a device-side assert (_finite_logits_guard())
+                                if not self._finite_latents(self.params['gpt_cond_latent'], self.params['speaker_embedding']):
+                                    error = legends['error_xtts_voice_latents'].format(engine=self.session['tts_engine'], voice=Path(self.params['current_voice']).stem)
+                                    print(error)
+                                    return False, error
                             self.params['latent_embedding'][self.params['current_voice']] = self.params['gpt_cond_latent'], self.params['speaker_embedding']
                         result = False
                         try:
@@ -255,6 +261,7 @@ class XTTS(TTSUtils, TTSRegistry, name='xtts'):
                                         language=self.language_iso1,
                                         gpt_cond_latent=self.params['gpt_cond_latent'],
                                         speaker_embedding=self.params['speaker_embedding'],
+                                        logits_processor=self._finite_logits_guard(),
                                         **self.fine_tuned_params
                                     )
                             if result:

@@ -49,12 +49,13 @@ from lib.classes.non_text_filter import NonTextFilter
 #from lib.classes.redirect_console import RedirectConsole
 from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
+from lib.classes.models_storage import disk_full, models_retry, models_used, stanza_dir
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
 from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, XttsVoiceConverter
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
-from lib.conf import no_proxy_host
+from lib.conf import no_proxy_host, cuda_archs_cover, gpu_unusable_flags
 from lib.lang import legends, legends_langs, legends_iso1, ui_language, system_language
 
 #import logging
@@ -2013,13 +2014,22 @@ def load_stanza_nlp(lang_iso1:str, use_gpu:bool)->Pipeline:
     # the NER pipeline telling the years of the dates apart (see numbers2words()). Raises on failure: get_blocks() stops,
     # the sentence edit goes on without it. mwt only where the language has it
     stanza_has_mwt = False
+    stanza_lang = lang_iso1
     try:
         stanza_resources = stanza.resources.common.load_resources_json(os.getenv('STANZA_RESOURCES_DIR', stanza.resources.common.DEFAULT_MODEL_DIR))
         stanza_has_mwt = 'mwt' in stanza_resources.get(lang_iso1, {})
+        # its language folder: stanza resolves an alias (zh is zh-hans) the same way
+        stanza_lang = stanza_resources.get(lang_iso1, {}).get('alias', lang_iso1)
     except Exception:
         pass
     stanza_processors = 'tokenize,mwt,ner' if stanza_has_mwt else 'tokenize,ner'
-    return stanza.Pipeline(lang_iso1, processors=stanza_processors, use_gpu=use_gpu, download_method=DownloadMethod.REUSE_RESOURCES, dir=os.getenv('STANZA_RESOURCES_DIR'))
+    # the language folder stamped as used (never removed to make room while e2a uses it), the pipeline loaded again
+    # when its download fills the models drive and removing the unused models made room
+    lang_dir = os.path.join(stanza_dir, stanza_lang)
+    models_used(lang_dir)
+    nlp = models_retry(lambda: stanza.Pipeline(lang_iso1, processors=stanza_processors, use_gpu=use_gpu, download_method=DownloadMethod.REUSE_RESOURCES, dir=os.getenv('STANZA_RESOURCES_DIR')), stanza_dir, f'stanza {lang_iso1}')
+    models_used(lang_dir)
+    return nlp
 
 def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None)->str|None:
 
@@ -4340,22 +4350,10 @@ def convert_chapters2audio(session_id:str)->bool:
             # ends as one alert instead of an exception_alert() at every level
             traceback.print_exc()
             session['tts_init_error'] = re.sub(r'^(?:\w+\(\) error: )+', '', str(e))
-            # disk full while loading the model: an OSError ENOSPC anywhere in the chain (Windows ERROR_DISK_FULL and
-            # ERROR_HANDLE_DISK_FULL map to it too), its text when it comes back from a worker process, or for a worker
-            # that only reports its exit code, the models drive left nearly full by the failed download
-            disk_full = False
-            err, seen = e, set()
-            while err is not None and id(err) not in seen and not disk_full:
-                seen.add(id(err))
-                disk_full = (isinstance(err, OSError) and err.errno == errno.ENOSPC) or bool(re.search(r'no space left on device|not enough space on the disk|\[errno 28\]|\[winerror 112\]|\benospc\b', str(err), re.IGNORECASE))
-                err = err.__cause__ or err.__context__
-            err = None
-            if not disk_full:
-                try:
-                    disk_full = shutil.disk_usage(models_dir).free < 512 * 1024 ** 2
-                except OSError:
-                    pass
-            if disk_full:
+            # disk full while loading the model, and TTSManager() could not make room by removing the unused models
+            # (models_storage.models_reclaim()): an OSError ENOSPC anywhere in the chain, its text when it comes back from
+            # a worker process, or for a worker that only reports its exit code, the models drive left nearly full
+            if disk_full(e, models_dir):
                 session['tts_init_error'] = legends['error_disk_full_models'].format(dir=models_dir)
             # out of memory while loading the model, in e2a or in a worker process (its error text comes back): the
             # CUDA/ROCm/XPU allocators, cuDNN/cuBLAS workspaces, the CPU allocator. On a Jetson the GPU allocates from
@@ -5439,17 +5437,7 @@ def cuda_arch_error()->str|None:
             return None
         major, minor = torch.cuda.get_device_capability(0)
         arch_list = torch.cuda.get_arch_list()
-        for arch in arch_list:
-            # sm_75, sm_90a, sm_120, compute_120: the digits are major * 10 + minor
-            m = re.fullmatch(r'(sm|compute)_(\d+)[a-z]?', arch)
-            if not m:
-                continue
-            arch_major, arch_minor = divmod(int(m.group(2)), 10)
-            if m.group(1) == 'sm' and arch_major == major and arch_minor <= minor:
-                return None
-            if m.group(1) == 'compute' and (arch_major, arch_minor) <= (major, minor):
-                return None
-        if not arch_list:
+        if not arch_list or cuda_archs_cover(arch_list, major * 10 + minor):
             return None
         return legends['error_cuda_arch_unsupported'].format(gpu=torch.cuda.get_device_name(0), cc=f'{major}.{minor}', torch=torch.__version__, archs=', '.join(arch_list))
     except Exception:
@@ -5823,14 +5811,15 @@ def convert_ebook(args:dict)->tuple:
                         if not devices['ROCM']['found']:
                             device_error = legends['error_device_not_supported'].format(device='ROCM', wiki=default_gpu_wiki)
                     elif session['device'] == devices['XPU']['proc']:
-                        # devices['XPU']['found'] is a static capability flag: on an
-                        # image built for xpu it stays True even when no Intel GPU is
-                        # visible at runtime (Level Zero driver absent, /dev/dri not
-                        # passed to the container). Unlike CUDA that never trips the
-                        # branch below, so the failure surfaces as a crash inside
-                        # TTSManager() instead of a clear error here. Ask torch directly.
+                        # the GPU probe at startup turned XPU off (native install and
+                        # xpu image alike): torch is an XPU one, the GPU is what it
+                        # cannot run on. Else ask torch directly: a GPU gone since
+                        # then would crash inside TTSManager() instead of a clear
+                        # error here.
                         xpu_error = None
-                        if not devices['XPU']['found']:
+                        if os.environ.get(gpu_unusable_flags[devices['XPU']['proc']]) == '1':
+                            xpu_error = 'XPU not available: Torch found no Intel GPU it can run on, the reason is in the startup log!'
+                        elif not devices['XPU']['found']:
                             xpu_error = 'XPU not supported by the Torch installed!'
                         else:
                             try:
