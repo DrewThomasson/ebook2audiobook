@@ -970,7 +970,7 @@ default_engine_settings = {
         "checkpoint_files": ["config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors"],
         "quant": "q8",
         # e2a iso-639-3 -> ptts text normalization language
-        "languages": {"eng": "en", "fra": "fr", "deu": "de", "spa": "es", "por": "pt"},
+        "languages": {"eng": "en", "fra": "fr", "deu": "de", "spa": "es", "por": "pt", "ita": "it", "nld": "nl", "swe": "sv", "nob": "no", "nor": "no", "fin": "fi", "pol": "pl", "ara": "ar", "hin": "hi", "jpn": "ja", "kor": "ko"},
         "samplerate": 24000,
         # ptts defaults; duration_delta 0 = the checkpoint's own pace (negative faster, positive slower)
         "temperature": 0.3,
