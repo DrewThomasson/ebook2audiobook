@@ -108,6 +108,9 @@ default_py_pkg_url = 'https://github.com/ROBERT-MCDOWELL/py-pkg/releases/downloa
 torch_matrix = {
     # CPU
     "cpu":        {"os": list(systems.values()), "arch": list(archs.values()), "last": "2.14.1", "codec": "0.17.0"},
+    # CPU on Windows arm64, in place of the row above (below the matrix): py-pkg's +cpu wheels, PyTorch has no torchaudio
+    # nor torchcodec for it. py-pkg's torch workflow raises this row
+    "win-arm64-cpu": {"os": [systems['WINDOWS']], "arch": [archs['ARM64']], "last": "2.15.0", "codec": "1.0.0"},
     # CUDA
     "cu118":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.7.1",  "codec": ""},
     "cu121":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.5.1",  "codec": ""},
@@ -156,6 +159,9 @@ torch_matrix = {
     # 2.16 or later has no Vulkan code in it. py-pkg's torch workflow raises this row
     "vulkan":    {"os": [systems['LINUX'], systems['WINDOWS'], systems['MACOS']], "arch": [archs['X86_64'], archs['AMD64'], archs['ARM64'], archs['AARCH64']], "last": "2.15.0", "codec": "1.0.0"}
 }
+# the device tag stays 'cpu' there, as everywhere: only its versions are its own
+if DEVICE_SYSTEM == systems['WINDOWS'] and platform.machine().lower() == archs['ARM64']:
+    torch_matrix['cpu'] = torch_matrix['win-arm64-cpu']
 
 torchaudio_max = '2.11.0'
 transformers_caps = {'2.4': '5.1', '2.5': '5.8', '2.6': '5.19'}

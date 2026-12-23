@@ -196,8 +196,8 @@ audiocpp_packages = {
     "linux-x64-cuda13": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda13.tar.gz"], "gpu": True, "backend": "cuda", "sm_min": 75},
     "linux-x64-cuda12": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cuda12.tar.gz"], "gpu": True, "backend": "cuda"},
     "linux-x64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["avx2", "fma", "f16c"]},
-    "linux-x64-cpu-avx2": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-avx2.tar.gz"], "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"], "cpu_impl": False},
-    "linux-x64-cpu-sse42": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-sse42.tar.gz"], "gpu": False, "cpu_flags": ["sse4_2"], "cpu_impl": False},
+    "linux-x64-cpu-avx2": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-avx2.tar.gz"], "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
+    "linux-x64-cpu-sse42": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-x64-cpu-sse42.tar.gz"], "gpu": False, "cpu_flags": ["sse4_2"]},
     # published: Metal shaders embedded, macOS 11 on (audio.cpp's own macos-arm64-metal: 13.3)
     "macos-arm64": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-macos-arm64.tar.gz"], "gpu": True, "backend": "metal", "macos_min": "11.0"},
     "macos-arm64-cpu": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-macos-arm64.tar.gz"], "gpu": False, "macos_min": "11.0"},
@@ -238,9 +238,9 @@ for _acpp_package in audiocpp_packages.values():
 # --backend cpu: audio.cpp's opt-in CPU kernels (--backend-impl optimized_v1, v0.9.9 on), given to the worker for every
 # audio.cpp engine running on the CPU (VoiceConversion.cpu_impl()), which takes a package holding them before the others
 # (packages()). x86-64 with cpu_flags only (the server picks AVX-512 and AMX on its own). Measured on 4 cores: Irodori v5 mf
-# 25 to 30 % faster, Kokoro and Supertonic the same. A package built without them starts with the default kernels instead.
-# "cpu_impl": False in a package: never asked for there. The own Linux x64 CPU ones have them, but the server finds them
-# unavailable: __builtin_cpu_supports() sees no CPU feature in a zig build (0.17.1). name '' turns them off
+# 25 to 30 % faster, Kokoro 20 %; Supertonic 10 to 30 % slower: "cpu_impl": False in its family (audiocpp_families) keeps the
+# default ones. A server that refuses them starts with the default kernels instead: the own Linux x64 CPU packages of
+# 2026-12-22 do (a zig build saw no CPU feature, fixed in the ones of 2026-12-23). name '' turns them off
 audiocpp_cpu_impl = {"name": "optimized_v1", "min_version": "0.9.9", "cpu_flags": ["avx2", "fma"]}
 # soxr: a package whose server finds no libsoxr on its own. audiocpp_server loads soxr.dll by name, from its own folder
 # first, and without it resamples with a slower sinc fallback and a warning each time (Seed-VC: each sentence); audio.cpp's
@@ -1232,6 +1232,7 @@ default_engine_settings = {
 # "required"}}, files downloaded beside the model's and given to that session option as their folder (file: True, as the
 # path of the first one), left out when they cannot be had unless required (GigaEdge: the dictionaries its GGUF does not
 # carry; MioTTS: the MioCodec decoder, without which the server does not start);
+# cpu_impl: False = not on audio.cpp's faster CPU kernels (audiocpp_cpu_impl), where they slow the family down;
 # devices: the e2a devices it runs on (native_devices when absent); min_version: the oldest audio.cpp release with the
 # family (audiocpp_packages "version"); min_version_by_language: a newer one for some of its languages only, so the
 # others still run on older packages (e2a's own builds);
@@ -1318,7 +1319,7 @@ audiocpp_families = {
     # normalization (upstream's Verbalis is not in audio.cpp): e2a's own numbers conversion reads them out. Weights
     # CC BY-NC 4.0 (non-commercial use only). audio.cpp validated CPU, CUDA and Vulkan, not Metal yet
     TTS_ENGINES['REVERB_TTS']: {"family": "reverb", "languages": {"eng": "en", "deu": "de", "fra": "fr", "spa": "es", "ita": "it", "pol": "pl", "por": "pt"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "devices": [devices['CPU']['proc'], devices['CUDA']['proc'], devices['ROCM']['proc'], devices['XPU']['proc'], devices['JETSON']['proc'], devices['VULKAN']['proc']], "min_version": "0.9.8", "samplerate": 24000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 3, "Realism": 4}},
-    TTS_ENGINES['SUPERTONIC']: {"family": "supertonic", "languages": {"eng": "en", "kor": "ko", "jpn": "ja", "ara": "ar", "bul": "bg", "ces": "cs", "dan": "da", "deu": "de", "ell": "el", "spa": "es", "est": "et", "fin": "fi", "fra": "fr", "hin": "hi", "hrv": "hr", "hun": "hu", "ind": "id", "ita": "it", "lit": "lt", "lav": "lv", "nld": "nl", "pol": "pl", "por": "pt", "ron": "ro", "rus": "ru", "slk": "sk", "sln": "sl", "swe": "sv", "tur": "tr", "ukr": "uk", "vie": "vi"}, "clone": False, "voice_ids": {"*": "M1"}, "samplerate": 44100, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
+    TTS_ENGINES['SUPERTONIC']: {"family": "supertonic", "languages": {"eng": "en", "kor": "ko", "jpn": "ja", "ara": "ar", "bul": "bg", "ces": "cs", "dan": "da", "deu": "de", "ell": "el", "spa": "es", "est": "et", "fin": "fi", "fra": "fr", "hin": "hi", "hrv": "hr", "hun": "hu", "ind": "id", "ita": "it", "lit": "lt", "lav": "lv", "nld": "nl", "pol": "pl", "por": "pt", "ron": "ro", "rus": "ru", "slk": "sk", "sln": "sl", "swe": "sv", "tur": "tr", "ukr": "uk", "vie": "vi"}, "clone": False, "voice_ids": {"*": "M1"}, "cpu_impl": False, "samplerate": 44100, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
     # 4.5M parameters, its own phonemizer (dizione) inside the GGUF; FP32, made for and tested on CPU only by audio.cpp
     TTS_ENGINES['TINY_VOCA']: {"family": "tiny_voca", "languages": {"eng": "en"}, "clone": False, "voice_ids": {"*": "M2"}, "devices": [devices['CPU']['proc']], "min_version": "0.9.6", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 2}},
     TTS_ENGINES['VIBEVOICE']: {"family": "vibevoice", "languages": {"eng": "", "zho": ""}, "clone": True, "ref_text": None, "ref_fallback": {}, "speaker_label": True, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 1, "RAM": 8, "Realism": 5}},
@@ -1329,7 +1330,7 @@ audiocpp_families = {
 }
 audiocpp_engines = list(audiocpp_families)
 for _acpp_engine, _acpp_cfg in audiocpp_families.items():
-    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "session_low_memory": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "session_files": {}, "devices": native_devices, "min_version": "0.0", "min_version_by_language": {}, **_acpp_cfg}
+    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "session_low_memory": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "session_files": {}, "cpu_impl": True, "devices": native_devices, "min_version": "0.0", "min_version_by_language": {}, **_acpp_cfg}
     audiocpp_families[_acpp_engine] = _acpp_cfg
     default_engine_settings[_acpp_engine] = {
         "devices": _acpp_cfg['devices'],
