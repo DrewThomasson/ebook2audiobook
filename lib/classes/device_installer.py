@@ -86,6 +86,11 @@ class DeviceInstaller():
     # add a row when a release raises the floor again, and test it: the declared
     # floor alone is not enough.
     transformers_caps = {'2.4': '5.1', '2.5': '5.8', '2.6': '5.19'}
+    # {torch floor: first macOS its MPS backend runs on}. torch 2.15 dropped macOS 14, its wheels still install there and
+    # torch.backends.mps.is_available() still answers True: the first Metal shader compiled then calls
+    # -[MTLCompileOptions setMathMode:], a macOS 15 selector, and the NSInvalidArgumentException aborts the process, no
+    # Python traceback (crash report 82fd6dc0cb3fbb6f). torch 2.14 tests the macOS version before that call
+    mps_macos_min = {'2.15': (15,0)}
     # coqui-tts' own transformers floor (coqui-tts 0.28: transformers>=4.57). A bare 'transformers' keeps an older
     # release installed by hand, which coqui-tts does not run with: 4.46 imports torch.distributed.fsdp in generate()
     # and fails on torch builds without distributed (the +vulkan wheels)
@@ -532,9 +537,22 @@ class DeviceInstaller():
         arch_tag = self.detect_arch_tag()
         if not entry or self.system not in entry['os'] or arch_tag not in entry['arch']:
             return False
+        # Apple Silicon runs MPS on this torch too: a macOS its MPS aborts on keeps the mps row. Before the installed
+        # check, so an env that already has the +vulkan torch gets the mps one back
+        if arch_tag == archs['ARM64'] and not self.mps_torch_ok(entry['last']):
+            return False
         if self.get_package_version('torch') == f"{entry['last']}+{devices['VULKAN']['proc']}":
             return True
         return self.vulkan_wheels_ok(self.python_version, f'{self.detect_platform_tag()}_{arch_tag}')
+
+    def mps_torch_ok(self, torch_version:str)->bool:
+        # the MPS backend of this torch runs on this macOS (mps_macos_min). True elsewhere, and when the macOS version
+        # cannot be read
+        macos_version = self.version_tuple(platform.mac_ver()[0], 2)
+        if self.system != systems['MACOS'] or macos_version == (0, 0):
+            return True
+        torch_release = self.version_tuple(torch_version, 2)
+        return all(macos_version >= macos_min for torch_floor, macos_min in self.mps_macos_min.items() if torch_release >= self.version_tuple(torch_floor, 2))
 
     def vulkan_devices(self)->list:
         # (PCI vendor id, name, deviceType) of the real Vulkan GPUs the system loader sees, in its order: integrated (1),
@@ -1223,7 +1241,8 @@ class DeviceInstaller():
 
         def vulkan_ok()->str:
             # the Vulkan GPU name when the +vulkan torch applies here (vulkan_torch_ok), else ''. macOS: every Mac on 11+
-            # has a Metal GPU, the wheel brings MoltenVK. Elsewhere the first real Vulkan GPU
+            # has a Metal GPU, the wheel brings MoltenVK (Apple Silicon: macOS 15 on, mps_macos_min). Elsewhere the first
+            # real Vulkan GPU
             if self.system == systems['MACOS']:
                 return 'Metal (MoltenVK)' if self.vulkan_torch_ok else ''
             gpus = self.vulkan_gpus()
@@ -1878,7 +1897,8 @@ class DeviceInstaller():
             # ============================================================
             # Linux / Windows decided Vulkan in GPU CHOICE above. macOS (MPS or nothing found) and a Jetson whose JetPack
             # has no torch build take the +vulkan torch when vulkan_ok(), ahead of MPS: the +vulkan wheels keep MPS on
-            # Apple Silicon, so MPS stays found and selectable. Intel macOS always takes it
+            # Apple Silicon, so MPS stays found and selectable. Apple Silicon on a macOS their MPS aborts on (mps_macos_min)
+            # stays on the mps row. Intel macOS always takes it
             if tag in (None, devices['MPS']['proc']) and (tegra or self.system == systems['MACOS']):
                 vulkan_gpu = vulkan_ok()
                 if not vulkan_gpu and self.system == systems['MACOS'] and self.detect_arch_tag() == archs['X86_64']:
