@@ -1,16 +1,24 @@
 # .github/workflows/PR-Merged.yml
 # The one workflow started by a pull request merged into main. Its jobs run one after the other, a job that fails
-# stops the chain (all the next ones are skipped), "Re-run failed jobs" resumes the chain from that job:
+# stops the chain (all the next ones are skipped):
 #   Copilot code review > Sync legends translations > Sync README translations > E2A Test > PyPI Publish
 #   > Docker Build > Check and Update Hugging Face Space
+# Where the chain starts depends on VERSION.txt, compared with the previous run of this workflow:
+#   - new version: the entire chain
+#   - same version: the workflows that passed are bypassed, it starts at the one that failed. When all of them passed
+#     nothing runs until VERSION.txt is bumped
+# "Re-run failed jobs" resumes a stopped chain too, on the same commit.
 # Triggered by the push the merge makes on main, not by the pull_request event: that one gets no secrets when the pull
 # request comes from a fork, and never starts when its last commit is a [skip ci] one of the translation bots.
 # A push on main which is not a merged pull request stops at the first job, nothing else runs.
-# E2A Test, PyPI Publish and Docker Build all take the commit the translations end on, whatever is merged meanwhile.
+# E2A Test, PyPI Publish and Docker Build all take the commit the translations end on (the last one of main when they
+# are bypassed), whatever is merged meanwhile.
 # Pull requests merged while a chain is running wait for its end, then one chain runs for all of them (the last merge).
 # Secret COPILOT_TOKEN: fine-grained token of a user with a Copilot plan, "Pull requests" write permission on this
 # repository. The review is billed to that user. Without it the review is requested with the workflow's own token.
-# No Copilot quota left is the one failure that does not stop the chain: it goes on without a review.
+# Copilot stops the chain only when it found something to fix: a conversation it opened on the pull request, neither
+# resolved nor outdated. Fix it in a new pull request, or resolve the conversation and "Re-run failed jobs". Without a
+# review (quota, no Copilot plan, Copilot error) nothing is found: a warning, and the chain goes on.
 # Runs only in DrewThomasson/ebook2audiobook: in a fork it is skipped.
 # No marketplace actions used here.
 
@@ -32,15 +40,18 @@ defaults:
     shell: bash
 
 jobs:
-  merged-pr:
-    name: Find the merged pull request
+  plan:
+    name: Find the first workflow to run
     if: github.repository == 'DrewThomasson/ebook2audiobook'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
       number: ${{ steps.find.outputs.number }}
+      start: ${{ steps.start.outputs.start }}
+      sha: ${{ steps.start.outputs.sha }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -59,30 +70,100 @@ jobs:
           done
           echo "::notice::${GITHUB_SHA} is not a merged pull request, nothing to chain"
 
+      - name: Compare with the previous run
+        id: start
+        if: steps.find.outputs.number != ''
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from typing import Optional
+
+          api = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}"
+          # job id: job name, both as below and in the order of the chain
+          chain = {
+              'copilot': 'Copilot code review',
+              'legends': 'Sync legends translations',
+              'readme': 'Sync README translations',
+              'e2a-test': 'E2A Test',
+              'pypi': 'PyPI Publish',
+              'docker': 'Docker Build',
+              'huggingface': 'Check and Update Hugging Face Space',
+          }
+          ids = list(chain)
+
+          def fetch(path:str, accept:str='application/vnd.github+json')->str:
+              req = urllib.request.Request(f'{api}/{path}', headers={'Authorization': f"Bearer {os.environ['GH_TOKEN']}", 'Accept': accept})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return r.read().decode('utf-8')
+
+          def get_version(sha:str)->str:
+              return fetch(f'contents/VERSION.txt?ref={sha}', 'application/vnd.github.raw+json').strip()
+
+          def get_next(run_id:int)->Optional[str]:
+              # the workflow this run stopped at, 'none' if the chain went to its end, None if the run did not chain
+              # anything (not a pull request, everything bypassed, or replaced by a later merge while it was waiting)
+              results = {}
+              for job in json.loads(fetch(f'actions/runs/{run_id}/jobs?per_page=100'))['jobs']:
+                  # the jobs of a called workflow are named "<job name> / <job name in the called workflow>"
+                  results.setdefault(job['name'].split(' / ')[0], set()).add(job['conclusion'])
+              next_id = None
+              for i, name in enumerate(chain.values()):
+                  conclusions = results.get(name, set()) - {'skipped'}
+                  if conclusions - {'success'}:
+                      return ids[i]
+                  if conclusions:
+                      next_id = ids[i + 1] if i + 1 < len(ids) else 'none'
+              return next_id
+
+          version = get_version(os.environ['GITHUB_SHA'])
+          start = ids[0]
+          reason = f'new version {version}, entire chain'
+          runs = json.loads(fetch(f"actions/workflows/PR-Merged.yml/runs?branch={os.environ['GITHUB_REF_NAME']}&per_page=100"))['workflow_runs']
+          for run in runs:
+              if run['run_number'] >= int(os.environ['GITHUB_RUN_NUMBER']):
+                  continue
+              if get_version(run['head_sha']) != version:
+                  break
+              next_id = get_next(run['id'])
+              if next_id is None:
+                  continue
+              start = next_id
+              if start == 'none':
+                  reason = f"version {version} already went through the entire chain ({run['html_url']}), bump VERSION.txt to start it again"
+              else:
+                  reason = f"still version {version}, the chain starts at {chain[start]} where it stopped ({run['html_url']})"
+              break
+          print(f'::notice::{reason}')
+          # the tip and not GITHUB_SHA: it has the translations a previous run may have pushed after this merge
+          sha = json.loads(fetch(f"commits/{os.environ['GITHUB_REF_NAME']}"))['sha']
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write(f'start={start}\nsha={sha}\n')
+          PY
+
   copilot:
     name: Copilot code review
-    needs: merged-pr
-    if: needs.merged-pr.outputs.number != ''
+    needs: plan
+    if: needs.plan.outputs.start == 'copilot'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       COPILOT_TOKEN: ${{ secrets.COPILOT_TOKEN || github.token }}
-      PR_NUMBER: ${{ needs.merged-pr.outputs.number }}
+      PR_NUMBER: ${{ needs.plan.outputs.number }}
     steps:
       - name: Get the Copilot review of the pull request
         run: |
           PR_API="repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}"
 
-          # last Copilot review: <id> <reviewed commit> <ok|quota|failed>, empty if there is none
-          # (out of quota or on an error, Copilot posts a review that only says so)
+          # last Copilot review: <id> <reviewed commit> <ok|failed>, empty if there is none
+          # (out of quota or on an error, Copilot posts a review that only says it was unable to)
           last_review() {
-            gh api --paginate "${PR_API}/reviews?per_page=100" --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | "\(.id) \(.commit_id) \((.body // "") | if test("unable to review[^.]*(quota|budget)"; "i") then "quota" elif test("encountered an error and was unable to review"; "i") then "failed" else "ok" end)"' | tail -n 1
+            gh api --paginate "${PR_API}/reviews?per_page=100" --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | "\(.id) \(.commit_id) \(if ((.body // "") | test("unable to review this pull request"; "i")) then "failed" else "ok" end)"' | tail -n 1
           }
 
-          no_quota() {
-            echo "::warning::No Copilot quota left to review #${PR_NUMBER}, the chain goes on without its review"
+          no_review() {
+            echo "::warning::No Copilot review of #${PR_NUMBER}, the chain goes on without it: $1"
             exit 0
           }
 
@@ -96,12 +177,8 @@ jobs:
 
           if ! ANSWER="$(GH_TOKEN="$COPILOT_TOKEN" gh api -X POST "${PR_API}/copilot-code-review" -H 'X-GitHub-Api-Version: 2026-03-10' 2>&1)"; then
             echo "$ANSWER"
-            [[ "$ANSWER" == *"NO_QUOTA_REMAINING"* ]] && no_quota
             # 409: a review is already on its way, wait for it
-            if [[ "$ANSWER" != *"HTTP 409"* ]]; then
-              echo "::error::Copilot code review of #${PR_NUMBER} refused, see the log for the reason (Copilot plan of the COPILOT_TOKEN user, token permission)"
-              exit 1
-            fi
+            [[ "$ANSWER" == *"HTTP 409"* ]] || no_review "request refused, see the log for the reason (quota or Copilot plan of the COPILOT_TOKEN user, token permission)"
           fi
 
           # 40 minutes, the longest reviews so far took 12
@@ -111,18 +188,38 @@ jobs:
             read -r NEW_ID _ NEW_STATE <<< "$LAST"
             if [ -n "$NEW_ID" ] && [ "$NEW_ID" != "$LAST_ID" ]; then
               echo "::notice::https://github.com/${GITHUB_REPOSITORY}/pull/${PR_NUMBER}#pullrequestreview-${NEW_ID}"
-              [ "$NEW_STATE" = "ok" ] && exit 0
-              [ "$NEW_STATE" = "quota" ] && no_quota
-              echo "::error::Copilot could not review #${PR_NUMBER}"
-              exit 1
+              [ "$NEW_STATE" = "ok" ] || no_review "Copilot was unable to review it"
+              exit 0
             fi
           done
-          echo "::error::No Copilot review of #${PR_NUMBER} after 40 minutes"
-          exit 1
+          no_review "no answer after 40 minutes"
+
+      # also without a new review: what an earlier one found on the pull request may still be to fix
+      - name: Stop if Copilot found something to fix
+        run: |
+          # shellcheck disable=SC2016 # the $ are GraphQL variables
+          QUERY='query($owner: String!, $name: String!, $number: Int!) {
+            repository(owner: $owner, name: $name) {
+              pullRequest(number: $number) {
+                reviewThreads(first: 100) {
+                  nodes { isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } } }
+                }
+              }
+            }
+          }'
+          FOUND="$(gh api graphql -f query="$QUERY" -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F number="$PR_NUMBER" --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select((.isResolved or .isOutdated) | not) | . + .comments.nodes[0] | select((.author.login // "") | test("^copilot"; "i")) | "\(.path):\(.line) \(.url)"')"
+          if [ -n "$FOUND" ]; then
+            echo "$FOUND"
+            echo "::error::Copilot found $(wc -l <<< "$FOUND" | tr -d ' ') thing(s) to fix in #${PR_NUMBER}, see the log. Fix them in a new pull request, or resolve their conversations and re-run the failed jobs"
+            exit 1
+          fi
+          echo "::notice::Copilot has nothing to fix in #${PR_NUMBER}"
 
   legends:
     name: Sync legends translations
-    needs: copilot
+    needs: [plan, copilot]
+    # each job from here runs when the chain starts at it or when the one before it has just passed, never otherwise
+    if: ${{ !cancelled() && (needs.plan.outputs.start == 'legends' || needs.copilot.result == 'success') }}
     permissions:
       contents: write
     uses: ./.github/workflows/Legends-i18n.yml
@@ -130,7 +227,8 @@ jobs:
 
   readme:
     name: Sync README translations
-    needs: legends
+    needs: [plan, legends]
+    if: ${{ !cancelled() && (needs.plan.outputs.start == 'readme' || needs.legends.result == 'success') }}
     permissions:
       contents: write
     uses: ./.github/workflows/Readme-i18n.yml
@@ -138,22 +236,24 @@ jobs:
 
   e2a-test:
     name: E2A Test
-    needs: readme
+    needs: [plan, readme]
+    if: ${{ !cancelled() && (needs.plan.outputs.start == 'e2a-test' || needs.readme.result == 'success') }}
     uses: ./.github/workflows/E2A-Test.yml
     with:
-      sha: ${{ needs.readme.outputs.sha }}
+      sha: ${{ needs.readme.outputs.sha || needs.plan.outputs.sha }}
     secrets: inherit
 
   # started as a run of its own and waited for: PyPI trusted publishing refuses a workflow called with "uses"
   pypi:
     name: PyPI Publish
-    needs: [readme, e2a-test]
+    needs: [plan, readme, e2a-test]
+    if: ${{ !cancelled() && (needs.plan.outputs.start == 'pypi' || needs.e2a-test.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
-      PUBLISH_SHA: ${{ needs.readme.outputs.sha }}
+      PUBLISH_SHA: ${{ needs.readme.outputs.sha || needs.plan.outputs.sha }}
     steps:
       - name: Run PyPI Publish and wait for its end
         run: |
@@ -175,14 +275,16 @@ jobs:
 
   docker:
     name: Docker Build
-    needs: [readme, pypi]
+    needs: [plan, readme, pypi]
+    if: ${{ !cancelled() && (needs.plan.outputs.start == 'docker' || needs.pypi.result == 'success') }}
     uses: ./.github/workflows/Docker-Build.yml
     with:
-      sha: ${{ needs.readme.outputs.sha }}
+      sha: ${{ needs.readme.outputs.sha || needs.plan.outputs.sha }}
     secrets: inherit
 
   huggingface:
     name: Check and Update Hugging Face Space
-    needs: docker
+    needs: [plan, docker]
+    if: ${{ !cancelled() && (needs.plan.outputs.start == 'huggingface' || needs.docker.result == 'success') }}
     uses: ./.github/workflows/Update-Huggingface-Space.yml
     secrets: inherit

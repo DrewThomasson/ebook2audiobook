@@ -274,7 +274,8 @@ There is no unit test suite. Changes are validated by real conversions.
   what gets your PR reviewed.
 - A pull request merged into `main` starts the [PR Merged](.github/workflows/PR-Merged.yml) workflow: Copilot code
   review, legends and README translations, E2A Test, PyPI Publish, Docker Build and Hugging Face Space, one after the
-  other. The first one that fails stops the chain.
+  other. The first one that fails stops the chain. A new version in `VERSION.txt` runs the entire chain, the same
+  version starts it again at the workflow that failed.
 
 <a id="commit-messages"></a>
 ## Commit Messages
