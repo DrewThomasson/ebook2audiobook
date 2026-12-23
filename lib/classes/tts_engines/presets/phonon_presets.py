@@ -58,8 +58,50 @@ checkpoints = {
         "rafaela": ("6k6cRt7QJfm5ChrH", "female"), "clarice": ("sGCMzFIA53ppIngM", "female"), "flavia": ("gOc90Rjmv5CobHCj", "female"),
         "davi": ("NuUr_x5V90hSHzCJ", "male"), "igor": ("l7520SIXi14iEamd", "male"), "kaua": ("6HftnVU1XqVBJS8t", "male"),
         "vitor": ("mWgyMRkFED70QxQv", "male"), "otavio": ("JYtmeaysoaR0Wybf", "male"), "marcelo": ("qDeAnE4L4bk0BRz1", "male")
+    }},
+    "ita": {"repo": "gradium/phonon-40m-it", "voices": {
+        "giulia": ("63hMklyfBFgOe0Im", "female"), "martina": ("WBWFrHMTL955tQO7", "female"), "francesca": ("1QupXFbRKqU8ni74", "female"),
+        "luca": ("BxI28qurKTzagdm8", "male"), "matteo": ("7P5WbpIP4WLo1Py8", "male"), "corrado": ("G6wDuPnpBxf1NQIz", "male")
+    }},
+    "nld": {"repo": "gradium/phonon-40m-nl", "voices": {
+        "ingrid": ("TMGTBijOEMQhDd6x", "female"), "eva": ("xHb5UQPRvbzBPuhX", "female"), "annemiek": ("lrAO0rYsFwoBIdpH", "female"),
+        "thijs": ("VsPYagmioRP34WvJ", "male"), "rutger": ("7PHhi7FbtTtc6KqE", "male"), "maarten": ("bdMubAaVnuVJ9YoF", "male")
+    }},
+    "swe": {"repo": "gradium/phonon-40m-sv", "voices": {
+        "mattias": ("PiP1wSh70Cudzh8r", "male"), "gustav": ("Ziz51z9s7PXM52FN", "male"), "fredrik": ("h3eV32E3eQhK6fq7", "male"),
+        "lovisa": ("P8ikEI8UDKhWxyEN", "female"), "maja": ("q7ZenNgV6r3XSqGz", "female"), "saga": ("FYQOG9zCxVD3xpaD", "female")
+    }},
+    "nob": {"repo": "gradium/phonon-40m-no", "voices": {
+        "hanne": ("TpKpxbBelOMORwqI", "female"), "marte": ("SiKWGHafDxoBjXeT", "female"), "eirik": ("6xtZodQeUOVgDiC9", "male"),
+        "morten": ("Zmp54cW7BVIYDY3P", "male"), "kjetil": ("43ZbaUGrnA3H4fWf", "male")
+    }},
+    "fin": {"repo": "gradium/phonon-40m-fi", "voices": {
+        "emmi": ("gfk9VOQEKFfIIUez", "female"), "aino": ("GaFJ6DaiBtM9Q0ur", "female"), "sami": ("NdveHDEwQSnuPmlA", "male"),
+        "petri": ("FNNORZdLMmuYp91E", "male"), "juha": ("CcbGTEi5TjGqfxy8", "male")
+    }},
+    "pol": {"repo": "gradium/phonon-40m-pl", "voices": {
+        "karolina": ("AdkkAibS2NuBXIoo", "female"), "marta": ("wzz1LszeW9kOSsYy", "female"), "natalia": ("3cGDqxECSIwbbKst", "female"),
+        "pawel": ("HRhovt10DHZWtLT9", "male"), "lukasz": ("0Pak5sD3E4uyVSpb", "male"), "michal": ("1JsurIoznDCTSXrT", "male")
+    }},
+    "ara": {"repo": "gradium/phonon-40m-ar", "voices": {
+        "asma": ("RX79B6PN2qWr6sGA", "female"), "zainab": ("PUoFLcuDs7uLLVcB", "female"), "tala": ("ZNlfF1JSkEzvVvzA", "female"),
+        "ammar": ("tXOcU3EZ6Iigoooy", "male"), "bilal": ("mEJ34ERFCMzvH7hM", "male"), "suhaib": ("wqZDmYnNtlsuBaDn", "male")
+    }},
+    "hin": {"repo": "gradium/phonon-40m-hi", "voices": {
+        "neha": ("SQgpIzX5a9SGAWKG", "female"), "priya": ("jFWJL3QSYTW93PXP", "female"), "shreya": ("kZLaGesrIKfpKwyV", "female"),
+        "siddharth": ("Rvx7upiOiOQ1q1mC", "male"), "aditya": ("jVVCNYgum8HHwQ3e", "male"), "rahul": ("PvPzJDkSRwW4LuQK", "male")
+    }},
+    "jpn": {"repo": "gradium/phonon-40m-ja", "voices": {
+        "yui": ("hbEXKABK1hUi4NQZ", "female"), "rina": ("NzvUwgIwDOX0yHRH", "female"), "haruka": ("DKEh7gWf5QisCWB8", "female"),
+        "kenji": ("P9Jm4SxNHyfNo00n", "male"), "takumi": ("X4bPnlXBXoWuBrEY", "male"), "haruto": ("oTELpIPLXz0V1T0X", "male")
+    }},
+    "kor": {"repo": "gradium/phonon-40m-ko", "voices": {
+        "yerin": ("m53CDWnTOObw46D8", "female"), "mijin": ("H0WjBRkRqKpzxPh5", "female"), "hyesun": ("HCTEsoihszkrGi2w", "female"),
+        "hyunwoo": ("6IV9sp4Tw1mEQxLL", "male"), "jinwoo": ("aQtjZAz2UFAnBlsT", "male"), "kyungmin": ("QXVwBfAKlTCQJyrp", "male")
     }}
 }
+# Norwegian (nor) is read by the Bokmål checkpoint: same repo and voices, so one engine and one download for both
+checkpoints['nor'] = checkpoints['nob']
 
 models = {
     # each language's own checkpoint and its default voice; a voice file picks a same-gender catalog voice
@@ -73,20 +115,21 @@ models = {
         "files": default_engine_settings[TTS_ENGINES['PHONON']]['files'],
         "samplerate": default_engine_settings[TTS_ENGINES['PHONON']]['samplerate']
     },
-    # one preset per catalog voice, listed for its language only: that voice, also as the source of a voice file
+    # one preset per catalog voice, listed for the languages of its checkpoint only: that voice, also as the source of a
+    # voice file
     **{
         name: {
             "lang": None,
-            "languages": {lang: default_engine_settings[TTS_ENGINES['PHONON']]['languages'][lang]},
+            "languages": {lang: default_engine_settings[TTS_ENGINES['PHONON']]['languages'][lang] for lang, other in checkpoints.items() if other is checkpoint},
             "repo": checkpoint['repo'],
             "sub": "",
-            "checkpoints": {lang: checkpoint},
+            "checkpoints": {lang: other for lang, other in checkpoints.items() if other is checkpoint},
             "speaker": name,
             "voice": default_engine_settings[TTS_ENGINES['PHONON']]['voice'],
             "files": default_engine_settings[TTS_ENGINES['PHONON']]['files'],
             "samplerate": default_engine_settings[TTS_ENGINES['PHONON']]['samplerate']
         }
-        for lang, checkpoint in checkpoints.items()
+        for checkpoint in checkpoints.values()
         for name in checkpoint['voices']
     }
 }
