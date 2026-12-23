@@ -1,6 +1,7 @@
 # .github/workflows/Legends-i18n.yml
 # Syncs lib/lang/legends_<iso3>.py with lib/lang/legends_eng.py whenever the English
-# legends or the language list (legends_iso1 in lib/lang/__init__.py) change.
+# legends or the language list (legends_iso1 in lib/lang/__init__.py) change on a v* branch.
+# On main it runs in the chain of PR-Merged.yml, for each merged pull request.
 # Loop-safe: triggers only on legends_eng.py and __init__.py; the bot commit touches
 # the other legends_<iso3>.py files and tools/legends_i18n/* only, so it never re-triggers itself.
 # Partial progress (MyMemory quota reached) is committed before the job is marked failed;
@@ -11,10 +12,11 @@ name: Sync legends translations
 
 on:
   push:
-    branches: [main, 'v*']
+    branches: ['v*']
     paths:
       - 'lib/lang/legends_eng.py'
       - 'lib/lang/__init__.py'
+  workflow_call:
   workflow_dispatch:
 
 permissions:

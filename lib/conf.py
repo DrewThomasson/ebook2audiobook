@@ -145,7 +145,8 @@ torch_matrix = {
     "rocm10.2.0": {"os": [systems['LINUX'], systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.15.0", "audio": "2.11.1", "codec": "0.17.0", "index": default_pytorch_amd_next_url},
     "win-rocm7.2.1": {"os": [systems['WINDOWS']], "arch": [archs['AMD64']], "last": "2.9.1",  "codec": "0.9.1"},
     "win-rocm7.14.1": {"os": [systems['WINDOWS']], "arch": [archs['AMD64']], "last": "2.12.0", "audio": "2.11.0", "codec": "0.17.0", "index": default_pytorch_amd_multiarch_url},
-    # MPS
+    # MPS: 2.14.1 is the last torch whose MPS runs on macOS 14 (DeviceInstaller.mps_macos_min). Raising this row needs a
+    # torch of its own for macOS 14
     "mps":       {"os": [systems['MACOS']], "arch": [archs['ARM64']], "last": "2.14.1", "codec": "0.17.0"},
     # XPU
     "xpu":       {"os": [systems['LINUX'], systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.14.1", "codec": "0.17.0"},

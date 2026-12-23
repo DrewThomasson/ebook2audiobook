@@ -1,6 +1,7 @@
 # .github/workflows/PyPI-Publish.yml
 # Publishes the pip/pipx package (the bootstrap in tools/pip_bootstrap plus the app files, see setup.py) to PyPI
-# when a release is published, or by hand (Actions > PyPI Publish > Run workflow, at the branch or tag to publish).
+# when a release is published, by hand (Actions > PyPI Publish > Run workflow, at the branch or tag to publish), or for
+# each pull request merged into main: PR-Merged.yml starts it with the commit its E2A Test passed on.
 # PyPI trusted publishing: no token is stored anywhere, the job trades its GitHub OIDC token for a PyPI token
 # valid 15 minutes. Set up once on pypi.org, project ebook2audiobook > Publishing > Add a new publisher > GitHub:
 #   owner DrewThomasson, repository ebook2audiobook, workflow PyPI-Publish.yml, environment pypi
@@ -15,6 +16,10 @@ on:
     types:
       - published
   workflow_dispatch:
+    inputs:
+      sha:
+        type: string
+        description: 'Commit to publish (empty: the last one of the branch or tag)'
 
 permissions:
   contents: read
@@ -33,13 +38,14 @@ jobs:
       id-token: write
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PUBLISH_SHA: ${{ inputs.sha || github.sha }}
     steps:
       - name: Checkout (manual, no actions)
         run: |
           git init .
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "$GITHUB_SHA"
-          git checkout --force "$GITHUB_SHA"
+          git fetch --depth=1 origin "$PUBLISH_SHA"
+          git checkout --force "$PUBLISH_SHA"
 
       - name: Check the version is not on PyPI yet
         id: version
