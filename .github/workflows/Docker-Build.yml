@@ -15,7 +15,7 @@ on:
         description: 'Commit to build'
         required: true
 
-  # every successful E2A Test run started by hand, on any branch, chains into Docker Build, it builds the tested commit
+  # every successful E2A Test run (manual on any branch, or release) chains into Docker Build, it builds the tested commit
   workflow_run:
     workflows: ["E2A Test"]
     types:

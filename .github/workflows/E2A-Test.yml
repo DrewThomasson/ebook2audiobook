@@ -15,6 +15,10 @@ on:
         description: 'Commit to test'
         required: true
 
+  release:
+    types:
+      - published
+
 jobs:
   E2A-test:
     strategy:
