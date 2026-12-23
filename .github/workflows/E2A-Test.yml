@@ -55,7 +55,8 @@ jobs:
           fi
           # GPU_DEVICE: mps on Apple Silicon (e2a detects MPS on macOS arm64 only, device_installer.py), else cpu.
           # the engines listing mps run on it, so a voice file on a built-in voice engine goes through Seed-VC on Metal;
-          # PIPER, PHONON and TINY_VOCA are cpu only and keep the kNN-VC voice conversion covered
+          # PIPER, PHONON, CHOTU_TTS, GIGAEDGE_TTS and TINY_VOCA are cpu only and keep the kNN-VC voice conversion covered.
+          # REVERB_TTS clones the voice itself, on cpu too: audio.cpp has not validated it on Metal, e2a refuses mps for it
           if [[ "$OSTYPE" == "darwin"* && "$(uname -m)" == "arm64" ]]; then
             echo "GPU_DEVICE=mps" >> $GITHUB_ENV
           else
@@ -177,8 +178,8 @@ jobs:
       - name: Create Audiobook Output folders for Artifacts
         shell: bash
         run: |
-          mkdir -p ~/ebook2audiobook/audiobooks/{TACOTRON,FAIRSEQ,UnFAIRSEQ,VITS,PIPER,YOURTTS,XTTS,XTTSFineTune,XTTSFineTuneCustom,BARK,TORTOISE,GLOWTTS,ZONOS2,ZONOS3,GPTSOVITS,OMNIVOICE,F5TTS,ZIPVOICE,ORPHEUS,SPARKTTS,CHATTTS,OPENVOICE,MELOTTS,CSM,KITTEN_TTS,PHONON,BREEZE_TTS,CHATTERBOX,CONFUCIUS4_TTS,COSYVOICE3,DOTS_TTS,DRAMABOX,FIRERED_AUDIO,FIREREDTTS3,FISH_AUDIO,HIGGS_AUDIO_TTS,INDEX_TTS2,IRODORI_TTS,KALE_TTS,KITTEN_TTS2,KOKORO_TTS,KUGELAUDIO,M5_TTS,MAGPIE_TTS,MAYA1,MIOTTS,MOSS_TTS_LOCAL,MOSS_TTS_NANO,NEUTTS,POCKET_TTS,QWEN3_TTS,SUPERTONIC,TINY_VOCA,VIBEVOICE,VOXCPM2,VOXMEL_TTS,VOXTRAL_TTS}
-          find ~/ebook2audiobook/audiobooks/{TACOTRON,FAIRSEQ,UnFAIRSEQ,VITS,PIPER,YOURTTS,XTTS,XTTSFineTune,XTTSFineTuneCustom,BARK,TORTOISE,GLOWTTS,ZONOS2,ZONOS3,GPTSOVITS,OMNIVOICE,F5TTS,ZIPVOICE,ORPHEUS,SPARKTTS,CHATTTS,OPENVOICE,MELOTTS,CSM,KITTEN_TTS,PHONON,BREEZE_TTS,CHATTERBOX,CONFUCIUS4_TTS,COSYVOICE3,DOTS_TTS,DRAMABOX,FIRERED_AUDIO,FIREREDTTS3,FISH_AUDIO,HIGGS_AUDIO_TTS,INDEX_TTS2,IRODORI_TTS,KALE_TTS,KITTEN_TTS2,KOKORO_TTS,KUGELAUDIO,M5_TTS,MAGPIE_TTS,MAYA1,MIOTTS,MOSS_TTS_LOCAL,MOSS_TTS_NANO,NEUTTS,POCKET_TTS,QWEN3_TTS,SUPERTONIC,TINY_VOCA,VIBEVOICE,VOXCPM2,VOXMEL_TTS,VOXTRAL_TTS} -mindepth 1 -exec rm -rf {} +
+          mkdir -p ~/ebook2audiobook/audiobooks/{TACOTRON,FAIRSEQ,UnFAIRSEQ,VITS,PIPER,YOURTTS,XTTS,XTTSFineTune,XTTSFineTuneCustom,BARK,TORTOISE,GLOWTTS,ZONOS2,ZONOS3,GPTSOVITS,OMNIVOICE,F5TTS,ZIPVOICE,ORPHEUS,SPARKTTS,CHATTTS,OPENVOICE,MELOTTS,CSM,KITTEN_TTS,PHONON,BREEZE_TTS,CHATTERBOX,CHOTU_TTS,CONFUCIUS4_TTS,COSYVOICE3,DOTS_TTS,DRAMABOX,FIRERED_AUDIO,FIREREDTTS3,FISH_AUDIO,GIGAEDGE_TTS,HIGGS_AUDIO_TTS,INDEX_TTS2,IRODORI_TTS,IRODORI_TTS_V5,KALE_TTS,KITTEN_TTS2,KOKORO_TTS,KUGELAUDIO,LIBRA_TTS,LONGCAT_AUDIODIT2,M5_TTS,MAGPIE_TTS,MAYA1,MIOTTS,MOSS_TTS_LOCAL,MOSS_TTS_NANO,NEUTTS,POCKET_TTS,QWEN3_TTS,REVERB_TTS,SUPERTONIC,TINY_VOCA,VIBEVOICE,VOXCPM2,VOXMEL_TTS,VOXTRAL_TTS}
+          find ~/ebook2audiobook/audiobooks/{TACOTRON,FAIRSEQ,UnFAIRSEQ,VITS,PIPER,YOURTTS,XTTS,XTTSFineTune,XTTSFineTuneCustom,BARK,TORTOISE,GLOWTTS,ZONOS2,ZONOS3,GPTSOVITS,OMNIVOICE,F5TTS,ZIPVOICE,ORPHEUS,SPARKTTS,CHATTTS,OPENVOICE,MELOTTS,CSM,KITTEN_TTS,PHONON,BREEZE_TTS,CHATTERBOX,CHOTU_TTS,CONFUCIUS4_TTS,COSYVOICE3,DOTS_TTS,DRAMABOX,FIRERED_AUDIO,FIREREDTTS3,FISH_AUDIO,GIGAEDGE_TTS,HIGGS_AUDIO_TTS,INDEX_TTS2,IRODORI_TTS,IRODORI_TTS_V5,KALE_TTS,KITTEN_TTS2,KOKORO_TTS,KUGELAUDIO,LIBRA_TTS,LONGCAT_AUDIODIT2,M5_TTS,MAGPIE_TTS,MAYA1,MIOTTS,MOSS_TTS_LOCAL,MOSS_TTS_NANO,NEUTTS,POCKET_TTS,QWEN3_TTS,REVERB_TTS,SUPERTONIC,TINY_VOCA,VIBEVOICE,VOXCPM2,VOXMEL_TTS,VOXTRAL_TTS} -mindepth 1 -exec rm -rf {} +
 
       - name: English TACOTRON2 Custom-Voice headless single test
         shell: bash
@@ -451,6 +452,14 @@ jobs:
 
           $RUN_CMD --headless  --language fin --ebook "tools/workflow-testing/languages/fin-test.txt" --tts_engine CHATTERBOX --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/CHATTERBOX
 
+      - name: English CHOTU_TTS Custom-Voice headless single test
+        shell: bash
+        run: |
+          cd ~/ebook2audiobook
+          [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
+
+          $RUN_CMD --headless  --language eng --ebook "tools/workflow-testing/test1.txt" --tts_engine CHOTU_TTS --device cpu --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/CHOTU_TTS
+
       - name: Indonesian CONFUCIUS4_TTS Custom-Voice headless single test
         shell: bash
         run: |
@@ -521,6 +530,14 @@ jobs:
 
           $RUN_CMD --headless  --language jpn --ebook "tools/workflow-testing/languages/jpn-test.txt" --tts_engine FISH_AUDIO --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/FISH_AUDIO
 
+      - name: Russian GIGAEDGE_TTS Custom-Voice headless single test
+        shell: bash
+        run: |
+          cd ~/ebook2audiobook
+          [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
+
+          $RUN_CMD --headless  --language rus --ebook "tools/workflow-testing/languages/rus-test.txt" --tts_engine GIGAEDGE_TTS --device cpu --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/GIGAEDGE_TTS
+
       - name: Chinese HIGGS_AUDIO_TTS Custom-Voice headless single test
         shell: bash
         run: |
@@ -544,6 +561,14 @@ jobs:
           [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
 
           $RUN_CMD --headless  --language jpn --ebook "tools/workflow-testing/languages/jpn-test.txt" --tts_engine IRODORI_TTS --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/IRODORI_TTS
+
+      - name: Japanese IRODORI_TTS_V5 Custom-Voice headless single test
+        shell: bash
+        run: |
+          cd ~/ebook2audiobook
+          [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
+
+          $RUN_CMD --headless  --language jpn --ebook "tools/workflow-testing/languages/jpn-test.txt" --tts_engine IRODORI_TTS_V5 --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/IRODORI_TTS_V5
 
       - name: English KALE_TTS Custom-Voice headless single test
         shell: bash
@@ -576,6 +601,22 @@ jobs:
           [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
 
           $RUN_CMD --headless  --language ces --ebook "tools/workflow-testing/languages/ces-test.txt" --tts_engine KUGELAUDIO --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/KUGELAUDIO
+
+      - name: Hindi LIBRA_TTS Custom-Voice headless single test
+        shell: bash
+        run: |
+          cd ~/ebook2audiobook
+          [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
+
+          $RUN_CMD --headless  --language hin --ebook "tools/workflow-testing/languages/hin-test.txt" --tts_engine LIBRA_TTS --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/LIBRA_TTS
+
+      - name: Chinese LONGCAT_AUDIODIT2 Custom-Voice headless single test
+        shell: bash
+        run: |
+          cd ~/ebook2audiobook
+          [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
+
+          $RUN_CMD --headless  --language zho --ebook "tools/workflow-testing/languages/zho-test.txt" --tts_engine LONGCAT_AUDIODIT2 --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/LONGCAT_AUDIODIT2
 
       - name: Cantonese M5_TTS Custom-Voice headless single test
         shell: bash
@@ -648,6 +689,14 @@ jobs:
           [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
 
           $RUN_CMD --headless  --language ita --ebook "tools/workflow-testing/languages/ita-test.txt" --tts_engine QWEN3_TTS --device "$GPU_DEVICE" --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/QWEN3_TTS
+
+      - name: Polish REVERB_TTS Custom-Voice headless single test
+        shell: bash
+        run: |
+          cd ~/ebook2audiobook
+          [ "$(df -Pk . | awk 'NR==2 {print $4}')" -ge $((MODELS_MIN_FREE_GB * 1048576)) ] || { echo "==> Less than ${MODELS_MIN_FREE_GB} GB free: removing ./models"; rm -rf ./models; }
+
+          $RUN_CMD --headless  --language pol --ebook "tools/workflow-testing/languages/pol-test.txt" --tts_engine REVERB_TTS --device cpu --voice "voices/eng/elder/male/DavidAttenborough.wav" --output_dir ~/ebook2audiobook/audiobooks/REVERB_TTS
 
       - name: Slovak SUPERTONIC Custom-Voice headless single test
         shell: bash

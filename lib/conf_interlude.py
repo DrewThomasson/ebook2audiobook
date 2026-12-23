@@ -2,19 +2,21 @@
 # core.combine_audio_chapters()). Everything here stays English, whatever the book's language: the music models understand
 # English descriptions best, and the multilingual classifier compares the book's text with these English sentences.
 
-# the music models, one picked at random for each interlude: name in the settings below -> name shown. Comment one out to
-# always use the other
+# the music models to choose from (the list beside Music Interlude, --interlude_model): option value -> name shown.
+# audiocraft: Meta's MusicGen, magenta: Google's Magenta RealTime 3
 interlude_music_models = {
-    'musicgen': 'MusicGen',
-    'magenta_realtime_3': 'Magenta RealTime 3'
+    'audiocraft': 'AudioCraft',
+    'magenta': 'Magenta'
 }
+default_interlude_model = 'audiocraft'
 # Magenta RealTime 3 (Google Magenta, weights CC BY 4.0) on audio.cpp's audiocpp_server, 48 kHz stereo: the q8_0 GGUF
 # (3.6 GB, magenta-rt3-base-f16.gguf in the same repo is 5.7 GB) at a pinned commit. options: sent with each prompt;
 # target_role: the whole arrangement (its default, no role given, plays a sparse accompaniment, silent for seconds at
-# times). min_free_gb: GPU memory (RAM on CPU and Apple) needed to start it, about 4 GB used. cpu: False = MusicGen alone on
-# a CPU device, where Magenta takes twice as long as MusicGen small (4 cores: 8.5 s against 4 s per second of music). Not
-# started for any reason (no package for the machine, no memory left, an error): MusicGen makes the interlude
-interlude_magenta_model = dict(repo='audio-cpp/Magenta-RealTime-3-GGUF', revision='fb49737d6362de908cd4528406252ca534791cd1', family='magenta_realtime_3', file='magenta-rt3-base-q8_0.gguf', samplerate=48000, options={'target_role': 'bass+drums+other'}, min_version='0.9.9', min_free_gb=5, cpu=False)
+# times). min_free_gb: GPU memory (RAM on CPU, Apple and Jetson) needed to start it, about 4 GB used; with less free, the TTS
+# models of the session are unloaded first. On a CPU device it takes twice as long as MusicGen small (4 cores: 8.5 s against
+# 4 s per second of music). Not started for any reason (no package for the machine, no memory left, an error): an alert says
+# why and MusicGen makes the interlude
+interlude_magenta_model = dict(repo='audio-cpp/Magenta-RealTime-3-GGUF', revision='fb49737d6362de908cd4528406252ca534791cd1', family='magenta_realtime_3', file='magenta-rt3-base-q8_0.gguf', samplerate=48000, options={'target_role': 'bass+drums+other'}, min_version='0.9.9', min_free_gb=5)
 interlude_duration_range = (20, 30) # seconds, MusicGen generates 30 s at most
 interlude_fade_in_range = (5.0, 10.0) # seconds of fade in before the chapter's last sentence ends
 interlude_fade_out_range = (4.0, 6.0) # seconds of fade out after the next chapter starts

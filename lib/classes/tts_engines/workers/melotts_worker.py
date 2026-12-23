@@ -12,7 +12,7 @@
 # MeloTTS as upstream's api.TTS runs it: one checkpoint per language speaking with one of its built-in speakers. It has
 # no voice cloning: e2a converts the output to a voice file itself (default_vc_model), the worker only speaks
 import os, sys, stat, json, types, argparse, importlib.util, importlib.machinery, faulthandler
-from worker_helpers import stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
+from worker_helpers import exit_on_sigint, stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
 
 def nltk_data_private(nltk_data:str|None)->bool:
     # nltk >= 3.10 reads a data folder only when no other account can write to it: owner (or root) and no group or
@@ -35,6 +35,7 @@ def nltk_data_private(nltk_data:str|None)->bool:
     return fixed
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # melo's japanese frontend opens pdb on a reading it cannot parse: it meets EOF instead (worker_helpers.py)
     requests = stdin_to_devnull()

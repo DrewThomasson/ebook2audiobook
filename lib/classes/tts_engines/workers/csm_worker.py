@@ -15,9 +15,10 @@
 # upstream's temperature / top-k for every codebook. The reference is cut and transcribed once per voice instead of being
 # passed at every sentence, Mimi runs in fp32 as moshi runs it, and upstream's silentcipher watermark marks the result
 import os, sys, re, json, argparse, hashlib, gc, faulthandler
-from worker_helpers import stdout_to_stderr, torch_shims, mps_conv_on_cpu
+from worker_helpers import exit_on_sigint, stdout_to_stderr, torch_shims, mps_conv_on_cpu
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
