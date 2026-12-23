@@ -1,16 +1,16 @@
 # .github/workflows/readme-i18n.yml
-# Syncs the 25 README_<iso3>.md translations whenever the English README.md changes.
-# Loop-safe: triggers only on README.md paths; the bot commit touches readme/*
-# and tools/readme_i18n/* only, so it never re-triggers itself.
+# Syncs the 25 README_<iso3>.md translations with the English README.md, nothing to do when it did not change.
+# Runs in the chain of PR-Merged.yml, for each pull request merged into main, or by hand.
 # No marketplace actions used (repo policy restricts to owner-only actions).
 
 name: Sync README translations
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'README.md'
+  workflow_call:
+    outputs:
+      sha:
+        description: 'Commit of the branch once its translations are synced'
+        value: ${{ jobs.translate.outputs.sha }}
   workflow_dispatch:
 
 permissions:
@@ -23,15 +23,18 @@ concurrency:
 jobs:
   translate:
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.synced.outputs.sha }}
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Checkout (manual, no actions)
+      # the tip, not GITHUB_SHA: in the chain the legends sync has just pushed its commit
+      - name: Checkout branch tip (manual, no actions)
         run: |
           git init .
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin "$GITHUB_SHA"
-          git checkout --force "$GITHUB_SHA"
+          git fetch --depth=1 origin "$GITHUB_REF_NAME"
+          git checkout --force -B "$GITHUB_REF_NAME" FETCH_HEAD
 
       - name: Update translations
         run: python3 tools/readme_i18n/update_translations.py
@@ -47,3 +50,7 @@ jobs:
           fi
           git commit -m 'docs: sync README translations with English source [skip ci]'
           git push origin "HEAD:${GITHUB_REF_NAME:-main}"
+
+      - name: Output the synced commit
+        id: synced
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
