@@ -162,7 +162,7 @@ class VoiceConversion(SubprocessPipe):
         # the worker's --backend-impl: audio.cpp's faster CPU kernels (audiocpp_cpu_impl) when the package and this CPU may
         # have them, '' = its default ones
         package = audiocpp_packages[package_name]
-        if backend != 'cpu' or not package.get('cpu_impl', True) or VoiceConversion.version(package.get('version', '0.0')) < VoiceConversion.version(audiocpp_cpu_impl['min_version']):
+        if backend != 'cpu' or VoiceConversion.version(package.get('version', '0.0')) < VoiceConversion.version(audiocpp_cpu_impl['min_version']):
             return ''
         return audiocpp_cpu_impl['name'] if platform.machine().lower() in ('x86_64', 'amd64') and set(audiocpp_cpu_impl['cpu_flags']) <= get_cpu_flags() else ''
 
@@ -189,8 +189,9 @@ class VoiceConversion(SubprocessPipe):
             except OSError:
                 board_sm = None
         if sys.platform == systems['LINUX'] and machine in ('x86_64', 'amd64'):
-            # own builds first (older glibc, bundled CUDA runtime), audio.cpp's official ones (glibc 2.38+) after
-            candidates = (['linux-x64-cuda13', 'linux-x64-cuda12'] if cuda_wanted else []) + (['linux-x64-vulkan', 'linux-x64-vulkan-acpp'] if gpu_wanted else []) + ['linux-x64-cpu-avx2', 'linux-x64-cpu-sse42', 'linux-x64-cpu-acpp']
+            # GPU: own builds first (older glibc, bundled CUDA runtime), audio.cpp's official ones (glibc 2.38+) after. CPU: the
+            # official one first (the same speed or up to 10 % faster), the own ones below glibc 2.38
+            candidates = (['linux-x64-cuda13', 'linux-x64-cuda12'] if cuda_wanted else []) + (['linux-x64-vulkan', 'linux-x64-vulkan-acpp'] if gpu_wanted else []) + ['linux-x64-cpu-acpp', 'linux-x64-cpu-avx2', 'linux-x64-cpu-sse42']
         elif sys.platform == systems['LINUX'] and machine in ('aarch64', 'arm64'):
             if jetpack is not None:
                 candidates = [k for k, v in packages.items() if v.get('jetpack') == jetpack and board_sm in v.get('sm', [])]
