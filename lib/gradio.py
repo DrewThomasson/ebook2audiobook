@@ -197,8 +197,9 @@ def build_interface(args:dict)->gr.Blocks:
                                     gr_ebook_textarea = gr.Textbox(show_label=True, label=legends['gr_ebook_textarea'], elem_id='gr_ebook_textarea', visible=False, lines=8, max_length=max_ebook_textarea_length)
                                     with gr.Row(elem_id='gr_row_ebook_mode') as gr_row_ebook_mode:
                                         gr_blocks_preview = gr.Checkbox(label=legends['gr_blocks_preview'], elem_id='gr_blocks_preview', value=False, interactive=True, scale=1)
-                                        gr_ebook_mode = gr.Dropdown(label='', elem_id='gr_ebook_mode', choices=[(legends['gr_ebook_mode_file'],ebook_modes['SINGLE']), (legends['gr_ebook_mode_directory'],ebook_modes['DIRECTORY']), (legends['gr_ebook_mode_text'],ebook_modes['TEXT'])], interactive=True, scale=2)
+                                        gr_ebook_mode = gr.Dropdown(label='', elem_id='gr_ebook_mode', choices=[(legends['gr_ebook_mode_file'],ebook_modes['SINGLE']), (legends['gr_ebook_mode_directory'],ebook_modes['DIRECTORY']), (legends['gr_ebook_mode_text'],ebook_modes['TEXT'])], interactive=True, scale=1)
                                         gr_interlude_enabled = gr.Checkbox(label=legends['gr_interlude_enabled'], elem_id='gr_interlude_enabled', value=False, interactive=True, scale=1)
+                                        gr_interlude_model = gr.Dropdown(show_label=False, elem_id='gr_interlude_model', choices=[(name, model) for model, name in interlude_music_models.items()], type='value', value=default_interlude_model, interactive=True, scale=1, min_width=130)
                                 with gr.Group(elem_id='gr_group_language', elem_classes=['gr-group']):
                                     gr_language_markdown = gr.Markdown(elem_id='gr_language_markdown', elem_classes=['gr-markdown'], value=legends['gr_language_markdown'])
                                     with gr.Row(elem_id='gr_row_language') as gr_row_language:
@@ -1191,6 +1192,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(value=session['ebook_mode']),
                             gr.update(value=bool(session['blocks_preview'])),
                             gr.update(value=bool(session.get('interlude_enabled', False))),
+                            gr.update(value=session['interlude_model']),
                             device_update,
                             gr.update(value=session['language']),
                             gr.update(value=translate_enabled_state),
@@ -2090,8 +2092,8 @@ def build_interface(args:dict)->gr.Blocks:
                 try:
                     session = context.get_session(session_id)
                     if session and session.get('id', False) and session.get('audiobook_edit_interlude') is not None:
-                        # interlude: the text is its music prompt, ◉ generates a new take (unchanged prompt = another variation), by one of
-                        # the music models drawn again (interlude_music_models)
+                        # interlude: the text is its music prompt, ◉ generates a new take (unchanged prompt = another variation), by the
+                        # music model selected beside Music Interlude, which stays selectable from one take to the next
                         error = None
                         prompt = ' '.join(str(text or '').split())
                         interlude = session['audiobook_edit_interlude']
@@ -2122,7 +2124,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 msg = legends['msg_generating_interlude'].format(prompt=prompt)
                                 print(msg)
                                 progress_bar(0.0, desc=msg)
-                                generator = InterludeGenerator(session['device'], channels, progress_bar, session['script_mode'])
+                                generator = InterludeGenerator(session['device'], channels, progress_bar, session['script_mode'], session['interlude_model'])
                                 if generator.generate_interlude(prompt, preview_file, duration=duration, samplerate=default_audio_proc_samplerate, desc='Interlude', is_cancelled=lambda: session['cancellation_requested']):
                                     session['audiobook_edit_preview'] = preview_file
                                     session['audiobook_edit_preview_text'] = prompt
@@ -3308,7 +3310,7 @@ def build_interface(args:dict)->gr.Blocks:
                 return
 
             def _start_conversion(
-                    session_id:str, device:str, ebook_mode:str, ebook_src:str|list|None, ebook_textarea:str|None, blocks_preview:bool, interlude_enabled:bool, tts_engine:str, language:str, voice:str, custom_model:str, output_format:str, output_channel:str, xtts_temperature:float, 
+                    session_id:str, device:str, ebook_mode:str, ebook_src:str|list|None, ebook_textarea:str|None, blocks_preview:bool, interlude_enabled:bool, interlude_model:str, tts_engine:str, language:str, voice:str, custom_model:str, output_format:str, output_channel:str, xtts_temperature:float, 
                     xtts_length_penalty:int, xtts_num_beams:int, xtts_repetition_penalty:float, xtts_top_k:int, xtts_top_p:float, xtts_speed:float, xtts_enable_text_splitting:bool, bark_text_temp:float, bark_waveform_temp:float,
                     output_split:bool, output_split_hours:str,
                     translate_enabled:bool, translate_target:str|None
@@ -3330,6 +3332,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 "script_mode": script_mode,
                                 "blocks_preview": blocks_preview,
                                 "interlude_enabled": interlude_enabled,
+                                "interlude_model": interlude_model,
                                 "device": device,
                                 # the Dropdown sends None when gradio cleared it (its value left out of new choices)
                                 "tts_engine": tts_engine if tts_engine in default_engine_settings else session['tts_engine'],
@@ -4119,14 +4122,14 @@ def build_interface(args:dict)->gr.Blocks:
             ######## grouped tuples
 
             inputs_start_conversion = [
-                gr_session, gr_device, gr_ebook_mode, gr_ebook_src, gr_ebook_textarea, gr_blocks_preview, gr_interlude_enabled, gr_tts_engine_list, gr_language, gr_voice_list,
+                gr_session, gr_device, gr_ebook_mode, gr_ebook_src, gr_ebook_textarea, gr_blocks_preview, gr_interlude_enabled, gr_interlude_model, gr_tts_engine_list, gr_language, gr_voice_list,
                 gr_custom_model_list, gr_output_format_list, gr_output_channel_list,
                 gr_xtts_temperature, gr_xtts_length_penalty, gr_xtts_num_beams, gr_xtts_repetition_penalty, gr_xtts_top_k, gr_xtts_top_p, gr_xtts_speed, gr_xtts_enable_text_splitting,
                 gr_bark_text_temp, gr_bark_waveform_temp, gr_output_split, gr_output_split_hours,
                 gr_translate_enabled, gr_translate
             ]
             outputs_disable_components = [
-                gr_ebook_textarea, gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_language, gr_voice_file, gr_voice_list,
+                gr_ebook_textarea, gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_interlude_model, gr_language, gr_voice_file, gr_voice_list,
                 gr_device, gr_tts_engine_list, gr_custom_model_file,
                 gr_custom_model_list, gr_output_format_list, gr_output_channel_list, gr_output_split, gr_output_split_hours,
                 gr_translate_enabled, gr_translate,
@@ -4143,7 +4146,7 @@ def build_interface(args:dict)->gr.Blocks:
                 gr_voice_play, gr_voice_del_btn, gr_session_switch_btn, gr_blocks_cancel_btn, gr_blocks_confirm_btn, gr_custom_model_del_btn, gr_modal, gr_convert_btn,
                 gr_abs_upload_btn,
                 gr_audiobook_edit_btn, gr_audiobook_export_btn, gr_audiobook_del_btn,
-                gr_interlude_enabled
+                gr_interlude_enabled, gr_interlude_model
             ]
             outputs_edit_blocks = [
                 gr_blocks_markdown, gr_group_main, gr_group_blocks,
@@ -4153,7 +4156,7 @@ def build_interface(args:dict)->gr.Blocks:
                 *blocks_components_flat, gr_blocks_header, gr_blocks_expands, gr_blocks_voice_data
             ]
             outputs_restore_interface = [
-                gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_ebook_src, gr_ebook_textarea, gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_device, gr_language,
+                gr_tab_xtts_params, gr_tab_bark_params, gr_tab_zonos_params, gr_tab_gptsovits_params, gr_tab_orpheus_params, gr_tab_sparktts_params, gr_tab_chattts_params, gr_tab_csm_params, gr_ebook_src, gr_ebook_textarea, gr_ebook_mode, gr_blocks_preview, gr_interlude_enabled, gr_interlude_model, gr_device, gr_language,
                 gr_translate_enabled, gr_translate, gr_voice_list, gr_tts_engine_list, gr_tts_rating,
                 gr_custom_model_list, gr_output_format_list, gr_output_channel_list,
                 gr_output_split, gr_output_split_hours, gr_row_output_split_hours, gr_audiobook_list, gr_group_custom_model, gr_convert_btn,
@@ -4440,6 +4443,11 @@ def build_interface(args:dict)->gr.Blocks:
             gr_interlude_enabled.select(
                 fn=lambda session_id, val: _change_param('interlude_enabled', session_id, bool(val)),
                 inputs=[gr_session, gr_interlude_enabled],
+                outputs=None
+            )
+            gr_interlude_model.change(
+                fn=lambda session_id, val: _change_param('interlude_model', session_id, str(val)),
+                inputs=[gr_session, gr_interlude_model],
                 outputs=None
             )
             gr_voice_file.upload(

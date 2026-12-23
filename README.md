@@ -424,7 +424,10 @@ optional parameters:
                         Audiobookshelf API token.
   --abs_library ABS_LIBRARY
                         Audiobookshelf library ID.
-  --enable_interlude    Add music (MusicGen, on a GPU also Magenta RealTime 3, one drawn at random each time) before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py
+  --enable_interlude    Add music before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py
+  --interlude_model {audiocraft,magenta}
+                        (with --enable_interlude, optional) Music model of the interludes: audiocraft (MusicGen) or magenta (Magenta RealTime 3).
+                            Default is audiocraft. When magenta cannot run on this machine, audiocraft takes over.
   --version             Show the version of the script and exit
 
 Example usage:

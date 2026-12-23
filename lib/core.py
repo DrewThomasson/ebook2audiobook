@@ -275,6 +275,7 @@ class SessionContext:
             "ebook_mode": ebook_modes['SINGLE'],
             "blocks_preview": False,
             "interlude_enabled": False,
+            "interlude_model": default_interlude_model,
             "device": default_device,
             "tts_engine": default_tts_engine,
             "fine_tuned": default_fine_tuned,
@@ -4177,9 +4178,10 @@ def generate_interludes(session_id:str)->None:
             session['device'],
             2 if session['output_channel'] == 'stereo' else 1,
             progress_bar if session['is_gui_process'] else None,
-            session['script_mode']
+            session['script_mode'],
+            session['interlude_model']
         )
-        msg = f"Generating {len(positions) + 1} interludes via {' / '.join(generator.music_models.values())}..."
+        msg = f"Generating {len(positions) + 1} interludes via {interlude_music_models[generator.music_model]}..."
         show_alert(session_id, {'type': 'info', 'msg': msg})
         # book genre: detected once from the metadata and the opening pages, then kept in book_genre.json so every
         # run of this book uses the same one. Set "genre" there to one of the "available" values to force another
@@ -5657,6 +5659,7 @@ def convert_ebook(args:dict)->tuple:
             session['is_gui_process'] = bool(args['is_gui_process'])
             session['blocks_preview'] = bool(args['blocks_preview']) if args.get('blocks_preview') else False
             session['interlude_enabled'] = bool(args.get('interlude_enabled', False))
+            session['interlude_model'] = args.get('interlude_model') if args.get('interlude_model') in interlude_music_models else default_interlude_model
             session['device'] = str(args['device'])
             session['language'] = str(args['language'])
             session['language_iso1'] = args.get('language_iso1') or ''
