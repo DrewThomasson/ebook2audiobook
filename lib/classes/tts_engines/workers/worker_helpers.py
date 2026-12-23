@@ -2,13 +2,24 @@
 # starts every worker as a script (SubprocessPipe: <python> -u workers/<engine>_worker.py). It runs inside each torch
 # engine's own venv, and on e2a's own python for audiocpp, zonos2, zonos3 and knnvc: standard library only at import,
 # nothing from e2a. torch is passed in, as the worker imported it
-import os, sys, types, platform, functools, importlib
+import os, sys, types, signal, platform, functools, importlib
 from typing import Any, Callable, TextIO, BinaryIO
+
+def exit_on_sigint()->None:
+    # the terminal sends Ctrl+C to the whole process group: the worker gets it with e2a, and if it comes before e2a's exit
+    # closes stdin, KeyboardInterrupt ended the worker with a traceback in e2a's log. It exits quietly instead, at once
+    # (ignoring Ctrl+C would leave it running to the end of its request) and through its finally blocks, which further
+    # Ctrl+C no longer cut short. 130 = ended by Ctrl+C, as a shell says it (bug_reporter.py's interrupt_codes). Called
+    # first in every worker's main()
+    def on_sigint(*_:Any)->None:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        sys.exit(130)
+    signal.signal(signal.SIGINT, on_sigint)
 
 def stdout_to_stderr()->TextIO:
     # the protocol owns a private copy of fd 1, returned; fd 1 itself is pointed at stderr so upstream's prints, logs,
-    # tqdm and C extensions can never write into the reply stream (e2a shows stderr in its log). Called first thing in
-    # every worker's main(), before anything can print
+    # tqdm and C extensions can never write into the reply stream (e2a shows stderr in its log). Called in every
+    # worker's main() before anything can print
     proto = os.fdopen(os.dup(1), 'w', encoding='utf-8', buffering=1)
     os.dup2(2, 1)
     sys.stdout = sys.stderr
