@@ -153,10 +153,10 @@ class DeviceInstaller():
     uv_install_url = 'https://docs.astral.sh/uv/getting-started/installation/'
     # official download page of the Microsoft Visual C++ redistributables (msvcp140/vcruntime140: absent from every
     # torch wheel; without them import torch dies with WinError 126). install_vcredist() takes the installer from
-    # Microsoft's permalink of the latest v14 one per architecture: a WiX Burn bundle running asInvoker, which raises
-    # the UAC prompt itself for its per-machine install
+    # Microsoft's permalink of the latest v14 one: a WiX Burn bundle running asInvoker, which raises the UAC prompt itself
+    # for its per-machine install
     vcredist_url = 'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist'
-    vcredist_download_url = 'https://aka.ms/vc14/vc_redist.{arch}.exe'
+    vcredist_download_url = 'https://aka.ms/vc14/vc_redist.x64.exe'
     # the oldest msvcp140.dll torch loads with: MSVC 14.40 (VS 2022 17.10) made std::mutex's constructor constexpr, and
     # code built with it hands an older msvcp140.dll a mutex it does not initialize. c10.dll locks its registries while it
     # loads: with an older copy its initialization fails, WinError 1114 with every DLL present (crash report
@@ -294,9 +294,9 @@ class DeviceInstaller():
 
     def sync_sitecustomize(self, env_dir:str)->None:
         # components/sitecustomize.py in an engine's venv (torchaudio.load -> soundfile, coqui's config allowlisted for
-        # torch.load, torch.xpu off under E2A_XPU_UNUSABLE, torch.cuda off under E2A_ROCM_UNUSABLE). Copied when missing
-        # or different, an identical copy is left alone: cheap enough to run at every engine start, so a venv installed
-        # before gets the patches added since
+        # torch.load, checkpoints not in the zipfile format loaded by torch 2.16+, torch.xpu off under E2A_XPU_UNUSABLE,
+        # torch.cuda off under E2A_ROCM_UNUSABLE). Copied when missing or different, an identical copy is left alone:
+        # cheap enough to run at every engine start, so a venv installed before gets the patches added since
         sitecustomize_src = os.path.join(components_dir, 'sitecustomize.py')
         if self.system == systems['WINDOWS']:
             site_dirs = [os.path.join(env_dir, 'Lib', 'site-packages')]
@@ -589,7 +589,7 @@ class DeviceInstaller():
         opener = urllib.request.build_opener(NoRedirect)
         py_tag = f'cp{py[0]}{py[1]}'
         for abi in (f'{py_tag}-{py_tag}', 'py3-none'):
-            url = f'{default_jetson_url}/{pkg}/{pkg}-{release}%2B{local}-{abi}-{plat}.whl'
+            url = f'{default_py_pkg_url}/{pkg}/{pkg}-{release}%2B{local}-{abi}-{plat}.whl'
             try:
                 code = opener.open(urllib.request.Request(url, method='HEAD'), timeout=15).status
             except urllib.error.HTTPError as e:
@@ -668,7 +668,7 @@ class DeviceInstaller():
         # looking like one choice among several. Dropped, so a machine with one real GPU selects it by default:
         # - Windows device not on a GPU bus (pnp_id): USB graphics (DisplayLink, MCT Trigger, Silicon Motion: USB\),
         #   indirect / virtual displays (Remote Desktop, Parsec, spacedesk, IddSampleDriver, Citrix: SWD\ or ROOT\),
-        #   mirror drivers (ROOT\), Hyper-V synthetic video (VMBUS\). A real GPU sits on PCI\ (ACPI\ on Snapdragon)
+        #   mirror drivers (ROOT\), Hyper-V synthetic video (VMBUS\). A real GPU sits on PCI\
         # - PCI vendor of display-only chips (display_vendors): server BMC VGA, emulated / paravirtual VGA
         # - name: 'virtual', 'display' and the stubs listed here ('Microsoft Remote Display Adapter', TeamViewer's
         #   'Meta Virtual Monitor', VMware SVGA, basic VGA drivers...)
@@ -2750,9 +2750,9 @@ class DeviceInstaller():
             print(error)
             return False
         # the same display-only filter as system_gpus(), so a DisplayLink dock or a virtual monitor never passes for a
-        # DirectML GPU. A Snapdragon Adreno has no PCI vendor id (ACPI\QCOM...): its name decides
+        # DirectML GPU
         blacklist = ('standard vga', 'parallels', 'citrix')
-        vendors = ('nvidia', 'amd', 'radeon', 'intel', 'arc', 'qualcomm', 'adreno')
+        vendors = ('nvidia', 'amd', 'radeon', 'intel', 'arc')
         for line in out.splitlines():
             name, _, pnp_id = line.strip().partition('|')
             vendor = re.search(r'VEN_([0-9A-F]{4})', pnp_id, re.IGNORECASE)
@@ -3479,23 +3479,22 @@ class DeviceInstaller():
         return [f'{dll} {version} ({path})']
 
     def install_vcredist(self, missing:list, outdated:list)->tuple:
-        # download Microsoft's VC++ redistributable for this python's architecture and run it passive: the UAC prompt is
-        # the only question, a progress bar shows, no reboot is forced (3010: missing DLLs load without one). They land in
-        # System32, where this process finds them at its torch import, and replace older ones there. An older copy in use
-        # by another program is replaced at the next Windows restart only (3010 too), one outside System32 never: the
-        # caller names it. Returns what is still missing and still outdated after it: all of it offline, with the prompt
-        # declined (1602) or the installer failing, and the caller stops on that
-        import sysconfig, urllib.request
-        arch = 'arm64' if sysconfig.get_platform() == 'win-arm64' else 'x64'
+        # download Microsoft's VC++ redistributable and run it passive: the UAC prompt is the only question, a progress bar
+        # shows, no reboot is forced (3010: missing DLLs load without one). They land in System32, where this process finds
+        # them at its torch import, and replace older ones there. An older copy in use by another program is replaced at the
+        # next Windows restart only (3010 too), one outside System32 never: the caller names it. Returns what is still
+        # missing and still outdated after it: all of it offline, with the prompt declined (1602) or the installer failing,
+        # and the caller stops on that
+        import urllib.request
         if missing:
             msg = legends['msg_vcredist_installing'].format(dlls=', '.join(missing))
         else:
             msg = legends['msg_vcredist_updating'].format(dlls=', '.join(outdated), version=self.vcredist_min_label)
         print(msg)
         installer_dir = tempfile.mkdtemp(prefix='e2a_vcredist_')
-        installer = os.path.join(installer_dir, f'vc_redist.{arch}.exe')
+        installer = os.path.join(installer_dir, 'vc_redist.x64.exe')
         try:
-            urllib.request.urlretrieve(self.vcredist_download_url.format(arch=arch), installer)
+            urllib.request.urlretrieve(self.vcredist_download_url, installer)
             proc = subprocess.run([installer, '/install', '/passive', '/norestart'], timeout=900)
             reason = f'exit code {proc.returncode}'
         except (OSError, ValueError, subprocess.TimeoutExpired) as e:
@@ -3715,6 +3714,12 @@ class DeviceInstaller():
                 return installed_tag == wheel_tag or (installed_tag is not None and installed_tag.startswith(f'{wheel_tag}-'))
             return installed_tag == tag
 
+        def _py_pkg_torchcodec()->bool:
+            # py-pkg's own torchcodec, with the row's tag: jetson7 (torch >= 2.9, no aarch64 torchcodec on PyPI, built like
+            # torch/torchaudio) and macOS's +vulkan one
+            name = device_info['name']
+            return name == devices['JETSON']['proc'] or (name == devices['VULKAN']['proc'] and self.system == systems['MACOS'])
+
         def _cpu_torchcodec():
             # the CPU torchcodec ('+cpu', from the cpu index) where the device's index has none, or only one its torch
             # cannot load: e2a only decodes audio with it (torchaudio.load). ROCm, Vulkan (macOS: py-pkg's +vulkan
@@ -3748,11 +3753,10 @@ class DeviceInstaller():
             tag_dir = 'cpu' if device_info['name'] == devices['MPS']['proc'] else tag
             py_major, py_minor = device_info['pyvenv']
             tag_py = f'cp{py_major}{py_minor}'
-            if device_info['name'] == devices['JETSON']['proc'] or (device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['MACOS']):
-                # py-pkg's own builds: jetson7 (torch >= 2.9, no aarch64 torchcodec on PyPI, built like torch/torchaudio)
-                # and macOS's +vulkan one. Named for its Python or py3-none (py_pkg_wheel_url); none found or no answer:
-                # the Python's name, uv's error then says what is missing
-                torchcodec_wheel_url = self.py_pkg_wheel_url('torchcodec', torchcodec_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{default_jetson_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
+            if _py_pkg_torchcodec():
+                # named for its Python or py3-none (py_pkg_wheel_url); none found or no answer: the Python's name, uv's
+                # error then says what is missing
+                torchcodec_wheel_url = self.py_pkg_wheel_url('torchcodec', torchcodec_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{default_py_pkg_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                 rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
             else:
                 # CPU on aarch64 Linux too: the cpu index carries its build ('+cpu'), resolved like the others. Its
@@ -3848,7 +3852,7 @@ class DeviceInstaller():
             # Windows +vulkan torch published without the OpenMP runtime it links: same version as the fixed wheel
             if device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['WINDOWS']:
                 py_major, py_minor = device_info['pyvenv']
-                vulkan_torch_url = f"{default_jetson_url}/torch/torch-{torch_version_matrix}%2B{tag}-cp{py_major}{py_minor}-cp{py_major}{py_minor}-{device_info['os']}_{device_info['arch']}.whl"
+                vulkan_torch_url = f"{default_py_pkg_url}/torch/torch-{torch_version_matrix}%2B{tag}-cp{py_major}{py_minor}-cp{py_major}{py_minor}-{device_info['os']}_{device_info['arch']}.whl"
                 if self.vulkan_torch_lacks_libomp(vulkan_torch_url):
                     return True
             # nightly builds installed while a release was not published: once a day, is its stable build out
@@ -3943,7 +3947,7 @@ class DeviceInstaller():
                                 # torch / torchaudio from py-pkg (build-torch-jetson.sh). torchaudio named for its Python or
                                 # py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none found or no
                                 # answer: the Python's name, uv's error then says what is missing
-                                url = default_jetson_url
+                                url = default_py_pkg_url
                                 torch_pkg = f"{url}/torch/torch-{torch_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 torchaudio_release = self.torchaudio_version(torchaudio_version_matrix)
                                 torchaudio_pkg = self.py_pkg_wheel_url('torchaudio', torchaudio_release, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{url}/torchaudio/torchaudio-{torchaudio_release}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
@@ -3955,7 +3959,7 @@ class DeviceInstaller():
                                 # +vulkan torch / torchaudio from py-pkg (build-torch-vulkan.sh / .cmd). torchaudio named for
                                 # its Python or py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none
                                 # found or no answer: the Python's name, uv's error then says what is missing
-                                url = default_jetson_url
+                                url = default_py_pkg_url
                                 torch_pkg = f"{url}/torch/torch-{torch_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 torchaudio_pkg = self.py_pkg_wheel_url('torchaudio', torchaudio_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{url}/torchaudio/torchaudio-{torchaudio_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torch_pkg, torchaudio_pkg))

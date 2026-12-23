@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{model} को {device} पर लोड किया जा रहा है ({dtype})…',
     'msg_genre_detected': 'अंतराल: {count} अंशों से किताब की शैली {genre} पहचानी गई ({score}, फिर {genre2} {score2})',
     'msg_genre_unclear': 'अंतराल: {count} अंशों से किताब की शैली स्पष्ट नहीं (सर्वोत्तम {genre} {score}, फिर {genre2} {score2}), तटस्थ वाद्य उपयोग किए जाएँगे',
+    'msg_interlude_magenta_fallback': 'इंटरल्यूड: Magenta RealTime 3 का इस्तेमाल नहीं किया जा सकता ({error}), MusicGen इसका काम संभाल लेगा',
     'msg_interlude_cancelled': '{desc} रद्द, कुछ भी सहेजा नहीं गया',
     'msg_interlude_saved': 'अंतराल {path} में सहेजा गया',
     'error_interlude': 'अंतराल त्रुटि: {e}',

@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{model} を {device} に読み込み中（{dtype}）…',
     'msg_genre_detected': 'インタールード: {count} 個の抜粋から本のジャンルを {genre}（{score}、次点 {genre2} {score2}）と判定しました',
     'msg_genre_unclear': 'インタールード: {count} 個の抜粋から本のジャンルを判定できませんでした（最上位 {genre} {score}、次点 {genre2} {score2}）。中立的な楽器を使用します',
+    'msg_interlude_magenta_fallback': 'インタールード：Magenta RealTime 3は使用できません（{error}）、MusicGenが代わりに使用されます',
     'msg_interlude_cancelled': '{desc} をキャンセルしました。何も保存されていません',
     'msg_interlude_saved': 'インタールードを {path} に保存しました',
     'error_interlude': 'インタールードのエラー: {e}',

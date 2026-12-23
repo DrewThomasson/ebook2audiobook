@@ -33,6 +33,7 @@ TTS_ENGINES = {
     # one engine each, all run by the AudioCpp class (audiocpp.py)
     "BREEZE_TTS": "breeze_tts",
     "CHATTERBOX": "chatterbox",
+    "CHOTU_TTS": "chotu_tts",
     "CONFUCIUS4_TTS": "confucius4_tts",
     "COSYVOICE3": "cosyvoice3",
     "DOTS_TTS": "dots_tts",
@@ -44,11 +45,13 @@ TTS_ENGINES = {
     "HIGGS_AUDIO_TTS": "higgs_audio_tts",
     "INDEX_TTS2": "index_tts2",
     "IRODORI_TTS": "irodori_tts",
+    "IRODORI_TTS_V5": "irodori_tts_v5",
     "KALE_TTS": "kale_tts",
     "KITTEN_TTS2": "kitten_tts2",
     "KOKORO_TTS": "kokoro_tts",
     "KUGELAUDIO": "kugelaudio",
     "LIBRA_TTS": "libra_tts",
+    "LONGCAT_AUDIODIT2": "longcat_audiodit2",
     "M5_TTS": "m5_tts",
     "MAGPIE_TTS": "magpie_tts",
     "MAYA1": "maya1",
@@ -150,7 +153,7 @@ IPA_REMAINING_PATTERN = re.compile(
     r']+'
 )
 
-default_tts_engine = TTS_ENGINES['XTTS']
+default_tts_engine = TTS_ENGINES['FAIRSEQ']
 default_fine_tuned = 'internal'
 default_vc_model = TTS_VOICE_CONVERSION['seed_vc']['path']
 default_vc_model_cpu = TTS_VOICE_CONVERSION['knnvc']['path']
@@ -173,7 +176,7 @@ tts_engines_with_custom_model = (TTS_ENGINES['PIPER'], TTS_ENGINES['XTTS'], TTS_
 # engine, plus the GGUF weights of each engine's fine_tuned preset (presets/audiocpp_presets.py), driven by
 # workers/audiocpp_worker.py. No torch, no venv (as ZONOS2).
 # Release pinned for the official packages: asset names carry the tag and releases/latest points at side releases
-audiocpp_version = '0.9.8'
+audiocpp_version = '0.9.9'
 audiocpp_release = f'https://github.com/0xShug0/audio.cpp/releases/download/v{audiocpp_version}/audio-v{audiocpp_version}'
 audiocpp_packages = {
     # sm_min (CUDA builds, here and in the zonos2 / zonos3 "packages"): the oldest NVIDIA GPU the build has kernels for,
@@ -214,27 +217,31 @@ audiocpp_packages = {
     # aarch64 Linux with a Vulkan driver; CPU part ARMv8.2 + fp16 (asimdhp), no dotprod (Xavier has none)
     "linux-aarch64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-vulkan.tar.gz"], "gpu": True, "backend": "vulkan", "cpu_flags": ["asimdhp"]},
     "linux-aarch64-v82": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64-v82.tar.gz"], "gpu": False, "cpu_flags": ["asimddp", "asimdhp"]},
-    "linux-aarch64": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64.tar.gz"], "gpu": False},
-    # Windows arm64 (Snapdragon), which audio.cpp's own releases leave out (Windows x64 only): py-pkg's
-    # audiocpp/build-audiocpp.cmd on a Windows arm64 machine, clang-cl, static C runtime (system DLLs only); CPU part
-    # ARMv8.0, ARMv8.2 + dotprod + fp16 for -cpu-v82
-    "windows-arm64-vulkan": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-vulkan.zip"], "gpu": True, "backend": "vulkan"},
-    "windows-arm64-cpu-v82": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-cpu-v82.zip"], "gpu": False, "cpu_flags": ["asimddp", "asimdhp"]},
-    "windows-arm64-cpu": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-windows-arm64-cpu.zip"], "gpu": False}
+    "linux-aarch64": {"urls": ["https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/audiocpp/audiocpp-server-linux-aarch64.tar.gz"], "gpu": False}
 }
 # the audio.cpp release each package holds ("version"), so an engine needing a newer one (min_version: families added by
 # that release) skips the older packages: audiocpp_version for the official ones, audiocpp_own_version for e2a's own
 # builds, whose urls carry no version. Bump audiocpp_own_version once they are republished from a newer tag: the
-# install record names the version, so the copies already installed are downloaded again
-audiocpp_own_version = '0.9.8'
+# install record names the version, so the copies already installed are downloaded again.
+# 0.9.9 only once py-pkg has rebuilt them with its new families (chotu_tts, irodori_tts_v5, longcat_audiodit2,
+# magenta_realtime_3): the first 0.9.9 ones, of 2026-12-22, were compiled without ("unsupported model family hint").
+# Below it those engines take the official packages
+audiocpp_own_version = '0.9.9'
 for _acpp_package in audiocpp_packages.values():
     _acpp_package.setdefault('version', audiocpp_version if _acpp_package['urls'][0].startswith(audiocpp_release) else audiocpp_own_version)
+# --backend cpu: audio.cpp's opt-in CPU kernels (--backend-impl optimized_v1, v0.9.9 on), given to the worker for every
+# audio.cpp engine running on the CPU (VoiceConversion.cpu_impl()), which takes a package holding them before the others
+# (packages()). x86-64 with cpu_flags only (the server picks AVX-512 and AMX on its own). Measured on 4 cores: Irodori v5 mf
+# 25 to 30 % faster, Kokoro 20 %; Supertonic 10 to 30 % slower: "cpu_impl": False in its family (audiocpp_families) keeps the
+# default ones. A server that refuses them starts with the default kernels instead: the own Linux x64 CPU packages of
+# 2026-12-22 do (a zig build saw no CPU feature, fixed in the ones of 2026-12-23). name '' turns them off
+audiocpp_cpu_impl = {"name": "optimized_v1", "min_version": "0.9.9", "cpu_flags": ["avx2", "fma"]}
 # soxr: a package whose server finds no libsoxr on its own. audiocpp_server loads soxr.dll by name, from its own folder
 # first, and without it resamples with a slower sinc fallback and a warning each time (Seed-VC: each sentence); audio.cpp's
 # Windows zips carry none. install() puts conda-forge's MSVC build (LGPL-2.1-or-later) next to the server, from the copy
 # tools/preload_models.py keeps beside the package's archives when there is one. It needs vcomp140.dll: in the cpu and
-# vulkan zips, from the VC++ redistributable with the CUDA ones (missing: the same fallback, nothing breaks). No Windows
-# arm64 build exists. macOS (brew) and Linux (the distro) get theirs from ebook2audiobook.command
+# vulkan zips, from the VC++ redistributable with the CUDA ones (missing: the same fallback, nothing breaks). macOS
+# (brew) and Linux (the distro) get theirs from ebook2audiobook.command
 audiocpp_soxr = {"url": "https://conda.anaconda.org/conda-forge/win-64/soxr-0.1.3-h8ffe710_2.tar.bz2", "sha256": "acf5ad80e7b074f7f3af4b2ea55f1a37358b3059bdbb28c2e3c4bc117f28df02", "member": "Library/bin/soxr.dll"}
 # reference transcripts for the engines whose cloning takes one (ref_text below): transcribed once per voice clip by this
 # ASR model, loaded in the same server only when needed and unloaded right after
@@ -267,11 +274,6 @@ default_engine_settings = {
             "windows-x64-vulkan-zyphra": {"url": "https://github.com/Zyphra/zonos2.cpp/releases/latest/download/zonos2-windows-x64-vulkan.zip", "gpu": True, "cpu_flags": ["avx2", "fma", "f16c"]},
             "windows-x64-cpu-avx2": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-x64-cpu-avx2.zip", "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
             "windows-x64-cpu-sse42": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-x64-cpu-sse42.zip", "gpu": False, "cpu_flags": ["sse4_2"]},
-            # Windows arm64 (Snapdragon): py-pkg's build-zonos2.cmd on a Windows arm64 machine, clang-cl; CPU part
-            # ARMv8.0, ARMv8.2 + dotprod + fp16 for -cpu-v82. Off until published
-            "windows-arm64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-arm64-vulkan.zip", "gpu": True, "enabled": False},
-            "windows-arm64-cpu-v82": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-arm64-cpu-v82.zip", "gpu": False, "cpu_flags": ["asimddp", "asimdhp"], "enabled": False},
-            "windows-arm64-cpu": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-windows-arm64-cpu.zip", "gpu": False, "enabled": False},
             "macos-arm64": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-macos-arm64.tar.gz", "gpu": True, "macos_min": 11},
             "macos-arm64-cpu": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos2/zonos2-server-macos-arm64.tar.gz", "gpu": False, "macos_min": 11},
             "macos-arm64-metal": {"url": "https://github.com/Zyphra/zonos2.cpp/releases/latest/download/zonos2-macos-arm64-metal.tar.gz", "gpu": True, "macos_min": 15},
@@ -316,7 +318,7 @@ default_engine_settings = {
         # Zyphra publishes no zonos3.cpp release: every package is e2a's own build (py-pkg release "zonos3", built from
         # the commit below). The server refuses GGUFs of another schema, so the build commit and the weights revision
         # are pinned together and move together
-        "commit": "96d9e0ec1e39083ed336ac78f24e3dbc93721c0f",
+        "commit": "77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74",
         "packages": {
             # glibc floors of the x64 CUDA builds (Ubuntu 22.04 / 20.04 CUDA images): an older system skips them instead of
             # failing to start them
@@ -330,11 +332,6 @@ default_engine_settings = {
             "windows-x64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-vulkan.zip", "gpu": True, "cpu_flags": ["sse4_2"]},
             "windows-x64-cpu-avx2": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-cpu-avx2.zip", "gpu": False, "cpu_flags": ["avx2", "fma", "f16c", "bmi2"]},
             "windows-x64-cpu-sse42": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-x64-cpu-sse42.zip", "gpu": False, "cpu_flags": ["sse4_2"]},
-            # Windows arm64 (Snapdragon): py-pkg's build-zonos3.cmd on a Windows arm64 machine, clang-cl; CPU part
-            # ARMv8.0, ARMv8.2 + dotprod + fp16 for -cpu-v82. Off until published
-            "windows-arm64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-arm64-vulkan.zip", "gpu": True, "enabled": False},
-            "windows-arm64-cpu-v82": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-arm64-cpu-v82.zip", "gpu": False, "cpu_flags": ["asimddp", "asimdhp"], "enabled": False},
-            "windows-arm64-cpu": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-windows-arm64-cpu.zip", "gpu": False, "enabled": False},
             "macos-arm64": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-macos-arm64.tar.gz", "gpu": True, "macos_min": 11},
             "macos-arm64-cpu": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-macos-arm64.tar.gz", "gpu": False, "macos_min": 11},
             "macos-x86_64-vulkan": {"url": "https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download/zonos3/zonos3-server-macos-x86_64-vulkan.tar.gz", "gpu": True, "macos_min": 12},
@@ -957,7 +954,7 @@ default_engine_settings = {
         "checkpoint_files": ["config.json", "tokenizer.json", "model.q8.gguf", "default-voice.safetensors"],
         "quant": "q8",
         # e2a iso-639-3 -> ptts text normalization language
-        "languages": {"eng": "en", "fra": "fr", "deu": "de", "spa": "es", "por": "pt"},
+        "languages": {"eng": "en", "fra": "fr", "deu": "de", "spa": "es", "por": "pt", "ita": "it", "nld": "nl", "swe": "sv", "nob": "no", "nor": "no", "fin": "fi", "pol": "pl", "ara": "ar", "hin": "hi", "jpn": "ja", "kor": "ko"},
         "samplerate": 24000,
         # ptts defaults; duration_delta 0 = the checkpoint's own pace (negative faster, positive slower)
         "temperature": 0.3,
@@ -1219,6 +1216,7 @@ default_engine_settings = {
 # "required"}}, files downloaded beside the model's and given to that session option as their folder (file: True, as the
 # path of the first one), left out when they cannot be had unless required (GigaEdge: the dictionaries its GGUF does not
 # carry; MioTTS: the MioCodec decoder, without which the server does not start);
+# cpu_impl: False = not on audio.cpp's faster CPU kernels (audiocpp_cpu_impl), where they slow the family down;
 # devices: the e2a devices it runs on (native_devices when absent); min_version: the oldest audio.cpp release with the
 # family (audiocpp_packages "version"); min_version_by_language: a newer one for some of its languages only, so the
 # others still run on older packages (e2a's own builds);
@@ -1226,6 +1224,9 @@ default_engine_settings = {
 audiocpp_families = {
     TTS_ENGINES['BREEZE_TTS']: {"family": "breeze_tts", "languages": {"zho": "zh", "eng": "en"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 4}},
     TTS_ENGINES['CHATTERBOX']: {"family": "chatterbox", "languages": {"ara": "ar", "dan": "da", "deu": "de", "ell": "el", "eng": "en", "spa": "es", "fin": "fi", "fra": "fr", "hin": "hi", "ita": "it", "kor": "ko", "zlm": "ms", "nld": "nl", "nob": "no", "nor": "no", "pol": "pl", "por": "pt", "swe": "sv", "swh": "sw", "tur": "tr"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 24000, "rating": {"VRAM": 3, "CPU": 3, "RAM": 4, "Realism": 5}},
+    # Chotu-TTS v0.3 (KingNish/Chotu-TTS-v0.3): 806K parameters, English only, eight built-in voices (Kokoro's names, the
+    # bf_ / bm_ ones British), words through eSpeak-ng alone. FP32, its session refuses any backend but the CPU
+    TTS_ENGINES['CHOTU_TTS']: {"family": "chotu_tts", "languages": {"eng": "en"}, "clone": False, "voice_ids": {"*": "af_heart"}, "espeak": "env", "devices": [devices['CPU']['proc']], "min_version": "0.9.9", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 2}},
     # F32 package only: the heaviest of the small models
     TTS_ENGINES['CONFUCIUS4_TTS']: {"family": "confucius4_tts", "languages": {"zho": "zh", "eng": "en", "jpn": "ja", "kor": "ko", "deu": "de", "fra": "fr", "spa": "es", "ind": "id", "ita": "it", "tha": "th", "por": "pt", "rus": "ru", "zlm": "ms", "vie": "vi"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 22050, "rating": {"VRAM": 6, "CPU": 2, "RAM": 8, "Realism": 4}},
     # zero_shot needs the transcript; without one, cross_lingual clones from the audio alone
@@ -1255,6 +1256,9 @@ audiocpp_families = {
     # reads its language from the request options only (else zh on Han text, en otherwise); v2 presets: zh, en
     TTS_ENGINES['INDEX_TTS2']: {"family": "index_tts2", "languages": {"zho": "zh", "eng": "en", "jpn": "ja", "spa": "es", "ara": "ar"}, "language_option": True, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 22050, "rating": {"VRAM": 4, "CPU": 2, "RAM": 6, "Realism": 5}},
     TTS_ENGINES['IRODORI_TTS']: {"family": "irodori_tts", "languages": {"jpn": "ja"}, "clone": True, "ref_text": None, "ref_fallback": {}, "samplerate": 48000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 4, "Realism": 4}},
+    # Irodori-TTS v5 Small, a family of its own in audio.cpp (irodori_tts runs v3 and v4): the clone reads the voice from the
+    # audio alone. internal: rectified flow, 40 steps; mf: its MeanFlow distillation, 4 steps, several times faster
+    TTS_ENGINES['IRODORI_TTS_V5']: {"family": "irodori_tts_v5", "languages": {"jpn": "ja"}, "clone": True, "ref_text": None, "ref_fallback": {}, "min_version": "0.9.9", "samplerate": 48000, "rating": {"VRAM": 3, "CPU": 2, "RAM": 4, "Realism": 4}},
     # kale-tts-1 (nano 7.5M, tiny 45.7M), distilled from a Kokoro-82M fine-tune: English only, eight US voices, amy and jack
     # British. Words from its own word list, eSpeak-ng only for numbers and words missing from it. The text side runs on the
     # CPU, the decoder on the backend: audio.cpp tested CPU and Metal only
@@ -1274,6 +1278,9 @@ audiocpp_families = {
     # its default. Japanese is read as written: its kanji readings need a UTF-8 IPADIC (AUDIOCPP_LIBRA_TTS_MECAB_DICDIR),
     # not e2a's unidic-lite
     TTS_ENGINES['LIBRA_TTS']: {"family": "libra_tts", "languages": {"eng": "en", "zho": "zh", "jpn": "ja", "kor": "ko", "deu": "de", "fra": "fr", "spa": "es", "ita": "it", "por": "pt", "rus": "ru", "ara": "ar", "hin": "hi", "pan": "pa", "ben": "bn", "urd": "ur", "ind": "id"}, "clone": False, "voice_ids": {"*": "nina"}, "min_version": "0.9.8", "samplerate": 24000, "rating": {"VRAM": 3, "CPU": 2, "RAM": 4, "Realism": 4}},
+    # LongCat-AudioDiT2 NAR 3.5B DMDR (meituan-longcat): two-pass diffusion, a UMT5 text encoder; reads the language from the
+    # text. The clone needs the reference's transcript, both share its 60 s window with the sentence
+    TTS_ENGINES['LONGCAT_AUDIODIT2']: {"family": "longcat_audiodit2", "languages": {"zho": "", "eng": ""}, "clone": True, "ref_text": "required", "ref_fallback": {}, "min_version": "0.9.9", "samplerate": 24000, "rating": {"VRAM": 6, "CPU": 1, "RAM": 8, "Realism": 5}},
     # VoiceClone packages only (CustomVoice speaks its one trained speaker): the clone needs the transcript; yue = Cantonese.
     # Native text normalization for Chinese and English only, e2a's own for the others
     TTS_ENGINES['M5_TTS']: {"family": "m5_tts", "languages": {"zho": "zh", "yue": "yue", "eng": "en", "deu": "de", "fra": "fr", "jpn": "ja", "kor": "ko"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "min_version": "0.9.6", "samplerate": 24000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 3, "Realism": 4}},
@@ -1296,7 +1303,7 @@ audiocpp_families = {
     # normalization (upstream's Verbalis is not in audio.cpp): e2a's own numbers conversion reads them out. Weights
     # CC BY-NC 4.0 (non-commercial use only). audio.cpp validated CPU, CUDA and Vulkan, not Metal yet
     TTS_ENGINES['REVERB_TTS']: {"family": "reverb", "languages": {"eng": "en", "deu": "de", "fra": "fr", "spa": "es", "ita": "it", "pol": "pl", "por": "pt"}, "clone": True, "ref_text": "required", "ref_fallback": {}, "devices": [devices['CPU']['proc'], devices['CUDA']['proc'], devices['ROCM']['proc'], devices['XPU']['proc'], devices['JETSON']['proc'], devices['VULKAN']['proc']], "min_version": "0.9.8", "samplerate": 24000, "rating": {"VRAM": 2, "CPU": 3, "RAM": 3, "Realism": 4}},
-    TTS_ENGINES['SUPERTONIC']: {"family": "supertonic", "languages": {"eng": "en", "kor": "ko", "jpn": "ja", "ara": "ar", "bul": "bg", "ces": "cs", "dan": "da", "deu": "de", "ell": "el", "spa": "es", "est": "et", "fin": "fi", "fra": "fr", "hin": "hi", "hrv": "hr", "hun": "hu", "ind": "id", "ita": "it", "lit": "lt", "lav": "lv", "nld": "nl", "pol": "pl", "por": "pt", "ron": "ro", "rus": "ru", "slk": "sk", "sln": "sl", "swe": "sv", "tur": "tr", "ukr": "uk", "vie": "vi"}, "clone": False, "voice_ids": {"*": "M1"}, "samplerate": 44100, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
+    TTS_ENGINES['SUPERTONIC']: {"family": "supertonic", "languages": {"eng": "en", "kor": "ko", "jpn": "ja", "ara": "ar", "bul": "bg", "ces": "cs", "dan": "da", "deu": "de", "ell": "el", "spa": "es", "est": "et", "fin": "fi", "fra": "fr", "hin": "hi", "hrv": "hr", "hun": "hu", "ind": "id", "ita": "it", "lit": "lt", "lav": "lv", "nld": "nl", "pol": "pl", "por": "pt", "ron": "ro", "rus": "ru", "slk": "sk", "sln": "sl", "swe": "sv", "tur": "tr", "ukr": "uk", "vie": "vi"}, "clone": False, "voice_ids": {"*": "M1"}, "cpu_impl": False, "samplerate": 44100, "rating": {"VRAM": 1, "CPU": 5, "RAM": 2, "Realism": 4}},
     # 4.5M parameters, its own phonemizer (dizione) inside the GGUF; FP32, made for and tested on CPU only by audio.cpp
     TTS_ENGINES['TINY_VOCA']: {"family": "tiny_voca", "languages": {"eng": "en"}, "clone": False, "voice_ids": {"*": "M2"}, "devices": [devices['CPU']['proc']], "min_version": "0.9.6", "samplerate": 24000, "rating": {"VRAM": 1, "CPU": 5, "RAM": 1, "Realism": 2}},
     TTS_ENGINES['VIBEVOICE']: {"family": "vibevoice", "languages": {"eng": "", "zho": ""}, "clone": True, "ref_text": None, "ref_fallback": {}, "speaker_label": True, "samplerate": 24000, "rating": {"VRAM": 4, "CPU": 1, "RAM": 8, "Realism": 5}},
@@ -1307,7 +1314,7 @@ audiocpp_families = {
 }
 audiocpp_engines = list(audiocpp_families)
 for _acpp_engine, _acpp_cfg in audiocpp_families.items():
-    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "session_low_memory": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "session_files": {}, "devices": native_devices, "min_version": "0.0", "min_version_by_language": {}, **_acpp_cfg}
+    _acpp_cfg = {"language_option": False, "voice_ids": {}, "ref_text": None, "ref_fallback": {}, "ref_min": 3.2, "ref_max": 10.0, "load": {}, "session": {}, "session_low_memory": {}, "request": {}, "load_by_language": {}, "speaker_label": False, "espeak": False, "session_files": {}, "cpu_impl": True, "devices": native_devices, "min_version": "0.0", "min_version_by_language": {}, **_acpp_cfg}
     audiocpp_families[_acpp_engine] = _acpp_cfg
     default_engine_settings[_acpp_engine] = {
         "devices": _acpp_cfg['devices'],

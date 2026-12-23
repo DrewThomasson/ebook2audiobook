@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'Ładowanie {model} na {device} ({dtype})…',
     'msg_genre_detected': 'Przerywniki: wykryty gatunek książki to {genre} ({score}, następnie {genre2} {score2}) na podstawie {count} fragmentów',
     'msg_genre_unclear': 'Przerywniki: gatunek książki niejasny (najlepszy {genre} {score}, następnie {genre2} {score2}) na podstawie {count} fragmentów, używane są neutralne instrumenty',
+    'msg_interlude_magenta_fallback': 'Interludia: Magenta RealTime 3 nie może być używana ({error}), przejmuje MusicGen',
     'msg_interlude_cancelled': '{desc} anulowano, nic nie zapisano',
     'msg_interlude_saved': 'Zapisano przerywnik w {path}',
     'error_interlude': 'Błąd przerywnika: {e}',

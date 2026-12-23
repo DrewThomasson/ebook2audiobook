@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'À ń ṣí {model} lórí {device} ({dtype})…',
     'msg_genre_detected': 'Orin àárín: láti inú àyọlò {count}, irú ìwé náà ni {genre} ({score}, lẹ́yìn náà {genre2} {score2})',
     'msg_genre_unclear': 'Orin àárín: láti inú àyọlò {count}, irú ìwé náà kò ṣe kedere (èyí tó dára jù {genre} {score}, lẹ́yìn náà {genre2} {score2}), a ó lo àwọn ohun èlò orin aláìdásí',
+    'msg_interlude_magenta_fallback': 'Àwọn ìdáwọ̀lé: A kò lè lo Magenta RealTime 3 ({error}), MusicGen yóò gba ipò rẹ̀',
     'msg_interlude_cancelled': 'A fagilé {desc}, a kò fi nǹkan pamọ́',
     'msg_interlude_saved': 'A ti fi orin àárín pamọ́ sí {path}',
     'error_interlude': 'Àṣìṣe orin àárín: {e}',

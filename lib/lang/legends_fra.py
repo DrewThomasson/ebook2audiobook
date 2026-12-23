@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'Chargement de {model} sur {device} ({dtype})…',
     'msg_genre_detected': 'Interludes : genre du livre détecté : {genre} ({score}, puis {genre2} {score2}) sur {count} extraits',
     'msg_genre_unclear': 'Interludes : genre du livre incertain (meilleur {genre} {score}, puis {genre2} {score2}) sur {count} extraits, instruments neutres utilisés',
+    'msg_interlude_magenta_fallback': 'Interludes : Magenta RealTime 3 ne peut pas être utilisé ({error}), MusicGen prend le relais',
     'msg_interlude_cancelled': '{desc} annulé, rien n\'a été enregistré',
     'msg_interlude_saved': 'Interlude enregistré dans {path}',
     'error_interlude': 'Erreur d\'interlude : {e}',

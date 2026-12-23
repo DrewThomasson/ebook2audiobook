@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{model}, {device} üzerine yükleniyor ({dtype})…',
     'msg_genre_detected': 'Ara müzikler: kitap türü {genre} olarak algılandı ({score}, ardından {genre2} {score2}), {count} alıntıdan',
     'msg_genre_unclear': 'Ara müzikler: kitap türü belirsiz (en iyi {genre} {score}, ardından {genre2} {score2}), {count} alıntıdan, nötr enstrümanlar kullanılıyor',
+    'msg_interlude_magenta_fallback': 'Ara bölümler: Magenta RealTime 3 kullanılamaz ({error}), MusicGen devralır',
     'msg_interlude_cancelled': '{desc} iptal edildi, hiçbir şey kaydedilmedi',
     'msg_interlude_saved': 'Ara müzik {path} konumuna kaydedildi',
     'error_interlude': 'Ara müzik hatası: {e}',
