@@ -11,6 +11,8 @@ This version is guaranteed build-safe for:
 It replaces torchaudio.load ONLY if/when torchaudio is imported (avoids torchcodec
 DLL load failures on PyTorch ROCm/Windows builds).
 It configures PyTorch safe globals for Coqui-TTS compatibility.
+It lets torch 2.16+ load the checkpoints saved in the format before PyTorch 1.6 with weights_only=True
+(every stanza model), as torch 2.15 does.
 It makes torch.xpu report no device when E2A_XPU_UNUSABLE=1 (Intel GPU torch xpu
 cannot run on: its device count is a Windows access violation).
 It makes torch.cuda report no device when E2A_CUDA_UNUSABLE=1 or E2A_ROCM_UNUSABLE=1
@@ -230,6 +232,43 @@ def patch_torch(mod: ModuleType)->None:
     except Exception as e:
         warn(f'failed to add torch safe globals: {e!r}')
 
+def patch_torch_load(mod:ModuleType)->None:
+    """torch.load(weights_only=True) of a checkpoint not in the zipfile format, refused since torch 2.16.
+
+    Every stanza model is saved that way (_use_new_zipfile_serialization=False) and stanza loads them all with
+    weights_only=True: 'Cannot use weights_only=True with a checkpoint that is not in the zipfile format'. Saving them
+    again as zipfile is no way out, stanza checks their md5 and downloads them again. torch 2.16 only added that refusal
+    on top of _legacy_load(), which still reads them with the restricted unpickler: nothing but tensors, primitive types
+    and the allowlisted classes gets loaded, never code as weights_only=False would. As in torch 2.15, the older .tar
+    format stays refused and the sparse tensors are validated."""
+    serialization = getattr(mod, 'serialization', None)
+    legacy_load = getattr(serialization, '_legacy_load', None)
+    restricted = getattr(serialization, '_weights_only_unpickler', None)
+    if legacy_load is None or restricted is None or legacy_load.__name__ == '_legacy_load_restricted':
+        return
+    try:
+        if tuple(int(x) for x in str(mod.__version__).split('.')[:2]) < (2, 16):
+            return
+    except ValueError:
+        return
+    import tarfile
+    from types import SimpleNamespace
+    # the refusal compares the module itself: the same unpickler under another object passes it
+    unpickler = SimpleNamespace(Unpickler=restricted.Unpickler, load=restricted.load)
+
+    def _legacy_load_restricted(f, map_location, pickle_module, **pickle_load_args):
+        if pickle_module is restricted:
+            position = f.tell()
+            is_tar = tarfile.is_tarfile(f)
+            f.seek(position)
+            if not is_tar:
+                with mod.sparse.check_sparse_tensor_invariants(True):
+                    return legacy_load(f, map_location, unpickler, **pickle_load_args)
+        return legacy_load(f, map_location, pickle_module, **pickle_load_args)
+
+    serialization._legacy_load = _legacy_load_restricted
+    warn('patched torch.load → weights_only=True reads the checkpoints not in the zipfile format')
+
 
 # ─────────────────────────────────────────────────────
 # IMPORT HOOK (activates only when modules load)
@@ -259,6 +298,7 @@ if patch_enabled:
                 # first, before patch_torch() runs any third-party import
                 patch_torch_xpu(module)
                 patch_torch_cuda(module)
+                patch_torch_load(module)
                 patch_torch(module)
 
     class LazyPatchHook:

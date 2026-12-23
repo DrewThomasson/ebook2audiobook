@@ -294,9 +294,9 @@ class DeviceInstaller():
 
     def sync_sitecustomize(self, env_dir:str)->None:
         # components/sitecustomize.py in an engine's venv (torchaudio.load -> soundfile, coqui's config allowlisted for
-        # torch.load, torch.xpu off under E2A_XPU_UNUSABLE, torch.cuda off under E2A_ROCM_UNUSABLE). Copied when missing
-        # or different, an identical copy is left alone: cheap enough to run at every engine start, so a venv installed
-        # before gets the patches added since
+        # torch.load, checkpoints not in the zipfile format loaded by torch 2.16+, torch.xpu off under E2A_XPU_UNUSABLE,
+        # torch.cuda off under E2A_ROCM_UNUSABLE). Copied when missing or different, an identical copy is left alone:
+        # cheap enough to run at every engine start, so a venv installed before gets the patches added since
         sitecustomize_src = os.path.join(components_dir, 'sitecustomize.py')
         if self.system == systems['WINDOWS']:
             site_dirs = [os.path.join(env_dir, 'Lib', 'site-packages')]
