@@ -153,10 +153,10 @@ class DeviceInstaller():
     uv_install_url = 'https://docs.astral.sh/uv/getting-started/installation/'
     # official download page of the Microsoft Visual C++ redistributables (msvcp140/vcruntime140: absent from every
     # torch wheel; without them import torch dies with WinError 126). install_vcredist() takes the installer from
-    # Microsoft's permalink of the latest v14 one per architecture: a WiX Burn bundle running asInvoker, which raises
-    # the UAC prompt itself for its per-machine install
+    # Microsoft's permalink of the latest v14 one: a WiX Burn bundle running asInvoker, which raises the UAC prompt itself
+    # for its per-machine install
     vcredist_url = 'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist'
-    vcredist_download_url = 'https://aka.ms/vc14/vc_redist.{arch}.exe'
+    vcredist_download_url = 'https://aka.ms/vc14/vc_redist.x64.exe'
     # the oldest msvcp140.dll torch loads with: MSVC 14.40 (VS 2022 17.10) made std::mutex's constructor constexpr, and
     # code built with it hands an older msvcp140.dll a mutex it does not initialize. c10.dll locks its registries while it
     # loads: with an older copy its initialization fails, WinError 1114 with every DLL present (crash report
@@ -601,15 +601,14 @@ class DeviceInstaller():
         return None
 
     def vulkan_wheels_ok(self, py:tuple, plat:str)->bool:
-        # the +vulkan torch / torchaudio (and torchcodec on macOS and Windows arm64) wheels exist on py-pkg for this
-        # Python and platform
+        # the +vulkan torch / torchaudio (and torchcodec on macOS) wheels exist on py-pkg for this Python and platform
         # (e.g. (3, 12), 'manylinux_2_28_x86_64'), whichever way they are named (py_pkg_wheel_url)
         entry = torch_matrix.get(devices['VULKAN']['proc'])
         if not entry:
             return False
         torch_ver = entry['last']
         wheels = [('torch', torch_ver), ('torchaudio', self.torchaudio_version(torch_ver))]
-        if (plat.startswith('macosx') or plat == f"win_{archs['ARM64']}") and entry.get('codec'):
+        if plat.startswith('macosx') and entry.get('codec'):
             wheels.append(('torchcodec', entry['codec']))
         for pkg, release in wheels:
             if not self.py_pkg_wheel_url(pkg, release, devices['VULKAN']['proc'], py, plat):
@@ -669,7 +668,7 @@ class DeviceInstaller():
         # looking like one choice among several. Dropped, so a machine with one real GPU selects it by default:
         # - Windows device not on a GPU bus (pnp_id): USB graphics (DisplayLink, MCT Trigger, Silicon Motion: USB\),
         #   indirect / virtual displays (Remote Desktop, Parsec, spacedesk, IddSampleDriver, Citrix: SWD\ or ROOT\),
-        #   mirror drivers (ROOT\), Hyper-V synthetic video (VMBUS\). A real GPU sits on PCI\ (ACPI\ on Snapdragon)
+        #   mirror drivers (ROOT\), Hyper-V synthetic video (VMBUS\). A real GPU sits on PCI\
         # - PCI vendor of display-only chips (display_vendors): server BMC VGA, emulated / paravirtual VGA
         # - name: 'virtual', 'display' and the stubs listed here ('Microsoft Remote Display Adapter', TeamViewer's
         #   'Meta Virtual Monitor', VMware SVGA, basic VGA drivers...)
@@ -2751,9 +2750,9 @@ class DeviceInstaller():
             print(error)
             return False
         # the same display-only filter as system_gpus(), so a DisplayLink dock or a virtual monitor never passes for a
-        # DirectML GPU. A Snapdragon Adreno has no PCI vendor id (ACPI\QCOM...): its name decides
+        # DirectML GPU
         blacklist = ('standard vga', 'parallels', 'citrix')
-        vendors = ('nvidia', 'amd', 'radeon', 'intel', 'arc', 'qualcomm', 'adreno')
+        vendors = ('nvidia', 'amd', 'radeon', 'intel', 'arc')
         for line in out.splitlines():
             name, _, pnp_id = line.strip().partition('|')
             vendor = re.search(r'VEN_([0-9A-F]{4})', pnp_id, re.IGNORECASE)
@@ -3480,23 +3479,22 @@ class DeviceInstaller():
         return [f'{dll} {version} ({path})']
 
     def install_vcredist(self, missing:list, outdated:list)->tuple:
-        # download Microsoft's VC++ redistributable for this python's architecture and run it passive: the UAC prompt is
-        # the only question, a progress bar shows, no reboot is forced (3010: missing DLLs load without one). They land in
-        # System32, where this process finds them at its torch import, and replace older ones there. An older copy in use
-        # by another program is replaced at the next Windows restart only (3010 too), one outside System32 never: the
-        # caller names it. Returns what is still missing and still outdated after it: all of it offline, with the prompt
-        # declined (1602) or the installer failing, and the caller stops on that
-        import sysconfig, urllib.request
-        arch = 'arm64' if sysconfig.get_platform() == 'win-arm64' else 'x64'
+        # download Microsoft's VC++ redistributable and run it passive: the UAC prompt is the only question, a progress bar
+        # shows, no reboot is forced (3010: missing DLLs load without one). They land in System32, where this process finds
+        # them at its torch import, and replace older ones there. An older copy in use by another program is replaced at the
+        # next Windows restart only (3010 too), one outside System32 never: the caller names it. Returns what is still
+        # missing and still outdated after it: all of it offline, with the prompt declined (1602) or the installer failing,
+        # and the caller stops on that
+        import urllib.request
         if missing:
             msg = legends['msg_vcredist_installing'].format(dlls=', '.join(missing))
         else:
             msg = legends['msg_vcredist_updating'].format(dlls=', '.join(outdated), version=self.vcredist_min_label)
         print(msg)
         installer_dir = tempfile.mkdtemp(prefix='e2a_vcredist_')
-        installer = os.path.join(installer_dir, f'vc_redist.{arch}.exe')
+        installer = os.path.join(installer_dir, 'vc_redist.x64.exe')
         try:
-            urllib.request.urlretrieve(self.vcredist_download_url.format(arch=arch), installer)
+            urllib.request.urlretrieve(self.vcredist_download_url, installer)
             proc = subprocess.run([installer, '/install', '/passive', '/norestart'], timeout=900)
             reason = f'exit code {proc.returncode}'
         except (OSError, ValueError, subprocess.TimeoutExpired) as e:
@@ -3718,11 +3716,8 @@ class DeviceInstaller():
 
         def _py_pkg_torchcodec()->bool:
             # py-pkg's own torchcodec, with the row's tag: jetson7 (torch >= 2.9, no aarch64 torchcodec on PyPI, built like
-            # torch/torchaudio), macOS's +vulkan one, and every row on Windows arm64: neither PyPI nor the PyTorch indexes
-            # (stable, nightly) carry a torchcodec for it
+            # torch/torchaudio) and macOS's +vulkan one
             name = device_info['name']
-            if self.system == systems['WINDOWS']:
-                return device_info['arch'] == archs['ARM64']
             return name == devices['JETSON']['proc'] or (name == devices['VULKAN']['proc'] and self.system == systems['MACOS'])
 
         def _cpu_torchcodec():

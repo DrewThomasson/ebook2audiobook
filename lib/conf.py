@@ -460,9 +460,8 @@ def get_cpu_flags()->set:
     elif sys.platform == systems['WINDOWS']:
         import ctypes
         present = ctypes.windll.kernel32.IsProcessorFeaturePresent
-        # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX2_INSTRUCTIONS_AVAILABLE 40 (AVX2 CPUs all have FMA, F16C, BMI2);
-        # arm64: PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE 43, the dot product, whose cores all have fp16 arithmetic too
-        cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set()) | ({'asimddp', 'asimdhp'} if present(43) else set())
+        # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX2_INSTRUCTIONS_AVAILABLE 40 (AVX2 CPUs all have FMA, F16C, BMI2)
+        cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set())
     numpy_core = sys.modules.get('numpy._core._multiarray_umath') or sys.modules.get('numpy.core._multiarray_umath')
     measured = getattr(numpy_core, '__cpu_features__', None) or {}
     cpu_flags |= {name for key, name in numpy_cpu_features.items() if measured.get(key)}

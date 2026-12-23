@@ -921,7 +921,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 
 #### 💻 OS Compatibility
 - [x] 🪟 Windows x86
-- [x] 🪟 ARM Windows
+- [ ] 🪟 ARM Windows (Not supported)
 - [x] 🍎 Mac Intel x86
 - [x] 🍎 Apple Silicon Mac
 - [x] 🐧 Linux x86

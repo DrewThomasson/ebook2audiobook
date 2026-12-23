@@ -106,10 +106,6 @@ class Zonos3(TTSUtils, TTSRegistry, name='zonos3'):
                 # CUDA 13 then 12, then the Vulkan build (SSE4.2 CPU part: CPUs without AVX2 too). CPU builds carry no
                 # Vulkan: they start even where no vulkan-1.dll exists (old GPUs, VMs)
                 candidates = (['windows-x64-cuda13', 'windows-x64-cuda12'] if self.device == devices['CUDA']['proc'] else []) + (['windows-x64-vulkan'] if gpu_wanted else []) + ['windows-x64-cpu-avx2', 'windows-x64-cpu-sse42']
-            elif sys.platform == systems['WINDOWS'] and machine in ('arm64', 'aarch64'):
-                # Windows arm64 (Snapdragon): own builds only, Vulkan on a GPU device (Adreno), then the dotprod CPU build,
-                # then the ARMv8.0 one. An x64 Python under emulation reports AMD64 and takes the x64 packages above
-                candidates = (['windows-arm64-vulkan'] if gpu_wanted else []) + ['windows-arm64-cpu-v82', 'windows-arm64-cpu']
             elif sys.platform == systems['MACOS']:
                 # arm64: Metal build (the same archive runs --cpu). x86_64: Vulkan (MoltenVK) build on a GPU device
                 candidates = ((['macos-arm64'] if gpu_wanted else []) + ['macos-arm64-cpu']) if machine == 'arm64' else ((['macos-x86_64-vulkan'] if gpu_wanted else []) + ['macos-x86_64'])
