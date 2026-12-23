@@ -201,10 +201,6 @@ class VoiceConversion(SubprocessPipe):
             candidates = ((candidates + ['linux-aarch64-vulkan']) if gpu_wanted else []) + ['linux-aarch64-v82', 'linux-aarch64']
         elif sys.platform == systems['WINDOWS'] and machine in ('amd64', 'x86_64'):
             candidates = (['windows-x64-cuda13-acpp', 'windows-x64-cuda12-acpp'] if cuda_wanted else []) + (['windows-x64-vulkan-acpp'] if gpu_wanted else []) + ['windows-x64-cpu-acpp']
-        elif sys.platform == systems['WINDOWS'] and machine in ('arm64', 'aarch64'):
-            # Windows arm64 (Snapdragon): own builds only, Vulkan on a GPU device (Adreno), then the dotprod CPU build,
-            # then the ARMv8.0 one. An x64 Python under emulation reports AMD64 and takes the x64 packages above
-            candidates = (['windows-arm64-vulkan'] if gpu_wanted else []) + ['windows-arm64-cpu-v82', 'windows-arm64-cpu']
         elif sys.platform == systems['MACOS']:
             # own builds start on macOS 11, the official ones on 13.3. arm64: Metal (the same archive runs --backend
             # cpu). x86_64: Vulkan through MoltenVK (own build only), else CPU

@@ -57,7 +57,7 @@ set "STARTMENU_DIR=%APPDATA%\Microsoft\Windows\Start Menu\Programs\%APP_NAME%"
 set "STARTMENU_LNK=%STARTMENU_DIR%\%APP_NAME%.lnk"
 set "DESKTOP_LNK=%SAFE_USERPROFILE%\Desktop\%APP_NAME%.lnk"
 set "ARCH=%PROCESSOR_ARCHITECTURE%" & if defined PROCESSOR_ARCHITEW6432 set "ARCH=%PROCESSOR_ARCHITEW6432%"
-if /i "%ARCH%"=="ARM64" (set "PYTHON_ARCH=arm64") else if /i "%ARCH%"=="AMD64" (set "PYTHON_ARCH=amd64")
+if /i "%ARCH%"=="AMD64" (set "PYTHON_ARCH=amd64")
 set "MIN_PYTHON_VERSION=3.10"
 set "MAX_PYTHON_VERSION=3.12"
 set "PYTHON_VERSION=3.12"
@@ -94,12 +94,10 @@ set "PHONEMIZER_ESPEAK_LIBRARY=%SCOOP_HOME%\apps\espeak-ng\current\libespeak-ng.
 set "NODE_PATH=%SCOOP_HOME%\apps\nodejs\current"
 set "TESSDATA_PREFIX=%SAFE_SCRIPT_DIR%\models\tessdata"
 set "TESSDATA_BASE_URL=https://github.com/tesseract-ocr/tessdata_best/raw/main"
-:: on windows arm64 the main bucket only ships amd64 builds of ffmpeg/ffmpeg-shared (emulated)
-:: and scoop fails to even extract them there (null 7zip path) -> ffmpeg-shared-nightly from the
-:: versions bucket provides native winarm64 builds (BtbN FFmpeg-Builds) with the DLLs torchcodec
-:: loads. ffmpeg-nightly is the static one (-gpl.zip, no DLLs)
-call :resolve_ffmpeg_variant
-:: after resolve_ffmpeg_variant, which sets FFMPEG_PKG: before it ffmpeg was missing from the list, never installed
+:: the shared build of scoop: torchcodec loads its DLLs, the static one (ffmpeg) has none
+set "FFMPEG_PKG=ffmpeg-shared"
+set "FFMPEG_BIN=%SCOOP_HOME%\apps\%FFMPEG_PKG%\current\bin"
+:: after FFMPEG_PKG: before it ffmpeg was missing from the list, never installed
 set "HOST_PROGRAMS=cmake rustup calibre %FFMPEG_PKG% mediainfo nodejs espeak-ng sox tesseract"
 set "PATH=%UV_INSTALL_DIR%;%SCOOP_SHIMS%;%SCOOP_APPS%;%NODE_PATH%;%FFMPEG_BIN%;%PATH%"
 set "INSTALLED_LOG=%SAFE_SCRIPT_DIR%\.installed"
@@ -121,6 +119,10 @@ for /f "tokens=2,*" %%A in ('reg query "HKLM\SYSTEM\CurrentControlSet\Control\Se
 
 if "%ARCH%"=="X86" (
 	echo %ESC%[31m=============== Error: 32-bit architecture is not supported.%ESC%[0m
+	goto :failed
+)
+if /i "%ARCH%"=="ARM64" (
+	echo %ESC%[31m=============== Error: Windows ARM64 is not supported.%ESC%[0m
 	goto :failed
 )
 
@@ -487,7 +489,6 @@ if not "%missing_prog_array%"=="" (
 		)
 		if "%%p"=="!FFMPEG_PKG!" (
 			set "prog=ffmpeg"
-			call :resolve_ffmpeg_variant
 			if exist "!FFMPEG_BIN!\ffmpeg.exe" (
 				echo !PATH! | findstr /i /c:"!FFMPEG_BIN!" >nul 2>&1 || (
 					set "PATH=!FFMPEG_BIN!;!PATH!"
@@ -526,20 +527,8 @@ if exist "%_RUSTUP_DIR%\.cargo\bin\rustup.exe" where.exe /Q cargo >nul 2>&1 || s
 set "_RUSTUP_DIR="
 exit /b 0
 
-:resolve_ffmpeg_variant
-:: picks the scoop ffmpeg package matching the host architecture:
-:: amd64 -> ffmpeg-shared (main bucket) / arm64 -> ffmpeg-shared-nightly (versions bucket, native winarm64)
-if /i "%ARCH%"=="ARM64" (
-	set "FFMPEG_PKG=ffmpeg-shared-nightly"
-) else (
-	set "FFMPEG_PKG=ffmpeg-shared"
-)
-set "FFMPEG_BIN=%SCOOP_HOME%\apps\%FFMPEG_PKG%\current\bin"
-exit /b 0
-
 :check_ffmpeg_variant
 setlocal EnableDelayedExpansion
-call :resolve_ffmpeg_variant
 :: not ffmpeg_pkg: variable names ignore case, it would overwrite FFMPEG_PKG
 set "ffmpeg_build=none"
 set "tmp_file=%INSTALLED_LOG%.tmp"
@@ -549,14 +538,12 @@ if exist "%SCOOP_HOME%\apps\!FFMPEG_PKG!\current\bin\avcodec-*.dll" (
 	set "ffmpeg_build=static"
 ) else if exist "%SCOOP_HOME%\apps\ffmpeg\current\bin\ffmpeg.exe" (
 	set "ffmpeg_build=static"
-) else if exist "%SCOOP_HOME%\apps\ffmpeg-nightly\current\bin\ffmpeg.exe" (
-	set "ffmpeg_build=static"
 ) else (
 	call :check_other_ffmpeg
 )
 if "%ffmpeg_build%"=="static" (
 	echo Static ffmpeg detected, swapping to !FFMPEG_PKG!...
-	for %%a in (ffmpeg ffmpeg-shared ffmpeg-nightly ffmpeg-shared-nightly) do (
+	for %%a in (ffmpeg ffmpeg-shared) do (
 		if exist "%SCOOP_HOME%\apps\%%a\current" call scoop uninstall %%a >nul 2>&1
 	)
 	call scoop install !FFMPEG_PKG! || (echo [xx] install failed & exit /b 1)

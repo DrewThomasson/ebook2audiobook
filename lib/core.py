@@ -5446,20 +5446,19 @@ def cuda_arch_error()->str|None:
         return None
 
 def get_platform_package_prefixes()->tuple:
-    # the native server package names of this OS and architecture (zonos2 / zonos3 "packages"), as the engines pick
-    # them: an x64 Python under emulation on arm64 reports AMD64 and takes the x64 packages
+    # the native server package names of this OS and architecture (zonos2 / zonos3 "packages"), as the engines pick them
     arm = platform.machine().lower() in (archs['AARCH64'], archs['ARM64'])
     if sys.platform == systems['LINUX']:
         return ('linux-aarch64', 'jetson') if arm else ('linux-x64',)
     if sys.platform == systems['WINDOWS']:
-        return ('windows-arm64',) if arm else ('windows-x64',)
+        return ('windows-x64',)
     if sys.platform == systems['MACOS']:
         return ('macos-arm64',) if arm else ('macos-x86_64',)
     return ()
 
 def get_compatible_tts_engines(language:str)->list[str]:
     # the engines speaking language that this machine can run: one with native server packages (zonos2, zonos3) needs
-    # one of them on for this OS and architecture (Windows arm64: off until published), else it is not offered
+    # one of them on for this OS and architecture, else it is not offered
     prefixes = get_platform_package_prefixes()
     return [
         engine

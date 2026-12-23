@@ -108,9 +108,6 @@ default_py_pkg_url = 'https://github.com/ROBERT-MCDOWELL/py-pkg/releases/downloa
 torch_matrix = {
     # CPU
     "cpu":        {"os": list(systems.values()), "arch": list(archs.values()), "last": "2.14.1", "codec": "0.17.0"},
-    # CPU on Windows arm64, in place of the row above (below the matrix): py-pkg's +cpu wheels, PyTorch has no torchaudio
-    # nor torchcodec for it. py-pkg's torch workflow raises this row
-    "win-arm64-cpu": {"os": [systems['WINDOWS']], "arch": [archs['ARM64']], "last": "2.15.0", "codec": "1.0.0"},
     # CUDA
     "cu118":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.7.1",  "codec": ""},
     "cu121":     {"os": [systems['LINUX'],systems['WINDOWS']], "arch": [archs['X86_64'], archs['AMD64']], "last": "2.5.1",  "codec": ""},
@@ -159,9 +156,6 @@ torch_matrix = {
     # 2.16 or later has no Vulkan code in it. py-pkg's torch workflow raises this row
     "vulkan":    {"os": [systems['LINUX'], systems['WINDOWS'], systems['MACOS']], "arch": [archs['X86_64'], archs['AMD64'], archs['ARM64'], archs['AARCH64']], "last": "2.15.0", "codec": "1.0.0"}
 }
-# the device tag stays 'cpu' there, as everywhere: only its versions are its own
-if DEVICE_SYSTEM == systems['WINDOWS'] and platform.machine().lower() == archs['ARM64']:
-    torch_matrix['cpu'] = torch_matrix['win-arm64-cpu']
 
 torchaudio_max = '2.11.0'
 transformers_caps = {'2.4': '5.1', '2.5': '5.8', '2.6': '5.19'}
@@ -466,9 +460,8 @@ def get_cpu_flags()->set:
     elif sys.platform == systems['WINDOWS']:
         import ctypes
         present = ctypes.windll.kernel32.IsProcessorFeaturePresent
-        # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX2_INSTRUCTIONS_AVAILABLE 40 (AVX2 CPUs all have FMA, F16C, BMI2);
-        # arm64: PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE 43, the dot product, whose cores all have fp16 arithmetic too
-        cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set()) | ({'asimddp', 'asimdhp'} if present(43) else set())
+        # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX2_INSTRUCTIONS_AVAILABLE 40 (AVX2 CPUs all have FMA, F16C, BMI2)
+        cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set())
     numpy_core = sys.modules.get('numpy._core._multiarray_umath') or sys.modules.get('numpy.core._multiarray_umath')
     measured = getattr(numpy_core, '__cpu_features__', None) or {}
     cpu_flags |= {name for key, name in numpy_cpu_features.items() if measured.get(key)}
