@@ -200,7 +200,7 @@ def build_interface(args:dict)->gr.Blocks:
                                         gr_ebook_mode = gr.Dropdown(label='', elem_id='gr_ebook_mode', choices=[(legends['gr_ebook_mode_file'],ebook_modes['SINGLE']), (legends['gr_ebook_mode_directory'],ebook_modes['DIRECTORY']), (legends['gr_ebook_mode_text'],ebook_modes['TEXT'])], interactive=True, scale=1, min_width=130)
                                         with gr.Row(elem_id='gr_row_interlude'):
                                             gr_interlude_enabled = gr.Checkbox(label=legends['gr_interlude_enabled'], elem_id='gr_interlude_enabled', value=False, interactive=True, scale=1)
-                                            gr_interlude_model = gr.Dropdown(show_label=False, elem_id='gr_interlude_model', choices=[(name, model) for model, name in interlude_music_models.items()], type='value', value=default_interlude_model, interactive=True, scale=1, min_width=130)
+                                            gr_interlude_model = gr.Dropdown(show_label=False, elem_id='gr_interlude_model', choices=[(name, model) for model, name in interlude_music_models.items()], type='value', value=default_interlude_model, interactive=default_device != devices['CPU']['proc'], scale=1, min_width=130)
                                 with gr.Group(elem_id='gr_group_language', elem_classes=['gr-group']):
                                     gr_language_markdown = gr.Markdown(elem_id='gr_language_markdown', elem_classes=['gr-markdown'], value=legends['gr_language_markdown'])
                                     with gr.Row(elem_id='gr_row_language') as gr_row_language:
@@ -893,6 +893,7 @@ def build_interface(args:dict)->gr.Blocks:
                             elif session['ebook_mode'] == ebook_modes['TEXT']:
                                 enabled_convert_btn = True
                             outputs[outputs_enable_components.index(gr_convert_btn)] = gr.update(interactive=enabled_convert_btn)
+                            outputs[outputs_enable_components.index(gr_interlude_model)] = _update_gr_interlude_model(session_id)
                             # the conversion first spoke an eng voice in the XTTS language (core.py translate_session_voice()):
                             # the voice list offers it now, selected, the player plays it in that language
                             voice_list_update = _update_gr_voice_list(session_id)
@@ -1193,7 +1194,7 @@ def build_interface(args:dict)->gr.Blocks:
                             gr.update(value=session['ebook_mode']),
                             gr.update(value=bool(session['blocks_preview'])),
                             gr.update(value=bool(session.get('interlude_enabled', False))),
-                            gr.update(value=session['interlude_model']),
+                            _update_gr_interlude_model(session_id),
                             device_update,
                             gr.update(value=session['language']),
                             gr.update(value=translate_enabled_state),
@@ -2932,6 +2933,23 @@ def build_interface(args:dict)->gr.Blocks:
                     exception_alert(session_id, error)
                 return gr.update()
 
+            def _update_gr_interlude_model(session_id:str)->dict:
+                try:
+                    session = context.get_session(session_id)
+                    if session and session.get('id', False):
+                        # AudioCraft only on CPU, no choice to make there (Magenta is twice as slow, see conf_interlude.py)
+                        enabled = session['device'] != devices['CPU']['proc']
+                        if not enabled:
+                            if session['interlude_model'] == 'magenta':
+                                msg = legends['msg_interlude_magenta_fallback'].format(error=session['device'].upper())
+                                show_alert(session_id, {'type': 'warning', 'msg': msg})
+                            session['interlude_model'] = 'audiocraft'
+                        return gr.update(value=session['interlude_model'], interactive=enabled)
+                except Exception as e:
+                    error = f'_update_gr_interlude_model(): {e}!'
+                    exception_alert(session_id, error)
+                return gr.update()
+
             def _update_gr_custom_model_list(session_id:str)->dict:
                 try:
                     nonlocal models
@@ -2972,13 +2990,14 @@ def build_interface(args:dict)->gr.Blocks:
                     exception_alert(session_id, error)
                 return gr.update()
 
-            def _change_gr_device(session_id:str, selected:str, voice:str|None)->None:
+            def _change_gr_device(session_id:str, selected:str, voice:str|None)->dict:
                 session = context.get_session(session_id)
                 if session and session.get('id', False):
                     if session.get('device') != selected:
                         session['device'] = selected
                         alert_vc_cpu(session_id, session, voice)
-                return
+                # the device may already be the session's (_update_gr_device_list() switched it): the music model follows anyway
+                return _update_gr_interlude_model(session_id)
 
             def _change_gr_language(session_id:str, selected:str)->tuple:
                 session = context.get_session(session_id)
@@ -4487,7 +4506,7 @@ def build_interface(args:dict)->gr.Blocks:
             gr_device.change(
                 fn=_change_gr_device,
                 inputs=[gr_session, gr_device, gr_voice_list],
-                outputs=None
+                outputs=[gr_interlude_model]
             )
             gr_language.change(
                 fn=_change_gr_language,
