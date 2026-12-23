@@ -10,7 +10,9 @@
 # Pull requests merged while a chain is running wait for its end, then one chain runs for all of them (the last merge).
 # Secret COPILOT_TOKEN: fine-grained token of a user with a Copilot plan, "Pull requests" write permission on this
 # repository. The review is billed to that user. Without it the review is requested with the workflow's own token.
-# No Copilot quota left is the one failure that does not stop the chain: it goes on without a review.
+# Copilot stops the chain only when it found something to fix: a conversation it opened on the pull request, neither
+# resolved nor outdated. Fix it in a new pull request, or resolve the conversation and "Re-run failed jobs". Without a
+# review (quota, no Copilot plan, Copilot error) nothing is found: a warning, and the chain goes on.
 # Runs only in DrewThomasson/ebook2audiobook: in a fork it is skipped.
 # No marketplace actions used here.
 
@@ -75,14 +77,14 @@ jobs:
         run: |
           PR_API="repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}"
 
-          # last Copilot review: <id> <reviewed commit> <ok|quota|failed>, empty if there is none
-          # (out of quota or on an error, Copilot posts a review that only says so)
+          # last Copilot review: <id> <reviewed commit> <ok|failed>, empty if there is none
+          # (out of quota or on an error, Copilot posts a review that only says it was unable to)
           last_review() {
-            gh api --paginate "${PR_API}/reviews?per_page=100" --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | "\(.id) \(.commit_id) \((.body // "") | if test("unable to review[^.]*(quota|budget)"; "i") then "quota" elif test("encountered an error and was unable to review"; "i") then "failed" else "ok" end)"' | tail -n 1
+            gh api --paginate "${PR_API}/reviews?per_page=100" --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | "\(.id) \(.commit_id) \(if ((.body // "") | test("unable to review this pull request"; "i")) then "failed" else "ok" end)"' | tail -n 1
           }
 
-          no_quota() {
-            echo "::warning::No Copilot quota left to review #${PR_NUMBER}, the chain goes on without its review"
+          no_review() {
+            echo "::warning::No Copilot review of #${PR_NUMBER}, the chain goes on without it: $1"
             exit 0
           }
 
@@ -96,12 +98,8 @@ jobs:
 
           if ! ANSWER="$(GH_TOKEN="$COPILOT_TOKEN" gh api -X POST "${PR_API}/copilot-code-review" -H 'X-GitHub-Api-Version: 2026-03-10' 2>&1)"; then
             echo "$ANSWER"
-            [[ "$ANSWER" == *"NO_QUOTA_REMAINING"* ]] && no_quota
             # 409: a review is already on its way, wait for it
-            if [[ "$ANSWER" != *"HTTP 409"* ]]; then
-              echo "::error::Copilot code review of #${PR_NUMBER} refused, see the log for the reason (Copilot plan of the COPILOT_TOKEN user, token permission)"
-              exit 1
-            fi
+            [[ "$ANSWER" == *"HTTP 409"* ]] || no_review "request refused, see the log for the reason (quota or Copilot plan of the COPILOT_TOKEN user, token permission)"
           fi
 
           # 40 minutes, the longest reviews so far took 12
@@ -111,14 +109,32 @@ jobs:
             read -r NEW_ID _ NEW_STATE <<< "$LAST"
             if [ -n "$NEW_ID" ] && [ "$NEW_ID" != "$LAST_ID" ]; then
               echo "::notice::https://github.com/${GITHUB_REPOSITORY}/pull/${PR_NUMBER}#pullrequestreview-${NEW_ID}"
-              [ "$NEW_STATE" = "ok" ] && exit 0
-              [ "$NEW_STATE" = "quota" ] && no_quota
-              echo "::error::Copilot could not review #${PR_NUMBER}"
-              exit 1
+              [ "$NEW_STATE" = "ok" ] || no_review "Copilot was unable to review it"
+              exit 0
             fi
           done
-          echo "::error::No Copilot review of #${PR_NUMBER} after 40 minutes"
-          exit 1
+          no_review "no answer after 40 minutes"
+
+      # also without a new review: what an earlier one found on the pull request may still be to fix
+      - name: Stop if Copilot found something to fix
+        run: |
+          # shellcheck disable=SC2016 # the $ are GraphQL variables
+          QUERY='query($owner: String!, $name: String!, $number: Int!) {
+            repository(owner: $owner, name: $name) {
+              pullRequest(number: $number) {
+                reviewThreads(first: 100) {
+                  nodes { isResolved isOutdated path line comments(first: 1) { nodes { url author { login } } } }
+                }
+              }
+            }
+          }'
+          FOUND="$(gh api graphql -f query="$QUERY" -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F number="$PR_NUMBER" --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select((.isResolved or .isOutdated) | not) | . + .comments.nodes[0] | select((.author.login // "") | test("^copilot"; "i")) | "\(.path):\(.line) \(.url)"')"
+          if [ -n "$FOUND" ]; then
+            echo "$FOUND"
+            echo "::error::Copilot found $(wc -l <<< "$FOUND" | tr -d ' ') thing(s) to fix in #${PR_NUMBER}, see the log. Fix them in a new pull request, or resolve their conversations and re-run the failed jobs"
+            exit 1
+          fi
+          echo "::notice::Copilot has nothing to fix in #${PR_NUMBER}"
 
   legends:
     name: Sync legends translations
