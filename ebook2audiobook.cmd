@@ -95,9 +95,9 @@ set "NODE_PATH=%SCOOP_HOME%\apps\nodejs\current"
 set "TESSDATA_PREFIX=%SAFE_SCRIPT_DIR%\models\tessdata"
 set "TESSDATA_BASE_URL=https://github.com/tesseract-ocr/tessdata_best/raw/main"
 :: on windows arm64 the main bucket only ships amd64 builds of ffmpeg/ffmpeg-shared (emulated)
-:: and scoop fails to even extract them there (null 7zip path) -> ffmpeg-nightly from the
-:: versions bucket provides native winarm64 builds (BtbN FFmpeg-Builds). Static ones (-gpl.zip, no DLLs):
-:: e2a only needs the executables in bin
+:: and scoop fails to even extract them there (null 7zip path) -> ffmpeg-shared-nightly from the
+:: versions bucket provides native winarm64 builds (BtbN FFmpeg-Builds) with the DLLs torchcodec
+:: loads. ffmpeg-nightly is the static one (-gpl.zip, no DLLs)
 call :resolve_ffmpeg_variant
 set "PATH=%UV_INSTALL_DIR%;%SCOOP_SHIMS%;%SCOOP_APPS%;%NODE_PATH%;%FFMPEG_BIN%;%PATH%"
 set "INSTALLED_LOG=%SAFE_SCRIPT_DIR%\.installed"
@@ -531,9 +531,9 @@ exit /b 0
 
 :resolve_ffmpeg_variant
 :: picks the scoop ffmpeg package matching the host architecture:
-:: amd64 -> ffmpeg-shared (main bucket) / arm64 -> ffmpeg-nightly (versions bucket, native winarm64)
+:: amd64 -> ffmpeg-shared (main bucket) / arm64 -> ffmpeg-shared-nightly (versions bucket, native winarm64)
 if /i "%ARCH%"=="ARM64" (
-	set "FFMPEG_PKG=ffmpeg-nightly"
+	set "FFMPEG_PKG=ffmpeg-shared-nightly"
 ) else (
 	set "FFMPEG_PKG=ffmpeg-shared"
 )
@@ -551,13 +551,15 @@ if exist "%SCOOP_HOME%\apps\!FFMPEG_PKG!\current\bin\avcodec-*.dll" (
 	set "ffmpeg_pkg=static"
 ) else if exist "%SCOOP_HOME%\apps\ffmpeg\current\bin\ffmpeg.exe" (
 	set "ffmpeg_pkg=static"
+) else if exist "%SCOOP_HOME%\apps\ffmpeg-nightly\current\bin\ffmpeg.exe" (
+	set "ffmpeg_pkg=static"
 ) else (
 	endlocal
 	exit /b 0
 )
 if "%ffmpeg_pkg%"=="static" (
 	echo Static ffmpeg detected, swapping to !FFMPEG_PKG!...
-	for %%a in (ffmpeg ffmpeg-shared ffmpeg-nightly) do (
+	for %%a in (ffmpeg ffmpeg-shared ffmpeg-nightly ffmpeg-shared-nightly) do (
 		if exist "%SCOOP_HOME%\apps\%%a\current" call scoop uninstall %%a >nul 2>&1
 	)
 	call scoop install !FFMPEG_PKG! || (echo [xx] install failed & exit /b 1)

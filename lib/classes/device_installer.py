@@ -601,14 +601,15 @@ class DeviceInstaller():
         return None
 
     def vulkan_wheels_ok(self, py:tuple, plat:str)->bool:
-        # the +vulkan torch / torchaudio (and torchcodec on macOS) wheels exist on py-pkg for this Python and platform
+        # the +vulkan torch / torchaudio (and torchcodec on macOS and Windows arm64) wheels exist on py-pkg for this
+        # Python and platform
         # (e.g. (3, 12), 'manylinux_2_28_x86_64'), whichever way they are named (py_pkg_wheel_url)
         entry = torch_matrix.get(devices['VULKAN']['proc'])
         if not entry:
             return False
         torch_ver = entry['last']
         wheels = [('torch', torch_ver), ('torchaudio', self.torchaudio_version(torch_ver))]
-        if plat.startswith('macosx') and entry.get('codec'):
+        if (plat.startswith('macosx') or plat == f"win_{archs['ARM64']}") and entry.get('codec'):
             wheels.append(('torchcodec', entry['codec']))
         for pkg, release in wheels:
             if not self.py_pkg_wheel_url(pkg, release, devices['VULKAN']['proc'], py, plat):
@@ -3715,6 +3716,15 @@ class DeviceInstaller():
                 return installed_tag == wheel_tag or (installed_tag is not None and installed_tag.startswith(f'{wheel_tag}-'))
             return installed_tag == tag
 
+        def _py_pkg_torchcodec()->bool:
+            # py-pkg's own torchcodec, with the row's tag: jetson7 (torch >= 2.9, no aarch64 torchcodec on PyPI, built like
+            # torch/torchaudio), macOS's +vulkan one, and every row on Windows arm64: neither PyPI nor the PyTorch indexes
+            # (stable, nightly) carry a torchcodec for it
+            name = device_info['name']
+            if self.system == systems['WINDOWS']:
+                return device_info['arch'] == archs['ARM64']
+            return name == devices['JETSON']['proc'] or (name == devices['VULKAN']['proc'] and self.system == systems['MACOS'])
+
         def _cpu_torchcodec():
             # the CPU torchcodec ('+cpu', from the cpu index) where the device's index has none, or only one its torch
             # cannot load: e2a only decodes audio with it (torchaudio.load). ROCm, Vulkan (macOS: py-pkg's +vulkan
@@ -3748,10 +3758,9 @@ class DeviceInstaller():
             tag_dir = 'cpu' if device_info['name'] == devices['MPS']['proc'] else tag
             py_major, py_minor = device_info['pyvenv']
             tag_py = f'cp{py_major}{py_minor}'
-            if device_info['name'] == devices['JETSON']['proc'] or (device_info['name'] == devices['VULKAN']['proc'] and self.system == systems['MACOS']):
-                # py-pkg's own builds: jetson7 (torch >= 2.9, no aarch64 torchcodec on PyPI, built like torch/torchaudio)
-                # and macOS's +vulkan one. Named for its Python or py3-none (py_pkg_wheel_url); none found or no answer:
-                # the Python's name, uv's error then says what is missing
+            if _py_pkg_torchcodec():
+                # named for its Python or py3-none (py_pkg_wheel_url); none found or no answer: the Python's name, uv's
+                # error then says what is missing
                 torchcodec_wheel_url = self.py_pkg_wheel_url('torchcodec', torchcodec_version_matrix, tag, (py_major, py_minor), f'{os_env}_{arch}') or f"{default_py_pkg_url}/torchcodec/torchcodec-{torchcodec_version_matrix}%2B{tag}-{tag_py}-{tag_py}-{os_env}_{arch}.whl"
                 rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchcodec_wheel_url))
             else:
