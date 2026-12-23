@@ -16,7 +16,7 @@
 # torch.hub) or whisper (faster-whisper): e2a's voice files are already cleaned and trimmed, so the clip is cut in pieces
 # of about ref_split seconds, as split_audio_vad does, and extract_se averages their embeddings
 import os, sys, stat, json, types, shutil, hashlib, argparse, importlib.util, importlib.machinery, faulthandler
-from worker_helpers import stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
+from worker_helpers import exit_on_sigint, stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
 
 def nltk_data_private(nltk_data:str|None)->bool:
     # nltk >= 3.10 reads a data folder only when no other account can write to it: owner (or root) and no group or
@@ -39,6 +39,7 @@ def nltk_data_private(nltk_data:str|None)->bool:
     return fixed
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # melo's japanese frontend opens pdb on a reading it cannot parse: it meets EOF instead (worker_helpers.py)
     requests = stdin_to_devnull()

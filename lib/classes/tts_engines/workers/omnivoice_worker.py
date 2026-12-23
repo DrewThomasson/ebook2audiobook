@@ -9,9 +9,10 @@
 #             {"ok": false, "error": "...", "oom": bool}
 #   EOF on stdin -> exit 0 (that is how e2a unloads the model and frees its VRAM)
 import os, sys, json, argparse, hashlib, shutil, gc, faulthandler
-from worker_helpers import stdout_to_stderr, torch_shims
+from worker_helpers import exit_on_sigint, stdout_to_stderr, torch_shims
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()

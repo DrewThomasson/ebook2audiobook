@@ -13,9 +13,10 @@
 # Upstream's SparkTTS.inference (cli/SparkTTS.py), voice cloning prompt and token layout unchanged, with the reference
 # tokenized once per voice instead of at every sentence and the LLM loaded in the device's dtype instead of fp32
 import os, sys, re, json, argparse, hashlib, gc, faulthandler
-from worker_helpers import stdout_to_stderr, torch_shims, mps_conv_on_cpu
+from worker_helpers import exit_on_sigint, stdout_to_stderr, torch_shims, mps_conv_on_cpu
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()

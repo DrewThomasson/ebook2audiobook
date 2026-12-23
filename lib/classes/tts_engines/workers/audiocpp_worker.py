@@ -25,7 +25,7 @@
 #   EOF on stdin -> the server is stopped, exit 0
 import io, os, sys, re, json, time, wave, math, array, base64, shutil, signal, socket, argparse, platform, tempfile, threading, subprocess
 import urllib.request, urllib.error
-from worker_helpers import stdout_to_stderr
+from worker_helpers import exit_on_sigint, stdout_to_stderr
 
 # a native abort prints its cause first, then a backtrace: glibc's "<binary>(+0x2b72dc) [0x61b9153e82dc]" frames, or gdb's
 # ("#3  0x... in ...", "[New LWP ...]") when ggml finds gdb. Frames go to e2a's log only: the error tail kept the last
@@ -55,6 +55,7 @@ def exit_label(code:int|None)->str:
     return str(code)
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     parser = argparse.ArgumentParser()
     parser.add_argument('--server', required=True)

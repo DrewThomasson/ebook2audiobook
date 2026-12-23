@@ -512,17 +512,47 @@ span[data-testid="block-info"] {
 }
 #gr_row_ebook_mode {
 	display: flex !important;
+	align-items: stretch !important;
+}
+/* two halves side by side: chapters preview + source, music interlude + its model. Without the room for both, the second
+   half goes to the next line as a whole: the checkbox and its music model always stay on the same line */
+#gr_row_ebook_mode > .form, #gr_row_interlude {
+	flex: 1 1 0 !important;
+	min-width: min(100%, 280px) !important;
+}
+#gr_row_interlude, #gr_row_interlude > .form {
+	flex-wrap: nowrap !important;
+	align-items: stretch !important;
+}
+/* every cell as high as the row, centered, when a label takes two lines */
+#gr_blocks_preview, #gr_interlude_enabled {
+	display: flex !important;
 	align-items: center !important;
+	align-self: stretch !important;
+	margin-top: 0 !important;
+	margin-bottom: 0 !important;
+	overflow: visible !important;
+	padding: 20px 0 20px 10px !important;
 }
+#gr_ebook_mode, #gr_interlude_model {
+	display: flex !important;
+	flex-direction: column !important;
+	justify-content: center !important;
+}
+#gr_ebook_mode > .container, #gr_interlude_model > .container {
+	height: auto !important;
+}
+/* checkbox and label on the right, against the music model */
 #gr_interlude_enabled {
-	align-self: center !important; 
-	overflow: visible !important;
-	padding: 20px 0 20px 10px !important;
+	justify-content: flex-end !important;
+	padding-right: 10px !important;
 }
-#gr_blocks_preview {
-	align-self: center !important;
-	overflow: visible !important;
-	padding: 20px 0 20px 10px !important;
+/* small phones: the name of the music model ran under its arrow */
+@media (max-width: 400px) {
+	#gr_interlude_model {
+		padding-left: 4px !important;
+		padding-right: 4px !important;
+	}
 }
 /* gradio gives them min-width 0: on a narrow row they clipped their label instead of wrapping to the next line.
    min-content: at least their longest word, in any ui language (Kapitelvorschau, Zwischenspiel...) */

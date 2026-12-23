@@ -19,9 +19,10 @@
 # at every sentence. A voice it cannot clone (no English or Chinese speech in it) is refused: e2a stops there
 import os, sys, re, json, argparse, hashlib, gc, logging, faulthandler
 from typing import Callable
-from worker_helpers import stdout_to_stderr, torch_shims
+from worker_helpers import exit_on_sigint, stdout_to_stderr, torch_shims
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()

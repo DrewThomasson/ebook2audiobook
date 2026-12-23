@@ -15,7 +15,7 @@
 #   family tiny: KittenTTS2Tiny (mini / nano / pico), ONNX on cpu or its fp32 weights in torch on cuda. "speaker" only:
 #     e2a converts the output to a voice file itself (default_vc_model)
 import os, sys, json, argparse, hashlib, gc, faulthandler
-from worker_helpers import stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
+from worker_helpers import exit_on_sigint, stdout_to_stderr, stdin_to_devnull, torch_shims, mps_conv_on_cpu
 
 def plain_folder(repo:str, local_dir:str, marker:str, patterns:list)->None:
     # plain-folder downloads (local_dir): the HF cache layout symlinks, and huggingface_hub's symlink probe races under
@@ -37,6 +37,7 @@ def read_config(repo:str, local_dir:str)->dict:
         return json.load(f)
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     requests = stdin_to_devnull()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
