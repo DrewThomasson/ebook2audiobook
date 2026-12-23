@@ -3960,8 +3960,9 @@ class DeviceInstaller():
                                 subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', torchaudio_pkg))
                                 subprocess.check_call(self._uv_pip('install', '--no-cache', 'scikit-learn'))
                                 subprocess.check_call(self._uv_pip('install', '--no-cache', 'scipy'))
-                            elif device_info['name'] == devices['VULKAN']['proc']:
-                                # +vulkan torch / torchaudio from py-pkg (build-torch-vulkan.sh / .cmd). torchaudio named for
+                            elif device_info['name'] == devices['VULKAN']['proc'] or (self.system == systems['WINDOWS'] and arch == archs['ARM64']):
+                                # +vulkan torch / torchaudio from py-pkg (build-torch-vulkan.sh / .cmd), and on Windows arm64
+                                # every row's, +cpu too: the PyTorch indexes have no torchaudio for it. torchaudio named for
                                 # its Python or py3-none (py_pkg_wheel_url: PyTorch's own is py3-none from 2.11.1 on); none
                                 # found or no answer: the Python's name, uv's error then says what is missing
                                 url = default_py_pkg_url
