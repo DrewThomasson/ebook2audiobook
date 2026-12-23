@@ -1,7 +1,9 @@
 # .github/workflows/PyPI-Publish.yml
 # Publishes the pip/pipx package (the bootstrap in tools/pip_bootstrap plus the app files, see setup.py) to PyPI
-# when a release is published, by hand (Actions > PyPI Publish > Run workflow, at the branch or tag to publish), or for
-# each pull request merged into main: PR-Merged.yml starts it with the commit its E2A Test passed on.
+# once E2A Test is successful, always with the commit it tested:
+#   - for a release or a manual E2A Test on main. Not on another branch: a version sent to PyPI can't be taken back
+#   - for each pull request merged into main, started by PR-Merged.yml
+# or by hand (Actions > PyPI Publish > Run workflow, at the branch or tag to publish).
 # PyPI trusted publishing: no token is stored anywhere, the job trades its GitHub OIDC token for a PyPI token
 # valid 15 minutes. Set up once on pypi.org, project ebook2audiobook > Publishing > Add a new publisher > GitHub:
 #   owner DrewThomasson, repository ebook2audiobook, workflow PyPI-Publish.yml, environment pypi
@@ -12,9 +14,10 @@
 name: PyPI Publish
 
 on:
-  release:
+  workflow_run:
+    workflows: ["E2A Test"]
     types:
-      - published
+      - completed
   workflow_dispatch:
     inputs:
       sha:
@@ -30,7 +33,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'DrewThomasson/ebook2audiobook'
+    if: ${{ github.repository == 'DrewThomasson/ebook2audiobook' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'release' || github.event.workflow_run.head_branch == github.event.repository.default_branch))) }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -38,7 +41,7 @@ jobs:
       id-token: write
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PUBLISH_SHA: ${{ inputs.sha || github.sha }}
+      PUBLISH_SHA: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Checkout (manual, no actions)
         run: |
