@@ -19,6 +19,8 @@ on:
 
 jobs:
   check-space:
+    # after Docker Build only when it is successful: "completed" also covers a failed one, and one skipped because E2A Test failed
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       is_running: ${{ steps.check-status.outputs.is_running }}
