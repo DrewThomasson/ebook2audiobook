@@ -51,7 +51,7 @@ from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
 from lib.classes.models_storage import disk_full, models_retry, models_used, stanza_dir
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
-from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, XttsVoiceConverter
+from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, out_of_memory, XttsVoiceConverter
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
@@ -275,6 +275,7 @@ class SessionContext:
             "ebook_mode": ebook_modes['SINGLE'],
             "blocks_preview": False,
             "interlude_enabled": False,
+            "interlude_model": default_interlude_model,
             "device": default_device,
             "tts_engine": default_tts_engine,
             "fine_tuned": default_fine_tuned,
@@ -4177,9 +4178,11 @@ def generate_interludes(session_id:str)->None:
             session['device'],
             2 if session['output_channel'] == 'stereo' else 1,
             progress_bar if session['is_gui_process'] else None,
-            session['script_mode']
+            session['script_mode'],
+            session['interlude_model'],
+            session_id
         )
-        msg = f"Generating {len(positions) + 1} interludes via {' / '.join(generator.music_models.values())}..."
+        msg = f"Generating {len(positions) + 1} interludes via {interlude_music_models[generator.music_model]}..."
         show_alert(session_id, {'type': 'info', 'msg': msg})
         # book genre: detected once from the metadata and the opening pages, then kept in book_genre.json so every
         # run of this book uses the same one. Set "genre" there to one of the "available" values to force another
@@ -4357,10 +4360,9 @@ def convert_chapters2audio(session_id:str)->bool:
             # a worker process, or for a worker that only reports its exit code, the models drive left nearly full
             if disk_full(e, models_dir):
                 session['tts_init_error'] = legends['error_disk_full_models'].format(dir=models_dir)
-            # out of memory while loading the model, in e2a or in a worker process (its error text comes back): the
-            # CUDA/ROCm/XPU allocators, cuDNN/cuBLAS workspaces, the CPU allocator. On a Jetson the GPU allocates from
-            # the RAM the CPU uses too (NvMap), so the advice is not the same
-            elif re.search(r'out of memory|OutOfMemoryError|MemoryError|can.t allocate memory|CUDNN_STATUS_ALLOC_FAILED|CUBLAS_STATUS_ALLOC_FAILED|hipErrorOutOfMemory|OUT_OF_DEVICE_MEMORY|NvMapMemAlloc', session['tts_init_error'], re.IGNORECASE):
+            # out of memory while loading the model, in e2a or in a worker process (its error text comes back). On a Jetson
+            # the GPU allocates from the RAM the CPU uses too (NvMap), so the advice is not the same
+            elif out_of_memory(session['tts_init_error']):
                 if session['device'] == devices['JETSON']['proc']:
                     legend = 'error_out_of_memory_jetson'
                 elif session['device'] == devices['CPU']['proc']:
@@ -5657,6 +5659,7 @@ def convert_ebook(args:dict)->tuple:
             session['is_gui_process'] = bool(args['is_gui_process'])
             session['blocks_preview'] = bool(args['blocks_preview']) if args.get('blocks_preview') else False
             session['interlude_enabled'] = bool(args.get('interlude_enabled', False))
+            session['interlude_model'] = args.get('interlude_model') if args.get('interlude_model') in interlude_music_models else default_interlude_model
             session['device'] = str(args['device'])
             session['language'] = str(args['language'])
             session['language_iso1'] = args.get('language_iso1') or ''
@@ -6486,11 +6489,13 @@ def translate_session_voice(session_id:str)->str|None:
             session['voice_map'] = {ebook: (translated if ebook_voice == voice else ebook_voice) for ebook, ebook_voice in voice_map.items()}
     return None
 
-def cleanup_models_cache()->None:
+def cleanup_models_cache(session_id:str|None=None)->None:
+    # frees the models no session uses. session_id: this one is done with its own (TTS engine, voice conversion, stanza), they
+    # go too unless another session has the same
     try:
         active_models = {
             cache
-            for session in context.sessions.values()
+            for key, session in context.sessions.items() if key != session_id
             for cache in (session.get('model_cache'), session.get('model_zs_cache'), session.get('stanza_cache'))
             if cache is not None
         }

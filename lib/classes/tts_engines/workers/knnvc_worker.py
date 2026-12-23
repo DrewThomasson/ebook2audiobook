@@ -19,9 +19,10 @@
 # sentence, its built-in voice ones included. Audio is read with soundfile, never torchaudio.load (torchcodec, see
 # components/sitecustomize.py)
 import os, sys, json, shutil, argparse, faulthandler
-from worker_helpers import stdout_to_stderr
+from worker_helpers import exit_on_sigint, stdout_to_stderr
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
