@@ -67,6 +67,10 @@ class InterludeGenerator:
         # the music model the user selected (a key of interlude_music_models). Magenta gives way to AudioCraft for the rest
         # of the run the first time it fails (generate_interlude())
         self.music_model = music_model if music_model in interlude_music_models else default_interlude_model
+        if self.device == 'cpu' and self.music_model != 'audiocraft':
+            # AudioCraft only on CPU: gradio offers nothing else there, this is for --interlude_model
+            self._alert(legends['msg_interlude_magenta_fallback'].format(error=self.device.upper()))
+            self.music_model = 'audiocraft'
         # Magenta's worker, a process of its own started at its first interlude: unload() stops it
         self.magenta = None
         # every map (moods, genres, languages...) lives in lib/conf_interlude.py
