@@ -2660,7 +2660,10 @@ class DeviceInstaller():
         # unidic: replaced by unidic-lite. fugashi prefers full unidic when
         # importable, but its dicdir is empty without 'python -m unidic download',
         # so a leftover install breaks Japanese TTS (mecabrc not found).
-        obsolete_packages = ['unidic']
+        # torchlib-xpu: Intel's empty metapackage, installed next to torchcodec-xpu until 26.12.24. It only lists
+        # Intel's plugins for the newest torch: since 0.7.0 fbgemm-xpu too, which wants torch 2.15 and which
+        # install_missing_dependencies() could not install next to the xpu row's 2.14.1.
+        obsolete_packages = ['unidic', 'torchlib-xpu']
         try:
             for pkg_name in obsolete_packages:
                 dicdir = None
@@ -3790,10 +3793,10 @@ class DeviceInstaller():
                 rc = subprocess.check_call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', self.release_range('torchcodec', torchcodec_version_matrix), '--index-url', f'{default_pytorch_url}/{torchcodec_url_tag}', '--extra-index-url', f'{default_pytorch_nightly_url}/{torchcodec_url_tag}', '--index-strategy', 'unsafe-best-match'))
                 stable_index['torchcodec'] = (f'torchcodec=={torchcodec_version_matrix}', f'{default_pytorch_url}/{torchcodec_url_tag}')
                 if device_info['name'] == devices['XPU']['proc'] and self.system == systems['LINUX']:
-                    # Intel's plugin (torchcodec-xpu, with torchlib-xpu) on top, from PyPI: Linux only, it
-                    # follows torchcodec's versions so it takes the same pin. It links the CPU build's
-                    # libtorchcodec_coreN.so, every symbol it needs is there
-                    rc = subprocess.call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', f'torchcodec-xpu=={torchcodec_version_matrix}', 'torchlib-xpu'))
+                    # Intel's plugin (torchcodec-xpu) on top, from PyPI: Linux only, it follows torchcodec's
+                    # versions so it takes the same pin. It links the CPU build's libtorchcodec_coreN.so, every
+                    # symbol it needs is there. Without torchlib-xpu, see remove_obsolete_packages()
+                    rc = subprocess.call(self._uv_pip('install', '--reinstall', '--no-cache', '--no-deps', f'torchcodec-xpu=={torchcodec_version_matrix}'))
             if rc == 0:
                 if not self.torchcodec_import_ok():
                     return 1
