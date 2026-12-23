@@ -543,21 +543,22 @@ exit /b 0
 :check_ffmpeg_variant
 setlocal EnableDelayedExpansion
 call :resolve_ffmpeg_variant
-set "ffmpeg_pkg=none"
+:: not ffmpeg_pkg: variable names ignore case, it would overwrite FFMPEG_PKG
+set "ffmpeg_build=none"
 set "tmp_file=%INSTALLED_LOG%.tmp"
 if exist "%SCOOP_HOME%\apps\!FFMPEG_PKG!\current\bin\avcodec-*.dll" (
-	set "ffmpeg_pkg=shared"
+	set "ffmpeg_build=shared"
 ) else if exist "%SCOOP_HOME%\apps\!FFMPEG_PKG!\current\bin\ffmpeg.exe" (
-	set "ffmpeg_pkg=static"
+	set "ffmpeg_build=static"
 ) else if exist "%SCOOP_HOME%\apps\ffmpeg\current\bin\ffmpeg.exe" (
-	set "ffmpeg_pkg=static"
+	set "ffmpeg_build=static"
 ) else if exist "%SCOOP_HOME%\apps\ffmpeg-nightly\current\bin\ffmpeg.exe" (
-	set "ffmpeg_pkg=static"
+	set "ffmpeg_build=static"
 ) else (
 	endlocal
 	exit /b 0
 )
-if "%ffmpeg_pkg%"=="static" (
+if "%ffmpeg_build%"=="static" (
 	echo Static ffmpeg detected, swapping to !FFMPEG_PKG!...
 	for %%a in (ffmpeg ffmpeg-shared ffmpeg-nightly ffmpeg-shared-nightly) do (
 		if exist "%SCOOP_HOME%\apps\%%a\current" call scoop uninstall %%a >nul 2>&1
