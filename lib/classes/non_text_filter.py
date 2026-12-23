@@ -66,6 +66,10 @@ class NonTextFilter:
         punctuation_list_set | {'\'', '-', '/', '%', '$', '&', '№'}
     )
 
+    # quotation and title marks, left out of the text density: around one or two characters (“是。”, 「え？」, 《家》。) they
+    # weighed more than the words and the sentence was dropped as non-prose. " and « » are already in _TEXT_PUNCT
+    _QUOTE_MARKS = frozenset('“”„‟‘’‚‛「」『』｢｣〝〞〟﹁﹂﹃﹄《》〈〉')
+
     _CHARS_REMOVE_RE = re.compile('[' + re.escape(''.join(chars_remove)) + ']')
     _EMOJI_RE        = re.compile('[' + ''.join(emojis_list) + ']')
 
@@ -134,7 +138,8 @@ class NonTextFilter:
         '''
         alpha_ratio : min text-like density per sentence (0..1)
         min_words   : drop sentences with fewer alnum words (or chars*2 in
-                      no-space scripts) than this
+                      no-space scripts) than this, unless they hold a letter
+                      and a hard punctuation (Ten? 你好。)
         aggressive  : also strip bare equations like 'x = y + 3'
         sml_pattern : compiled re.Pattern matching SML tags to preserve
         lang        : ISO-639-3 code, used for no-space-script handling and
@@ -294,7 +299,10 @@ class NonTextFilter:
             s = sent.strip() if sent else ''
             if not s:
                 continue
-            non_space = [c for c in s if not c.isspace()]
+            has_letter = any(c.isalpha() for c in s)
+            # a fragment without a letter (”?, ”—) keeps its marks in the density: still a stray one
+            marks = self._QUOTE_MARKS if has_letter else ()
+            non_space = [c for c in s if not c.isspace() and c not in marks]
             if not non_space:
                 continue
             text_chars = sum(
@@ -311,7 +319,10 @@ class NonTextFilter:
                     continue
                 if sum(1 for c in s
                        if c.isalnum() or self._is_mark(c)) < self.min_words * 2:
-                    continue
+                    # a short sentence is spoken like the single word below (你好。, はい。, 네.): only the ones without a
+                    # letter (lone digits, stray symbols) or without sentence-ending punctuation are noise
+                    if not (has_letter and any(c in hard for c in s)):
+                        continue
             else:
                 words = [w for w in re.split(r'\s+', s) if any(c.isalnum() for c in w)]
                 # SML placeholders (SMLZZ0ZZSML…) are not prose words
