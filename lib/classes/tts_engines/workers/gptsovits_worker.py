@@ -10,7 +10,7 @@
 #             {"ok": false, "error": "...", "oom": bool}
 #   EOF on stdin -> exit 0 (that is how e2a unloads the model and frees its VRAM)
 import os, sys, stat, json, shutil, argparse, hashlib, subprocess, faulthandler
-from worker_helpers import stdout_to_stderr, torch_shims, mps_conv_on_cpu
+from worker_helpers import exit_on_sigint, stdout_to_stderr, torch_shims, mps_conv_on_cpu
 
 def nltk_data_private(nltk_data:str|None)->bool:
     # nltk >= 3.10 reads a data folder only when no other account can write to it: owner (or root) and no group or
@@ -33,6 +33,7 @@ def nltk_data_private(nltk_data:str|None)->bool:
     return fixed
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()

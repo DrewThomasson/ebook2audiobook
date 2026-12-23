@@ -14,9 +14,10 @@
 # package's prompt format (engine_class.py _format_prompt) and token layout (decoder.py), decoded per sentence in one
 # pass instead of upstream's 28-token streaming window
 import os, sys, re, json, argparse, faulthandler
-from worker_helpers import stdout_to_stderr, torch_shims
+from worker_helpers import exit_on_sigint, stdout_to_stderr, torch_shims
 
 def main()->int:
+    exit_on_sigint()
     proto = stdout_to_stderr()
     # a native crash (SIGSEGV...) prints the python stack to stderr, which e2a shows in its log
     faulthandler.enable()
