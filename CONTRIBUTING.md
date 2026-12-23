@@ -209,14 +209,14 @@ error = legends['error_invalid_fine_tuned'].format(model=fine_tuned, models=list
 
 - Add or change keys **only in `lib/lang/legends_eng.py`**.
 - The [Sync legends translations](.github/workflows/Legends-i18n.yml) workflow translates the new or changed keys
-  into the other `legends_<iso3>.py` files automatically when the change reaches `main`.
+  into the other `legends_<iso3>.py` files automatically once your pull request is merged into `main`.
 - Keep `{placeholders}`, `--options`, file names and HTML tags intact: the translator protects them as is.
 - Native speakers are welcome to fix a translated legend directly in its `legends_<iso3>.py`.
 
 <a id="readme-and-translations"></a>
 ## README and Translations
 - Edit **only `README.md`** (English). The [Sync README translations](.github/workflows/Readme-i18n.yml) workflow
-  updates the 25 `readme/README_<iso3>.md` files when the change reaches `main`.
+  updates the 25 `readme/README_<iso3>.md` files once your pull request is merged into `main`.
 - Don't edit `tools/readme_i18n/baseline_README.md` or `tools/readme_i18n/cache.json` by hand: the sync
   manages them.
 - Fixes to a translation by a native speaker are welcome directly in its `readme/README_<iso3>.md`.
@@ -270,7 +270,11 @@ There is no unit test suite. Changes are validated by real conversions.
 - A change to text processing (splitting, numbers, SML tags) must be tested with at least one non-English language,
   ideally one with a non-Latin script.
 - The [E2A Test](.github/workflows/E2A-Test.yml) workflow runs headless conversions with several engines on a
-  self-hosted runner, on `main`, on releases and on demand. Your manual tests are what gets your PR reviewed.
+  self-hosted runner, after each pull request merged into `main`, on releases and on demand. Your manual tests are
+  what gets your PR reviewed.
+- A pull request merged into `main` starts the [PR Merged](.github/workflows/PR-Merged.yml) workflow: Copilot code
+  review, legends and README translations, E2A Test, PyPI Publish, Docker Build and Hugging Face Space, one after the
+  other. The first one that fails stops the chain.
 
 <a id="commit-messages"></a>
 ## Commit Messages

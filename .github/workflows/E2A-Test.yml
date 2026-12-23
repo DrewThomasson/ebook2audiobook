@@ -7,6 +7,14 @@ on:
         type: boolean
         description: 'Wipe & Re-Install E2A'
 
+  # chain of PR-Merged.yml
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        description: 'Commit to test'
+        required: true
+
   release:
     types:
       - published
@@ -80,7 +88,7 @@ jobs:
           HEAD_REF="${{ github.event.pull_request.head.ref }}"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
           HEAD_REPO_URL="${{ github.event.pull_request.head.repo.clone_url }}"
-          TRIGGER_SHA="${{ github.sha }}"
+          TRIGGER_SHA="${{ inputs.sha || github.sha }}"
           FRESH_CLONE=0
        
           echo "==> Event: ${{ github.event_name }}"

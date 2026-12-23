@@ -10,6 +10,8 @@ on:
         required: true
         default: 'drewThomasson/ebook2audiobook'
         type: string
+  # chain of PR-Merged.yml, once Docker Build has pushed the HuggingfaceSpace image
+  workflow_call:
   workflow_run:
     workflows: ["Docker Build"]
     types:

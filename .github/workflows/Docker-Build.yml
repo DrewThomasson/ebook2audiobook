@@ -7,6 +7,14 @@ on:
         type: boolean
         description: 'Wipe & Re-Install E2A'
 
+  # chain of PR-Merged.yml
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        description: 'Commit to build'
+        required: true
+
   # every successful E2A Test run (manual on any branch, or release) chains into Docker Build, it builds the tested commit
   workflow_run:
     workflows: ["E2A Test"]
@@ -15,7 +23,7 @@ on:
 
 jobs:
   DockerBuild:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || inputs.sha != '' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request') }}
     runs-on: [self-hosted, macos]
     steps:
 
@@ -35,7 +43,7 @@ jobs:
           HEAD_REF="${{ github.event.pull_request.head.ref }}"
           HEAD_SHA="${{ github.event.pull_request.head.sha }}"
           HEAD_REPO_URL="${{ github.event.pull_request.head.repo.clone_url }}"
-          TRIGGER_SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          TRIGGER_SHA="${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}"
       
           echo "==> Event: ${{ github.event_name }}"
           echo "==> Repo: $REPO_URL"
@@ -121,7 +129,13 @@ jobs:
 
       - name: Get Latest Release Tag
         run: |
-          TAG=$(curl -s https://api.github.com/repos/${{ github.repository }}/releases/latest | jq -r .tag_name)
+          if [ -n "${{ inputs.sha }}" ]; then
+            # chain of PR-Merged.yml: the release of a new version is published after it, the latest one is still the
+            # previous version, whose images must not be overwritten
+            TAG="v$(tr -d '[:space:]' < ~/E2ADockerBuild/ebook2audiobook/VERSION.txt)"
+          else
+            TAG=$(curl -s https://api.github.com/repos/${{ github.repository }}/releases/latest | jq -r .tag_name)
+          fi
           if [ -z "$TAG" ] || [ "$TAG" == "null" ]; then TAG="latest"; fi
           echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
 
