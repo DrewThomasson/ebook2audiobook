@@ -270,8 +270,8 @@ There is no unit test suite. Changes are validated by real conversions.
 - A change to text processing (splitting, numbers, SML tags) must be tested with at least one non-English language,
   ideally one with a non-Latin script.
 - The [E2A Test](.github/workflows/E2A-Test.yml) workflow runs headless conversions with several engines on a
-  self-hosted runner, after each pull request merged into `main`, on releases and on demand. Your manual tests are
-  what gets your PR reviewed.
+  self-hosted runner, after each pull request merged into `main` and on demand. Your manual tests are what gets your
+  PR reviewed.
 - A pull request merged into `main` starts the [PR Merged](.github/workflows/PR-Merged.yml) workflow: Copilot code
   review, legends and README translations, E2A Test, PyPI Publish, Docker Build and Hugging Face Space, one after the
   other. The first one that fails stops the chain.
