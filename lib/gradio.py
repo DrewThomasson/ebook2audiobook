@@ -2940,6 +2940,9 @@ def build_interface(args:dict)->gr.Blocks:
                         # AudioCraft only on CPU, no choice to make there (Magenta is twice as slow, see conf_interlude.py)
                         enabled = session['device'] != devices['CPU']['proc']
                         if not enabled:
+                            if session['interlude_model'] == 'magenta':
+                                msg = legends['msg_interlude_magenta_fallback'].format(error=session['device'].upper())
+                                show_alert(session_id, {'type': 'warning', 'msg': msg})
                             session['interlude_model'] = 'audiocraft'
                         return gr.update(value=session['interlude_model'], interactive=enabled)
                 except Exception as e:
