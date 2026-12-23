@@ -455,7 +455,7 @@ valence, arousal (-1 to 1).""")
     headless_optional_group.add_argument(cli_options[31], type=str, default='', help='Audiobookshelf library ID.')
     headless_optional_group.add_argument(cli_options[32], action='store_true', help='Add music before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py')
     headless_optional_group.add_argument(cli_options[41], type=str, default=default_interlude_model, choices=list(interlude_music_models.keys()), help=f"""(with --enable_interlude, optional) Music model of the interludes: audiocraft (MusicGen) or magenta (Magenta RealTime 3).
-Default is {default_interlude_model}. When magenta cannot run on this machine, audiocraft takes over.""")
+Default is {default_interlude_model}. When magenta cannot run on this machine, a warning says why and audiocraft takes over.""")
     headless_optional_group.add_argument(cli_options[33], action='version', version=f'ebook2audiobook version {prog_version}', help='Show the version of the script and exit')
 
     internal_group = parser.add_argument_group(argparse.SUPPRESS)

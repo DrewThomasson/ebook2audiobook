@@ -427,7 +427,7 @@ optional parameters:
   --enable_interlude    Add music before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py
   --interlude_model {audiocraft,magenta}
                         (with --enable_interlude, optional) Music model of the interludes: audiocraft (MusicGen) or magenta (Magenta RealTime 3).
-                            Default is audiocraft. When magenta cannot run on this machine, audiocraft takes over.
+                            Default is audiocraft. When magenta cannot run on this machine, a warning says why and audiocraft takes over.
   --version             Show the version of the script and exit
 
 Example usage:

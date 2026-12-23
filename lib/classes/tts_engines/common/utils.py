@@ -77,6 +77,15 @@ def gpu_fault_alert(device:str)->str|None:
         return None
     return legends['error_gpu_fault'].format(error=gpu_fault_state['error'], device=device.upper())
 
+# out of memory, of torch (CUDA/ROCm/XPU allocators, cuDNN/cuBLAS workspaces, the CPU allocator), of a Jetson's NvMap (torch
+# then often dies on its own NVML_SUCCESS assert) or of a native server (oom_marks of workers/audiocpp_worker.py, SIGKILL:
+# the kernel's OOM killer)
+out_of_memory_re = re.compile(r'out of memory|OutOfMemory|MemoryError|can.t allocate memory|failed to allocate|insufficient.memory|CUDNN_STATUS_ALLOC_FAILED|CUBLAS_STATUS_ALLOC_FAILED|OUT_?OF_?DEVICE_?MEMORY|NvMapMemAlloc|NVML_SUCCESS == r|-9 SIGKILL', re.IGNORECASE)
+
+def out_of_memory(error:Any)->bool:
+    # error: an exception or its text (the workers return theirs as text)
+    return out_of_memory_re.search(f'{type(error).__name__}: {error}') is not None
+
 class NonFiniteLogits(RuntimeError):
     # raised by TTSUtils._finite_logits_guard() in place of torch.multinomial()'s own check: a plain error that leaves
     # the GPU context of the process usable

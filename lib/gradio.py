@@ -2125,7 +2125,7 @@ def build_interface(args:dict)->gr.Blocks:
                                 msg = legends['msg_generating_interlude'].format(prompt=prompt)
                                 print(msg)
                                 progress_bar(0.0, desc=msg)
-                                generator = InterludeGenerator(session['device'], channels, progress_bar, session['script_mode'], session['interlude_model'])
+                                generator = InterludeGenerator(session['device'], channels, progress_bar, session['script_mode'], session['interlude_model'], session_id)
                                 if generator.generate_interlude(prompt, preview_file, duration=duration, samplerate=default_audio_proc_samplerate, desc='Interlude', is_cancelled=lambda: session['cancellation_requested']):
                                     session['audiobook_edit_preview'] = preview_file
                                     session['audiobook_edit_preview_text'] = prompt
