@@ -647,11 +647,10 @@ print(json.dumps(out))
                 cmd = ['powershell', '-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_VideoController | ForEach-Object { [string]$_.PNPDeviceID + '|' + $_.Name + ' | driver ' + $_.DriverVersion }"]
                 out = subprocess.run(cmd, capture_output=True, text=True, errors='replace', timeout=20).stdout
                 adapters = [line.strip().partition('|')[::2] for line in out.splitlines() if line.strip()]
-                # a GPU sits on PCI (ACPI: the Adreno of Windows arm64), a GPU without its driver too ("Microsoft Basic
-                # Display Adapter", worth seeing). Remote desktop and virtual display drivers (OrayIddDriver, RayLink,
-                # Parsec, RDP, Virtual Display Driver...) are ROOT\, SWD\, USB\ or VMBUS\ devices: left out, unless the
-                # machine has nothing else (a VM)
-                gpus = [desc.strip() for pnp, desc in adapters if pnp.upper().startswith(('PCI\\', 'ACPI\\'))] or [desc.strip() for pnp, desc in adapters]
+                # a GPU sits on PCI, a GPU without its driver too ("Microsoft Basic Display Adapter", worth seeing).
+                # Remote desktop and virtual display drivers (OrayIddDriver, RayLink, Parsec, RDP, Virtual Display
+                # Driver...) are ROOT\, SWD\, USB\ or VMBUS\ devices: left out, unless the machine has nothing else (a VM)
+                gpus = [desc.strip() for pnp, desc in adapters if pnp.upper().startswith('PCI\\')] or [desc.strip() for pnp, desc in adapters]
             elif sys.platform.startswith('linux'):
                 vendors = {'0x10de': 'NVIDIA', '0x1002': 'AMD', '0x8086': 'Intel'}
                 for card in sorted(glob.glob('/sys/class/drm/card*')):

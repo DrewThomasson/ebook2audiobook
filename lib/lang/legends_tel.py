@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{model} {device}పై లోడ్ అవుతోంది ({dtype})…',
     'msg_genre_detected': 'విరామాలు: {count} భాగాల నుండి పుస్తక శైలి {genre}గా గుర్తించబడింది ({score}, తర్వాత {genre2} {score2})',
     'msg_genre_unclear': 'విరామాలు: {count} భాగాల నుండి పుస్తక శైలి అస్పష్టం (ఉత్తమం {genre} {score}, తర్వాత {genre2} {score2}), తటస్థ వాయిద్యాలు ఉపయోగించబడతాయి',
+    'msg_interlude_magenta_fallback': 'ఇంటర్‌లూడ్‌లు: Magenta RealTime 3ని ఉపయోగించలేరు ({error}), MusicGen దాని స్థానంలో వస్తుంది',
     'msg_interlude_cancelled': '{desc} రద్దు చేయబడింది, ఏదీ సేవ్ కాలేదు',
     'msg_interlude_saved': 'విరామం {path}లో సేవ్ చేయబడింది',
     'error_interlude': 'విరామ లోపం: {e}',

@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{model} wird auf {device} geladen ({dtype})…',
     'msg_genre_detected': 'Zwischenspiele: Buchgenre erkannt als {genre} ({score}, dann {genre2} {score2}) aus {count} Auszügen',
     'msg_genre_unclear': 'Zwischenspiele: Buchgenre unklar (bestes {genre} {score}, dann {genre2} {score2}) aus {count} Auszügen, neutrale Instrumente werden verwendet',
+    'msg_interlude_magenta_fallback': 'Zwischenspiele: Magenta RealTime 3 kann nicht verwendet werden ({error}), MusicGen übernimmt',
     'msg_interlude_cancelled': '{desc} abgebrochen, nichts gespeichert',
     'msg_interlude_saved': 'Zwischenspiel gespeichert in {path}',
     'error_interlude': 'Zwischenspiel-Fehler: {e}',

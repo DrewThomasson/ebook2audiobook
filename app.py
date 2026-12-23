@@ -267,8 +267,6 @@ def kill_previous_instances(script_name: str):
 def register_dlls()->str|bool:
     candidates = [
         Path(os.environ['USERPROFILE']) / 'scoop' / 'apps' / 'ffmpeg-shared' / 'current' / 'bin',
-        # windows arm64 installs ffmpeg-nightly (native winarm64 shared build) instead of ffmpeg-shared
-        Path(os.environ['USERPROFILE']) / 'scoop' / 'apps' / 'ffmpeg-nightly' / 'current' / 'bin',
         Path(os.environ.get('PROGRAMFILES', r'C:\Program Files')) / 'ffmpeg' / 'bin',
         Path(os.environ.get('LOCALAPPDATA', '')) / 'Microsoft' / 'WinGet' / 'Links',
     ]
@@ -454,7 +452,7 @@ valence, arousal (-1 to 1).""")
     headless_optional_group.add_argument(cli_options[29], type=str, default='', help='Audiobookshelf server URL (e.g. http://localhost:13378).')
     headless_optional_group.add_argument(cli_options[30], type=str, default='', help='Audiobookshelf API token.')
     headless_optional_group.add_argument(cli_options[31], type=str, default='', help='Audiobookshelf library ID.')
-    headless_optional_group.add_argument(cli_options[32], action='store_true', help='Add MusicGen music before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py')
+    headless_optional_group.add_argument(cli_options[32], action='store_true', help='Add music (MusicGen, on a GPU also Magenta RealTime 3, one drawn at random each time) before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py')
     headless_optional_group.add_argument(cli_options[33], action='version', version=f'ebook2audiobook version {prog_version}', help='Show the version of the script and exit')
 
     internal_group = parser.add_argument_group(argparse.SUPPRESS)

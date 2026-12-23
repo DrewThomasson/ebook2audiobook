@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{model} {device}-এ লোড হচ্ছে ({dtype})…',
     'msg_genre_detected': 'বিরতি: {count}টি অংশ থেকে বইয়ের ধারা {genre} শনাক্ত হয়েছে ({score}, তারপর {genre2} {score2})',
     'msg_genre_unclear': 'বিরতি: {count}টি অংশ থেকে বইয়ের ধারা অস্পষ্ট (সেরা {genre} {score}, তারপর {genre2} {score2}), নিরপেক্ষ বাদ্যযন্ত্র ব্যবহার করা হবে',
+    'msg_interlude_magenta_fallback': 'ইন্টারল্যুড: Magenta RealTime 3 ব্যবহার করা যাবে না ({error}), MusicGen এর দায়িত্ব নেবে',
     'msg_interlude_cancelled': '{desc} বাতিল, কিছুই সংরক্ষিত হয়নি',
     'msg_interlude_saved': 'বিরতি {path}-এ সংরক্ষিত হয়েছে',
     'error_interlude': 'বিরতি ত্রুটি: {e}',

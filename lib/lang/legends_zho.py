@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '正在 {device} 上加载 {model}（{dtype}）…',
     'msg_genre_detected': '间奏：根据 {count} 个片段，检测到书籍类型为 {genre}（{score}，其次 {genre2} {score2}）',
     'msg_genre_unclear': '间奏：根据 {count} 个片段，书籍类型不明确（最佳 {genre} {score}，其次 {genre2} {score2}），将使用中性乐器',
+    'msg_interlude_magenta_fallback': '间奏：无法使用 Magenta RealTime 3（{error}），由 MusicGen 接管',
     'msg_interlude_cancelled': '{desc} 已取消，未保存任何内容',
     'msg_interlude_saved': '间奏已保存到 {path}',
     'error_interlude': '间奏错误：{e}',

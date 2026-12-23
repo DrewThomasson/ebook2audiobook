@@ -36,8 +36,9 @@ for /f "delims=" %%e in ('
 	cmd /c ""%PS_EXE%" %PS_ARGS% -Command "[char]27""
 ') do set "ESC=%%e"
 
-:: Capture all arguments into ARGS
-set "ARGS=%*"
+:: Capture all arguments into ARGS. No quotes around the assignment: they would pair with the ones of a quoted argument
+:: and leave its text bare, an ampersand in --text would then start a command
+set ARGS=%*
 set "NATIVE=native"
 set "BUILD_DOCKER=build_docker"
 set "FULL_DOCKER=full_docker"
@@ -56,7 +57,7 @@ set "STARTMENU_DIR=%APPDATA%\Microsoft\Windows\Start Menu\Programs\%APP_NAME%"
 set "STARTMENU_LNK=%STARTMENU_DIR%\%APP_NAME%.lnk"
 set "DESKTOP_LNK=%SAFE_USERPROFILE%\Desktop\%APP_NAME%.lnk"
 set "ARCH=%PROCESSOR_ARCHITECTURE%" & if defined PROCESSOR_ARCHITEW6432 set "ARCH=%PROCESSOR_ARCHITEW6432%"
-if /i "%ARCH%"=="ARM64" (set "PYTHON_ARCH=arm64") else if /i "%ARCH%"=="AMD64" (set "PYTHON_ARCH=amd64")
+if /i "%ARCH%"=="AMD64" (set "PYTHON_ARCH=amd64")
 set "MIN_PYTHON_VERSION=3.10"
 set "MAX_PYTHON_VERSION=3.12"
 set "PYTHON_VERSION=3.12"
@@ -66,7 +67,6 @@ set "PY_CMD=python"
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 set "CURRENT_ENV="
-set "HOST_PROGRAMS=cmake rustup calibre %FFMPEG_PKG% mediainfo nodejs espeak-ng sox tesseract"
 :: tesseract-ocr-[lang] and calibre are hardcoded in Dockerfile
 set "DOCKER_PROGRAMS=curl ffmpeg mediainfo nodejs espeak-ng sox tesseract-ocr"
 set "DOCKER_CALIBRE_INSTALLER_URL=https://download.calibre-ebook.com/linux-installer.sh"
@@ -94,16 +94,15 @@ set "PHONEMIZER_ESPEAK_LIBRARY=%SCOOP_HOME%\apps\espeak-ng\current\libespeak-ng.
 set "NODE_PATH=%SCOOP_HOME%\apps\nodejs\current"
 set "TESSDATA_PREFIX=%SAFE_SCRIPT_DIR%\models\tessdata"
 set "TESSDATA_BASE_URL=https://github.com/tesseract-ocr/tessdata_best/raw/main"
-:: on windows arm64 the main bucket only ships amd64 builds of ffmpeg/ffmpeg-shared (emulated)
-:: and scoop fails to even extract them there (null 7zip path) -> ffmpeg-nightly from the
-:: versions bucket provides native winarm64 builds (BtbN FFmpeg-Builds). Static ones (-gpl.zip, no DLLs):
-:: e2a only needs the executables in bin
-call :resolve_ffmpeg_variant
+:: the shared build of scoop: torchcodec loads its DLLs, the static one (ffmpeg) has none
+set "FFMPEG_PKG=ffmpeg-shared"
+set "FFMPEG_BIN=%SCOOP_HOME%\apps\%FFMPEG_PKG%\current\bin"
+:: after FFMPEG_PKG: before it ffmpeg was missing from the list, never installed
+set "HOST_PROGRAMS=cmake rustup calibre %FFMPEG_PKG% mediainfo nodejs espeak-ng sox tesseract"
 set "PATH=%UV_INSTALL_DIR%;%SCOOP_SHIMS%;%SCOOP_APPS%;%NODE_PATH%;%FFMPEG_BIN%;%PATH%"
 set "INSTALLED_LOG=%SAFE_SCRIPT_DIR%\.installed"
 set "UNINSTALLER=%SAFE_SCRIPT_DIR%\uninstall.cmd"
 set "BROWSER_HELPER=%SAFE_SCRIPT_DIR%\.bh.ps1"
-set "HEADLESS_FOUND=%ARGS:--headless=%"
 set "WSL_VERSION="
 set "DOCKER_IN_WSL=0"
 set "DOCKER_DESKTOP=0"
@@ -122,6 +121,10 @@ if "%ARCH%"=="X86" (
 	echo %ESC%[31m=============== Error: 32-bit architecture is not supported.%ESC%[0m
 	goto :failed
 )
+if /i "%ARCH%"=="ARM64" (
+	echo %ESC%[31m=============== Error: Windows ARM64 is not supported.%ESC%[0m
+	goto :failed
+)
 
 cd /d "%SAFE_SCRIPT_DIR%"
 
@@ -132,28 +135,23 @@ for /f "tokens=1* delims==" %%A in ('set arguments. 2^>nul') do set "%%A="
 
 :parse_args
 rem No setlocal here: arguments.* are set in the current scope so they reach :main
-rem without an endlocal tunnel. Indirect names are set via call set "…%%key%%…".
+rem without an endlocal tunnel. A value only expands between quotes: the one of --text can hold
+rem spaces, parentheses, ampersands, pipes or redirections
 if "%~1"=="" goto :parse_args_done
 set "arg=%~1"
-if "%arg:~0,2%"=="--" (
-	set "key=%arg:~2%"
-	if not "%~2"=="" (
-		echo %~2 | findstr "^--" >nul
-		if errorlevel 1 (
-			set "temp_val=%~2"
-			:: Use %%temp_val%% instead of !temp_val!
-			call set "arguments.%%key%%=%%temp_val%%"
-			shift
-			shift
-			goto parse_args
-		)
-	)
-	call set "arguments.%%key%%=true"
-	shift
-	goto parse_args
-)
 shift
-goto parse_args
+if not "%arg:~0,2%"=="--" goto :parse_args
+set "key=%arg:~2%"
+set "temp_val=%~1"
+if not defined temp_val goto :parse_args_flag
+if "%temp_val:~0,2%"=="--" goto :parse_args_flag
+set "arguments.%key%=%temp_val%"
+shift
+goto :parse_args
+
+:parse_args_flag
+set "arguments.%key%=true"
+goto :parse_args
 
 :parse_args_done
 if defined arguments.script_mode (
@@ -258,7 +256,8 @@ set "shortcut=%~1"
 exit /b
 
 :build_gui
-if /i not "%HEADLESS_FOUND%"=="%ARGS%" (
+:: every launch but --headless, as check_desktop_app in ebook2audiobook.command
+if /i not "%arguments.headless%"=="true" (
 	if not exist "%STARTMENU_DIR%" mkdir "%STARTMENU_DIR%"
 	if not exist "%STARTMENU_LNK%" (
 		call :make_shortcut "%STARTMENU_LNK%"
@@ -490,7 +489,6 @@ if not "%missing_prog_array%"=="" (
 		)
 		if "%%p"=="!FFMPEG_PKG!" (
 			set "prog=ffmpeg"
-			call :resolve_ffmpeg_variant
 			if exist "!FFMPEG_BIN!\ffmpeg.exe" (
 				echo !PATH! | findstr /i /c:"!FFMPEG_BIN!" >nul 2>&1 || (
 					set "PATH=!FFMPEG_BIN!;!PATH!"
@@ -529,35 +527,23 @@ if exist "%_RUSTUP_DIR%\.cargo\bin\rustup.exe" where.exe /Q cargo >nul 2>&1 || s
 set "_RUSTUP_DIR="
 exit /b 0
 
-:resolve_ffmpeg_variant
-:: picks the scoop ffmpeg package matching the host architecture:
-:: amd64 -> ffmpeg-shared (main bucket) / arm64 -> ffmpeg-nightly (versions bucket, native winarm64)
-if /i "%ARCH%"=="ARM64" (
-	set "FFMPEG_PKG=ffmpeg-nightly"
-) else (
-	set "FFMPEG_PKG=ffmpeg-shared"
-)
-set "FFMPEG_BIN=%SCOOP_HOME%\apps\%FFMPEG_PKG%\current\bin"
-exit /b 0
-
 :check_ffmpeg_variant
 setlocal EnableDelayedExpansion
-call :resolve_ffmpeg_variant
-set "ffmpeg_pkg=none"
+:: not ffmpeg_pkg: variable names ignore case, it would overwrite FFMPEG_PKG
+set "ffmpeg_build=none"
 set "tmp_file=%INSTALLED_LOG%.tmp"
 if exist "%SCOOP_HOME%\apps\!FFMPEG_PKG!\current\bin\avcodec-*.dll" (
-	set "ffmpeg_pkg=shared"
+	set "ffmpeg_build=shared"
 ) else if exist "%SCOOP_HOME%\apps\!FFMPEG_PKG!\current\bin\ffmpeg.exe" (
-	set "ffmpeg_pkg=static"
+	set "ffmpeg_build=static"
 ) else if exist "%SCOOP_HOME%\apps\ffmpeg\current\bin\ffmpeg.exe" (
-	set "ffmpeg_pkg=static"
+	set "ffmpeg_build=static"
 ) else (
-	endlocal
-	exit /b 0
+	call :check_other_ffmpeg
 )
-if "%ffmpeg_pkg%"=="static" (
+if "%ffmpeg_build%"=="static" (
 	echo Static ffmpeg detected, swapping to !FFMPEG_PKG!...
-	for %%a in (ffmpeg ffmpeg-shared ffmpeg-nightly) do (
+	for %%a in (ffmpeg ffmpeg-shared) do (
 		if exist "%SCOOP_HOME%\apps\%%a\current" call scoop uninstall %%a >nul 2>&1
 	)
 	call scoop install !FFMPEG_PKG! || (echo [xx] install failed & exit /b 1)
@@ -571,6 +557,17 @@ if "%ffmpeg_pkg%"=="static" (
 	echo swap complete, .installed updated.
 )
 endlocal
+exit /b 0
+
+:check_other_ffmpeg
+:: ffmpeg from elsewhere, winget or a manual install: fine with its DLLs in one of the folders register_dlls() of app.py
+:: looks in. A static one stays there, the shared build of scoop comes next to it
+set "ffmpeg_build=static"
+set "ffmpeg_dir="
+for /f "delims=" %%I in ('where.exe ffmpeg 2^>nul') do if not defined ffmpeg_dir set "ffmpeg_dir=%%~dpI"
+if exist "%ffmpeg_dir%avcodec-*.dll" set "ffmpeg_build=shared"
+if exist "%ProgramFiles%\ffmpeg\bin\avcodec-*.dll" set "ffmpeg_build=shared"
+if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\avcodec-*.dll" set "ffmpeg_build=shared"
 exit /b 0
 
 :install_wsl
@@ -1089,14 +1086,24 @@ if defined arguments.help (
 		call :check_sitecustomized
 		if errorlevel 1 goto :failed
 		call :build_gui
-		call uv run --no-project -- "%%PY_CMD%%" -u "%SAFE_SCRIPT_DIR%\app.py" --script_mode %SCRIPT_MODE% %ARGS%
+		goto :run_app
 	) else if "%SCRIPT_MODE%"=="%FULL_DOCKER%" (
 		call :check_sitecustomized
 		if errorlevel 1 goto :failed
-		call "%PY_CMD%" -u "%SAFE_SCRIPT_DIR%\app.py" --script_mode %SCRIPT_MODE% %ARGS%
+		goto :run_app
 	)
 )
 goto :eof
+
+:run_app
+:: out of the block above: PY_CMD is the one check_uv found, and errorlevel the one of app.py, returned to the caller.
+:: No call: it parses the line a second time, a percent sign or a caret in --text would change
+if "%SCRIPT_MODE%"=="%NATIVE%" (
+	uv run --no-project -- "%PY_CMD%" -u "%SAFE_SCRIPT_DIR%\app.py" --script_mode %SCRIPT_MODE% %ARGS%
+) else (
+	"%PY_CMD%" -u "%SAFE_SCRIPT_DIR%\app.py" --script_mode %SCRIPT_MODE% %ARGS%
+)
+exit /b %errorlevel%
 
 :failed
 echo =============== ebook2audiobook is not correctly installed.

@@ -4,6 +4,7 @@ import json
 import sys
 import time
 import ctypes
+import random
 import importlib
 import contextvars
 import logging
@@ -18,7 +19,7 @@ from tqdm import tqdm
 from huggingface_hub import snapshot_download
 from transformers import pipeline, AutoProcessor, MusicgenForConditionalGeneration, StoppingCriteriaList, LogitsProcessorList
 from lib.lang import legends
-from lib.conf_interlude import interlude_classifier_repo, interlude_genre_min_score, interlude_templates, interlude_moods, interlude_genre_styles, interlude_classifier_languages, interlude_neutral_style, interlude_neutral_moods
+from lib.conf_interlude import interlude_music_models, interlude_magenta_model, interlude_classifier_repo, interlude_genre_min_score, interlude_templates, interlude_moods, interlude_genre_styles, interlude_classifier_languages, interlude_neutral_style, interlude_neutral_moods
 
 class InterludeGenerator:
 
@@ -26,9 +27,11 @@ class InterludeGenerator:
     # interludes and books start there instead of rediscovering it: 0 normal, 1 eager attention, 2 eager + no thread boost
     safe_level = 0
 
-    def __init__(self, device:str='cpu', channels:int=2, progress_bar:Optional[Callable]=None)->None:
+    def __init__(self, device:str='cpu', channels:int=2, progress_bar:Optional[Callable]=None, script_mode:str='')->None:
         self.device = str(device or 'cpu').lower()
         self.channels = channels
+        # full docker: the container's memory limit counts, not the host's RAM (VRAMDetector)
+        self.script_mode = script_mode
         # gradio progress_bar in GUI mode, None in headless mode: downloads and generation show in both the terminal and the GUI,
         # transformers' "Loading weights" goes to the terminal in headless mode and to the GUI only in GUI mode
         self.progress_bar = progress_bar
@@ -56,6 +59,13 @@ class InterludeGenerator:
         self.classifier = None
         self.processor = None
         self.model = None
+        # the music models this device draws from (generate_interlude()), MusicGen when none is left. Magenta RealTime 3
+        # leaves the list the first time it fails
+        self.music_models = {k: v for k, v in interlude_music_models.items() if k != 'magenta_realtime_3' or self.device != 'cpu' or interlude_magenta_model['cpu']} or {'musicgen': 'MusicGen'}
+        # Magenta's worker, a process of its own started at its first interlude: unload() stops it
+        self.magenta = None
+        # MusicGen moved to the RAM while Magenta has the GPU, when it does not hold both
+        self.model_parked = False
         # every map (moods, genres, languages...) lives in lib/conf_interlude.py
         self.moods = interlude_moods
         self.genre_styles = interlude_genre_styles
@@ -70,9 +80,10 @@ class InterludeGenerator:
         # prompt -> what it was built from (mood, family, genre, display label), written into the interlude's sidecar json
         self.prompt_info = {}
 
-    def load_model(self, with_classifier:bool=True)->None:
-        # with_classifier=False: MusicGen only (editor regeneration from a prompt the user typed)
-        if self.model is not None and (self.classifier is not None or not with_classifier):
+    def load_model(self, with_classifier:bool=True, with_musicgen:bool=True)->None:
+        # with_classifier=False: MusicGen only (editor regeneration from a prompt the user typed); with_musicgen=False: the
+        # classifier only, MusicGen loads at the first interlude drawn for it
+        if (self.model is not None or not with_musicgen) and (self.classifier is not None or not with_classifier):
             return
         # e2a device -> torch device, checked against what the installed torch can really use
         if self.device in ('cuda', 'rocm', 'jetson') and torch.cuda.is_available():
@@ -151,7 +162,7 @@ class InterludeGenerator:
         if report is not None:
             if with_classifier and self.classifier is None:
                 _fetch(self.classifier_repo)
-            if self.model is None:
+            if with_musicgen and self.model is None:
                 _fetch(model_name)
         modeling_logger = logging.getLogger('transformers.modeling_utils')
         config_logger = logging.getLogger('transformers.configuration_utils')
@@ -191,7 +202,7 @@ class InterludeGenerator:
                 )
                 if report is not None:
                     report(1.0, desc=state['desc'])
-            if self.model is None:
+            if with_musicgen and self.model is None:
                 msg = legends['msg_loading_model_on'].format(model=model_name, device=self.torch_device, dtype=str(dtype).replace('torch.', ''))
                 print(msg)
                 state['desc'] = msg
@@ -226,7 +237,7 @@ class InterludeGenerator:
             samples = [(' '.join(str(text).split())[:2000], 1.0)]
         detect_genre = self.genre is None and bool(samples)
         if text_supported or detect_genre:
-            self.load_model()
+            self.load_model(with_musicgen=False)
         threads = torch.get_num_threads()
         blas_threads = self.openblas.openblas_get_num_threads() if self.openblas is not None else None
         try:
@@ -284,8 +295,33 @@ class InterludeGenerator:
 
     def generate_interlude(self, prompt:str, output_path:str, duration:int=30, samplerate:int=24000, desc:str='Interlude', is_cancelled:Optional[Callable[[], bool]]=None)->Optional[str]:
         bar = None
+        interlude = desc
         try:
+            music_model = random.choice(list(self.music_models))
+            if music_model == 'magenta_realtime_3':
+                desc = f'{interlude} ({self.music_models[music_model]})'
+                try:
+                    audio = self._generate_magenta(prompt, output_path, duration, desc, is_cancelled)
+                    if audio is None:
+                        msg = legends['msg_interlude_cancelled'].format(desc=desc)
+                        print(msg)
+                        return None
+                    return self._save(audio, interlude_magenta_model['samplerate'], prompt, output_path, duration, samplerate, music_model)
+                except Exception as e:
+                    # no package for this machine, not enough memory, a download or a server that failed: MusicGen from here on
+                    self.unload()
+                    self.music_models = {k: v for k, v in self.music_models.items() if k != music_model} or {'musicgen': 'MusicGen'}
+                    msg = legends['msg_interlude_magenta_fallback'].format(error=e)
+                    print(msg)
+                    music_model = 'musicgen'
+            desc = f'{interlude} ({self.music_models[music_model]})'
+            if self.model is None or self.model_parked:
+                # MusicGen picks its size from the free GPU memory, or comes back to the GPU: Magenta's worker leaves it first
+                self.unload()
             self.load_model(with_classifier=False)
+            if self.model_parked:
+                self.model = self.model.to(self.torch_device)
+                self.model_parked = False
             # MusicGen is trained on 30 s windows: transformers hard-caps generation there
             max_new_tokens = int(max(1, min(duration, 30)) * self.model.config.audio_encoder.frame_rate)
             inputs = self.processor(text=[prompt], padding=True, return_tensors='pt')
@@ -375,34 +411,9 @@ class InterludeGenerator:
                 msg = legends['msg_interlude_cancelled'].format(desc=desc)
                 print(msg)
                 return None
-            sample_rate = self.model.config.audio_encoder.sampling_rate
-            audio = audio[0].float().cpu().numpy()
-            if audio.shape[0] != self.channels:
-                audio = audio.mean(axis=0, keepdims=True) if self.channels == 1 else np.repeat(audio, 2, axis=0)
-            # match the chapters' sample rate: the final merge expects one uniform rate
-            if sample_rate != samplerate:
-                g = gcd(sample_rate, samplerate)
-                audio = resample_poly(audio, samplerate // g, sample_rate // g, axis=1)
-            # MusicGen levels vary a lot between prompts: peak-normalize to -1 dBFS
-            peak = float(np.abs(audio).max())
-            if peak > 0:
-                audio = audio * (0.76 / peak)
-            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-            # written next to the target then renamed: a crash or kill mid-write never leaves a truncated interlude for the next run to reuse
-            root, ext = os.path.splitext(output_path)
-            tmp_path = f'{root}.part{ext}'
-            sf.write(tmp_path, np.clip(audio.T, -1.0, 1.0), samplerate, subtype='PCM_16' if ext.lower() in ('.flac', '.wav') else None)
-            os.replace(tmp_path, output_path)
-            # sidecar <name>.json keeps the prompt: the subtitles show it and the audiobook editor reopens it for regeneration
-            with open(f'{root}.part.json', 'w', encoding='utf-8') as f:
-                json.dump({'prompt': prompt, 'duration': duration, **self.prompt_info.get(prompt, {})}, f, ensure_ascii=False)
-            os.replace(f'{root}.part.json', f'{root}.json')
-            if bar is not None:
-                bar.close()
-                bar = None
-            msg = legends['msg_interlude_saved'].format(path=output_path)
-            print(msg)
-            return output_path
+            bar.close()
+            bar = None
+            return self._save(audio[0].float().cpu().numpy(), self.model.config.audio_encoder.sampling_rate, prompt, output_path, duration, samplerate, music_model)
         except Exception as e:
             error = legends['error_interlude'].format(e=e)
             print(error)
@@ -410,3 +421,127 @@ class InterludeGenerator:
         finally:
             if bar is not None:
                 bar.close()
+
+    def _save(self, audio:np.ndarray, sample_rate:int, prompt:str, output_path:str, duration:int, samplerate:int, music_model:str)->str:
+        # audio: the take as the model gave it, (channels, samples) at sample_rate; samplerate: the one of the file
+        if audio.shape[0] != self.channels:
+            audio = audio.mean(axis=0, keepdims=True) if self.channels == 1 else np.repeat(audio, 2, axis=0)
+        # match the chapters' sample rate: the final merge expects one uniform rate
+        if sample_rate != samplerate:
+            g = gcd(sample_rate, samplerate)
+            audio = resample_poly(audio, samplerate // g, sample_rate // g, axis=1)
+        # the levels vary a lot between prompts and models: peak-normalize to -1 dBFS
+        peak = float(np.abs(audio).max())
+        if peak > 0:
+            audio = audio * (0.76 / peak)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        # written next to the target then renamed: a crash or kill mid-write never leaves a truncated interlude for the next run to reuse
+        root, ext = os.path.splitext(output_path)
+        tmp_path = f'{root}.part{ext}'
+        sf.write(tmp_path, np.clip(audio.T, -1.0, 1.0), samplerate, subtype='PCM_16' if ext.lower() in ('.flac', '.wav') else None)
+        os.replace(tmp_path, output_path)
+        # sidecar <name>.json keeps the prompt: the subtitles show it and the audiobook editor reopens it for regeneration
+        with open(f'{root}.part.json', 'w', encoding='utf-8') as f:
+            json.dump({'prompt': prompt, 'duration': duration, 'model': music_model, **self.prompt_info.get(prompt, {})}, f, ensure_ascii=False)
+        os.replace(f'{root}.part.json', f'{root}.json')
+        msg = legends['msg_interlude_saved'].format(path=output_path)
+        print(msg)
+        return output_path
+
+    def _free_memory_gb(self, device:str)->float:
+        # free memory of device's GPU (RAM on CPU, Apple and Jetson), in GB
+        from lib.classes.vram_detector import VRAMDetector
+        return VRAMDetector().detect_vram(device, self.script_mode).get('free_bytes', 0) / 1024 ** 3
+
+    def _start_magenta(self, desc:str)->None:
+        # Magenta RealTime 3 (interlude_magenta_model) on audio.cpp's native server, driven by workers/audiocpp_worker.py
+        # (--music): the audiocpp_server packages of the audio.cpp engines (VoiceConversion.packages() / install()), on the
+        # device selected when audio.cpp runs there (CUDA, Vulkan, Metal), else on the next GPU package. Raises when none starts
+        from lib.conf import tts_dir
+        from lib.conf_models import audiocpp_packages
+        from lib.classes.subprocess_pipe import SubprocessPipe
+        from lib.classes.tts_engines.common.hf_download import hf_download
+        from lib.classes.tts_engines.common.voice_conversion import VoiceConversion
+        cfg = interlude_magenta_model
+        attempts, gpu_wanted = VoiceConversion.packages(self.device, cfg['family'], min_version=cfg['min_version'])
+        worker_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tts_engines', 'workers', 'audiocpp_worker.py')
+        # the worker is stdlib only. conf.py's OMP_NUM_THREADS=1 is for e2a's torch: the server (OpenMP build) sizes its own pool
+        worker_env = {k: v for k, v in os.environ.items() if k not in ('PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP', '__PYVENV_LAUNCHER__', 'OMP_NUM_THREADS')}
+        worker_env['PYTHONUNBUFFERED'] = '1'
+        for attempt, package_name in enumerate(attempts):
+            package = audiocpp_packages[package_name]
+            backend = package.get('backend', 'cpu') if package['gpu'] and gpu_wanted else 'cpu'
+            try:
+                # the memory first: no download for a machine that cannot run it. The Vulkan build also serves ROCm and XPU
+                # devices, on the GPU the Vulkan driver reports
+                memory_device = 'vulkan' if backend == 'vulkan' else self.device
+                free_gb = self._free_memory_gb(memory_device)
+                if free_gb < cfg['min_free_gb'] and self.model is not None and not self.model_parked and self.torch_device in ('cuda', 'xpu') and self.device != 'jetson':
+                    self.model = self.model.to('cpu')
+                    self.model_parked = True
+                    getattr(torch, self.torch_device).empty_cache()
+                    free_gb = self._free_memory_gb(memory_device)
+                if free_gb < cfg['min_free_gb']:
+                    error = f"{free_gb:.1f} GB free, {cfg['min_free_gb']} GB needed"
+                    raise RuntimeError(error)
+                # a real file under models/tts/audiocpp/<repo>/, not a Hugging Face cache symlink (reason in AudioCpp.__init__)
+                model_path = hf_download(self.progress_bar, f"Downloading {cfg['repo']}", repo_id=cfg['repo'], filename=cfg['file'], revision=cfg['revision'], cache_dir=tts_dir, local_dir=os.path.join(tts_dir, 'audiocpp', cfg['repo'].replace('/', '--')))
+                server_bin = VoiceConversion.install(package_name, cfg['family'], worker_env)
+                cmd = [
+                    sys.executable, '-u', worker_script, '--server', server_bin, '--model', model_path, '--family', cfg['family'], '--backend', backend, '--backend-impl', VoiceConversion.cpu_impl(package_name, backend),
+                    '--samplerate', str(cfg['samplerate']), '--music'
+                ]
+                msg = legends['msg_worker_starting'].format(engine=cfg['family'], model=os.path.basename(model_path), device=f'{package_name}, {backend}')
+                print(msg)
+                worker = SubprocessPipe(cmd, is_gui_process=self.progress_bar is not None, total_duration=0, msg=msg, keep_alive=True, env=worker_env)
+                if not worker.result:
+                    error = legends['error_worker_failed'].format(engine=cfg['family'], error=worker.ready_info.get('error'))
+                    raise RuntimeError(error)
+                self.magenta = worker
+                return
+            except Exception as e:
+                if attempt + 1 >= len(attempts):
+                    raise
+                print(f'{desc}: {package_name} failed to start: {e}')
+
+    def _generate_magenta(self, prompt:str, output_path:str, duration:int, desc:str, is_cancelled:Optional[Callable[[], bool]]=None)->Optional[np.ndarray]:
+        # one take of Magenta RealTime 3 from the prompt alone, as (channels, samples) at its own sample rate; None when
+        # cancelled, raises when it fails. Its default seed is always 0: a random one per take
+        if self.magenta is None:
+            self._start_magenta(desc)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        take_path = os.path.abspath(f'{os.path.splitext(output_path)[0]}.part.wav')
+        cancelled = [False]
+        bar = tqdm(total=100, desc=desc, unit='%', file=sys.stdout, dynamic_ncols=True, leave=False)
+
+        def magenta_progress(fraction:float)->None:
+            # the raise ends SubprocessPipe.send(), the reply still due is dropped with the worker
+            if is_cancelled is not None and is_cancelled():
+                cancelled[0] = True
+                raise InterruptedError(desc)
+            bar.update(round(fraction * 100) - bar.n)
+            if self.progress_bar is not None:
+                self.progress_bar(fraction, desc=desc)
+
+        try:
+            reply = self.magenta.send({'op': 'music', 'text': prompt, 'duration': duration, 'file': take_path, 'options': {**interlude_magenta_model['options'], 'seed': random.randrange(2 ** 32)}}, on_progress=magenta_progress)
+            if cancelled[0]:
+                self.unload(now=True)
+                return None
+            if not reply.get('ok'):
+                raise RuntimeError(reply.get('error'))
+            audio, _ = sf.read(take_path, dtype='float32', always_2d=True)
+            return audio.T
+        finally:
+            bar.close()
+            if os.path.exists(take_path):
+                os.unlink(take_path)
+
+    def unload(self, now:bool=False)->None:
+        # stops Magenta's worker and gives its memory back; the callers' last step, the next interlude starts it again. now:
+        # a generation is running, not waited for. MusicGen and the classifier go with the generator itself
+        if self.magenta is not None:
+            if now and self.magenta.process.poll() is None:
+                self.magenta.process.terminate()
+            self.magenta.stop()
+            self.magenta = None

@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{device}에서 {model}을(를) 불러오는 중({dtype})…',
     'msg_genre_detected': '간주: {count}개 발췌문에서 책 장르를 {genre}(으)로 감지했습니다({score}, 다음 {genre2} {score2})',
     'msg_genre_unclear': '간주: {count}개 발췌문으로는 책 장르가 불분명합니다(최고 {genre} {score}, 다음 {genre2} {score2}). 중립적인 악기를 사용합니다',
+    'msg_interlude_magenta_fallback': '인터루드: Magenta RealTime 3를 사용할 수 없습니다({error}). MusicGen이 대신 사용됩니다.',
     'msg_interlude_cancelled': '{desc} 취소됨, 저장된 내용 없음',
     'msg_interlude_saved': '간주를 {path}에 저장했습니다',
     'error_interlude': '간주 오류: {e}',

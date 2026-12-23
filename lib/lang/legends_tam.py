@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': '{model} {device} இல் ஏற்றப்படுகிறது ({dtype})…',
     'msg_genre_detected': 'இடைவேளைகள்: {count} பகுதிகளிலிருந்து நூலின் வகை {genre} எனக் கண்டறியப்பட்டது ({score}, அடுத்து {genre2} {score2})',
     'msg_genre_unclear': 'இடைவேளைகள்: {count} பகுதிகளிலிருந்து நூலின் வகை தெளிவில்லை (சிறந்தது {genre} {score}, அடுத்து {genre2} {score2}), நடுநிலை இசைக்கருவிகள் பயன்படுத்தப்படும்',
+    'msg_interlude_magenta_fallback': 'இடைச்செருகல்கள்: Magenta RealTime 3 ஐப் பயன்படுத்த முடியாது ({error}), MusicGen அதை ஏற்கிறது',
     'msg_interlude_cancelled': '{desc} ரத்துசெய்யப்பட்டது, எதுவும் சேமிக்கப்படவில்லை',
     'msg_interlude_saved': 'இடைவேளை {path} இல் சேமிக்கப்பட்டது',
     'error_interlude': 'இடைவேளைப் பிழை: {e}',

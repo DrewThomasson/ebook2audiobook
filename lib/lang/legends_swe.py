@@ -441,6 +441,7 @@ legends = {
     'msg_loading_model_on': 'Laddar {model} på {device} ({dtype})…',
     'msg_genre_detected': 'Mellanspel: bokgenren identifierades som {genre} ({score}, följt av {genre2} {score2}) utifrån {count} utdrag',
     'msg_genre_unclear': 'Mellanspel: bokgenren är oklar (främst {genre} {score}, följt av {genre2} {score2}) utifrån {count} utdrag, neutrala instrument används',
+    'msg_interlude_magenta_fallback': 'Interludier: Magenta RealTime 3 kan inte användas ({error}), MusicGen tar över',
     'msg_interlude_cancelled': '{desc} avbröts, inget sparades',
     'msg_interlude_saved': 'Mellanspel sparat i {path}',
     'error_interlude': 'Fel vid mellanspel: {e}',

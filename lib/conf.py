@@ -103,7 +103,7 @@ default_pytorch_amd_url = 'https://repo.radeon.com/rocm/windows'
 # whl-multi-arch. The full indexes: their pytorch/ sub-index alone lacks rocm, rocm-sdk-* and rocm-bootstrap
 default_pytorch_amd_next_url = 'https://stable.repo.amd.com/rocm/whl-next'
 default_pytorch_amd_multiarch_url = 'https://repo.amd.com/rocm/whl-multi-arch'
-default_jetson_url = 'https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download'
+default_py_pkg_url = 'https://github.com/ROBERT-MCDOWELL/py-pkg/releases/download'
 
 torch_matrix = {
     # CPU
@@ -152,8 +152,9 @@ torch_matrix = {
     "jetson5":   {"os": [systems['LINUX']], "arch": [archs['AARCH64']], "last": "2.3.1", "codec": ""},
     "jetson6":   {"os": [systems['LINUX']], "arch": [archs['AARCH64']], "last": "2.8.0", "codec": ""},
     "jetson7":   {"os": [systems['LINUX']], "arch": [archs['AARCH64']], "last": "2.9.1", "codec": "0.9.1"},
-    # VULKAN:
-    "vulkan":    {"os": [systems['LINUX'], systems['WINDOWS'], systems['MACOS']], "arch": [archs['X86_64'], archs['AMD64'], archs['ARM64'], archs['AARCH64']], "last": "2.14.1", "codec": "0.17.0"}
+    # VULKAN: the last torch with a Vulkan backend, the same on every platform. torch 2.16 removed it: a +vulkan build of
+    # 2.16 or later has no Vulkan code in it. py-pkg's torch workflow raises this row
+    "vulkan":    {"os": [systems['LINUX'], systems['WINDOWS'], systems['MACOS']], "arch": [archs['X86_64'], archs['AMD64'], archs['ARM64'], archs['AARCH64']], "last": "2.15.0", "codec": "1.0.0"}
 }
 
 torchaudio_max = '2.11.0'
@@ -459,9 +460,8 @@ def get_cpu_flags()->set:
     elif sys.platform == systems['WINDOWS']:
         import ctypes
         present = ctypes.windll.kernel32.IsProcessorFeaturePresent
-        # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX2_INSTRUCTIONS_AVAILABLE 40 (AVX2 CPUs all have FMA, F16C, BMI2);
-        # arm64: PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE 43, the dot product, whose cores all have fp16 arithmetic too
-        cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set()) | ({'asimddp', 'asimdhp'} if present(43) else set())
+        # PF_SSE4_2_INSTRUCTIONS_AVAILABLE 38, PF_AVX2_INSTRUCTIONS_AVAILABLE 40 (AVX2 CPUs all have FMA, F16C, BMI2)
+        cpu_flags = ({'sse4_2'} if present(38) else set()) | ({'avx2', 'fma', 'f16c', 'bmi2'} if present(40) else set())
     numpy_core = sys.modules.get('numpy._core._multiarray_umath') or sys.modules.get('numpy.core._multiarray_umath')
     measured = getattr(numpy_core, '__cpu_features__', None) or {}
     cpu_flags |= {name for key, name in numpy_cpu_features.items() if measured.get(key)}

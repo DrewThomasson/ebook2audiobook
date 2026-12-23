@@ -4,7 +4,7 @@ from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.tts_engines.common.hf_download import hf_download
 from lib.conf import systems, devices, tts_dir, get_cpu_flags, has_vulkan_gpu, get_cuda_compute_caps
-from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_soxr, audiocpp_asr, audiocpp_repo
+from lib.conf_models import TTS_VOICE_CONVERSION, default_vc_model, default_engine_settings, audiocpp_packages, audiocpp_cpu_impl, audiocpp_soxr, audiocpp_asr, audiocpp_repo
 from lib.lang import legends
 
 class VoiceConversion(SubprocessPipe):
@@ -87,7 +87,7 @@ class VoiceConversion(SubprocessPipe):
                 worker_env['PYTHONUNBUFFERED'] = '1'
                 try:
                     server_bin = VoiceConversion.install(self.package_name, engine_name, worker_env)
-                    cmd = [sys.executable, '-u', worker_script, '--server', server_bin, '--model', self.model_path, '--family', cfg['family'], '--backend', self.backend]
+                    cmd = [sys.executable, '-u', worker_script, '--server', server_bin, '--model', self.model_path, '--family', cfg['family'], '--backend', self.backend, '--backend-impl', VoiceConversion.cpu_impl(self.package_name, self.backend)]
                     if self.resynthesis:
                         # the engine's clone, as AudioCpp.load_engine() starts it (reference transcript by the ASR model)
                         cmd += [
@@ -158,6 +158,15 @@ class VoiceConversion(SubprocessPipe):
         return tuple(int(x) for x in re.findall(r'\d+', text))
 
     @staticmethod
+    def cpu_impl(package_name:str, backend:str)->str:
+        # the worker's --backend-impl: audio.cpp's faster CPU kernels (audiocpp_cpu_impl) when the package and this CPU may
+        # have them, '' = its default ones
+        package = audiocpp_packages[package_name]
+        if backend != 'cpu' or VoiceConversion.version(package.get('version', '0.0')) < VoiceConversion.version(audiocpp_cpu_impl['min_version']):
+            return ''
+        return audiocpp_cpu_impl['name'] if platform.machine().lower() in ('x86_64', 'amd64') and set(audiocpp_cpu_impl['cpu_flags']) <= get_cpu_flags() else ''
+
+    @staticmethod
     def packages(device:str, engine_name:str, min_version:str='0.0')->tuple:
         # the audiocpp_server packages to try on this machine for device, best first, holding audio.cpp min_version or newer
         # (the families an engine needs). Returns (attempts, gpu_wanted); raises when no package fits the machine, or no GPU
@@ -180,8 +189,9 @@ class VoiceConversion(SubprocessPipe):
             except OSError:
                 board_sm = None
         if sys.platform == systems['LINUX'] and machine in ('x86_64', 'amd64'):
-            # own builds first (older glibc, bundled CUDA runtime), audio.cpp's official ones (glibc 2.38+) after
-            candidates = (['linux-x64-cuda13', 'linux-x64-cuda12'] if cuda_wanted else []) + (['linux-x64-vulkan', 'linux-x64-vulkan-acpp'] if gpu_wanted else []) + ['linux-x64-cpu-avx2', 'linux-x64-cpu-sse42', 'linux-x64-cpu-acpp']
+            # GPU: own builds first (older glibc, bundled CUDA runtime), audio.cpp's official ones (glibc 2.38+) after. CPU: the
+            # official one first (the same speed or up to 10 % faster), the own ones below glibc 2.38
+            candidates = (['linux-x64-cuda13', 'linux-x64-cuda12'] if cuda_wanted else []) + (['linux-x64-vulkan', 'linux-x64-vulkan-acpp'] if gpu_wanted else []) + ['linux-x64-cpu-acpp', 'linux-x64-cpu-avx2', 'linux-x64-cpu-sse42']
         elif sys.platform == systems['LINUX'] and machine in ('aarch64', 'arm64'):
             if jetpack is not None:
                 candidates = [k for k, v in packages.items() if v.get('jetpack') == jetpack and board_sm in v.get('sm', [])]
@@ -191,10 +201,6 @@ class VoiceConversion(SubprocessPipe):
             candidates = ((candidates + ['linux-aarch64-vulkan']) if gpu_wanted else []) + ['linux-aarch64-v82', 'linux-aarch64']
         elif sys.platform == systems['WINDOWS'] and machine in ('amd64', 'x86_64'):
             candidates = (['windows-x64-cuda13-acpp', 'windows-x64-cuda12-acpp'] if cuda_wanted else []) + (['windows-x64-vulkan-acpp'] if gpu_wanted else []) + ['windows-x64-cpu-acpp']
-        elif sys.platform == systems['WINDOWS'] and machine in ('arm64', 'aarch64'):
-            # Windows arm64 (Snapdragon): own builds only, Vulkan on a GPU device (Adreno), then the dotprod CPU build,
-            # then the ARMv8.0 one. An x64 Python under emulation reports AMD64 and takes the x64 packages above
-            candidates = (['windows-arm64-vulkan'] if gpu_wanted else []) + ['windows-arm64-cpu-v82', 'windows-arm64-cpu']
         elif sys.platform == systems['MACOS']:
             # own builds start on macOS 11, the official ones on 13.3. arm64: Metal (the same archive runs --backend
             # cpu). x86_64: Vulkan through MoltenVK (own build only), else CPU
@@ -246,7 +252,8 @@ class VoiceConversion(SubprocessPipe):
                 error = legends['error_zonos2_no_gpu_package'].format(engine=engine_name, machine=machine_desc, device=device.upper())
                 raise ValueError(error)
         else:
-            attempts = [usable[0]]
+            # the first one with the faster CPU kernels this machine runs, else the first one
+            attempts = [next((k for k in usable if VoiceConversion.cpu_impl(k, 'cpu')), usable[0])]
         return attempts, gpu_wanted
 
     @staticmethod
