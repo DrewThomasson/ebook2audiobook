@@ -325,8 +325,9 @@ class NonTextFilter:
                         continue
             else:
                 words = [w for w in re.split(r'\s+', s) if any(c.isalnum() for c in w)]
-                # SML placeholders (SMLZZ0ZZSML…) are not prose words
-                real_words = [w for w in words if not self._PLACEHOLDER_RE.fullmatch(w)]
+                # SML placeholders (SMLZZ0ZZSML…) are not prose words, several in a row neither: a chapter ending with
+                # [/voice][break] lost both, and the next ones were read with the voice left open
+                real_words = [w for w in words if any(c.isalnum() for c in self._PLACEHOLDER_RE.sub('', w))]
                 if not real_words:
                     # fragment holds only SML tags — keep it so tags survive
                     kept.append(s)
