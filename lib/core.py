@@ -4378,6 +4378,16 @@ def convert_chapters2audio(session_id:str)->bool:
             return False
         blocks_current = session['blocks_current']
         blocks = blocks_current['blocks']
+        # One TTS manager renders the whole book. A resumed book or the chapters
+        # preview can still carry the previous engine and preset. Record the
+        # actual settings before comparing hashes and saving the editor snapshot.
+        settings = {'tts_engine': session['tts_engine'], 'fine_tuned': session['fine_tuned']}
+        if any(item.get(key) != value for item in [blocks_current, *blocks] for key, value in settings.items()):
+            blocks_current.update(settings)
+            for block in blocks:
+                block.update(settings)
+            session['blocks_current'] = blocks_current
+            save_db_blocks(session_id)
         block_resume = blocks_current['block_resume']
         sentence_resume = blocks_current['sentence_resume']
         blocks_saved = session['blocks_saved']
