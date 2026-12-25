@@ -2144,6 +2144,17 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             # remove scripts/styles
             for tag in soup(['script', 'style']):
                 tag.decompose()
+            # Some EPUBs put printed page numbers in the margin or inside a paragraph.
+            # Match the page anchor as well as the text since "pb" alone can style prose.
+            removed_page = False
+            for marker in body.select('div.pb[id^="Page_"], span.pb[id^="Page_"]'):
+                page = marker.get_text(strip=True)
+                if page.isdecimal() and marker['id'] == f'Page_{page}':
+                    marker.decompose()
+                    removed_page = True
+            if removed_page:
+                # Join adjacent text nodes so a page boundary does not insert a speech break.
+                body.smooth()
             # remove footnotes/endnotes: markers, declared note bodies and notes reached through a noteref href
             had_text = bool(body.get_text(strip=True))
             notes_removed = remove_footnotes(soup, note_targets)
