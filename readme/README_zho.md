@@ -119,7 +119,7 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 
 <a id="features"></a>
 ## 特点
-- 🔧 **支持的 TTS 引擎**：`XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, GigaEdge TTS, Higgs Audio TTS, Index TTS2, Irodori TTS, Kale TTS, Kitten TTS2, Kokoro TTS, KugelAudio, Libra-TTS, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Reverb-TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), Kitten TTS`
+- 🔧 **支持的 TTS 引擎**：`XTTSv2, Bark, Fairseq, VITS, Tacotron2, Tortoise, GlowTTS, YourTTS, Piper, Zonos2, Zonos3, GPT-SoVITS, OmniVoice, Breeze TTS, Chatterbox, Chotu-TTS, Confucius4 TTS, CosyVoice3, Dots TTS, DramaBox, FireRed Audio, FireRedTTS3, Fish Audio, GigaEdge TTS, Higgs Audio TTS, Index TTS2, Irodori TTS, Irodori TTS v5, Kale TTS, Kitten TTS2, Kokoro TTS, KugelAudio, Libra-TTS, LongCat-AudioDiT2, M5-TTS, Magpie TTS, Maya1, MioTTS, Moss TTS Local, Moss TTS Nano, NeuTTS, Pocket TTS, Qwen3 TTS, Reverb-TTS, Supertonic, Tiny Voca, VibeVoice, VoxCPM2, VoxMel TTS, Voxtral TTS, F5-TTS, Orpheus-TTS, ChatTTS, Spark-TTS, OpenVoice, MeloTTS, ZipVoice (LuxTTS), Kitten TTS`
 - 📚 **转换多种文件格式** ： `.epub`、`.mobi`、`.azw3`、`.fb2`、`.lrf`、`.rb`、`.snb`、`.tcr`、`.pdf`、`.txt`、`.rtf`、`.doc`、`.docx`、`.html`、`.odt`、`.azw`、`.tiff`、`.tif`、`.png`、`.jpg`、`.jpeg`、`.bmp`、 `.zip`
 - 💻 **TextArea**直接转换音频中的短文本
 - 🔍 **OCR扫描**用于将文本页面作为图像的文件
@@ -424,7 +424,10 @@ optional parameters:
                         Audiobookshelf API token.
   --abs_library ABS_LIBRARY
                         Audiobookshelf library ID.
-  --enable_interlude    Add MusicGen music before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py
+  --enable_interlude    Add music before the first chapter, between chapters, and at the end of the audiobook. Settings are in ./lib/conf_interlude.py
+  --interlude_model {audiocraft,magenta}
+                        (with --enable_interlude, optional) Music model of the interludes: audiocraft (MusicGen) or magenta (Magenta RealTime 3).
+                            Default is audiocraft, the only one used on CPU. When magenta cannot run on this machine, a warning says why and audiocraft takes over.
   --version             Show the version of the script and exit
 
 Example usage:
@@ -851,6 +854,9 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [x] GigaEdge TTS（https://huggingface.co/ai-sage/GigaEdge-Models)
 - [x] Libra-TTS (https://huggingface.co/Ekam/Libra-TTS)
 - [x] Reverb-TTS (https://huggingface.co/software-mansion/Reverb-TTS), CC BY-NC 4.0（仅限非商业用途）
+- [x] Chotu-TTS (https://huggingface.co/KingNish/Chotu-TTS-v0.3)
+- [x] LongCat-AudioDiT2 (https://github.com/meituan-longcat/LongCat-AudioDiT2)
+- [x] Irodori TTS v5 (https://huggingface.co/Aratako/Irodori-TTS-v5-Small)
 - [x] Voxtral TTS（https://github.com/voxtral/voxtral-tts)[cite: 1]
 - [x] 话痨（https://github.com/resemble-ai/chatterbox)[cite: 1]
 - [x] CosyVoice/CosyVoice3 (https://github.com/FunAudioLLM/CosyVoice)[cite: 1]
@@ -918,7 +924,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 
 #### 💻 操作系统兼容性
 - [x] 🪟 Windows x86
-- [x] 🪟 ARM Windows
+- [ ] 🪟 ARM Windows（不支持）
 - [x] 🍎 Mac英特尔x86
 - [x] 🍎 Apple 硅芯片 Mac
 - [x] 🐧 Linux x86
@@ -944,6 +950,7 @@ git checkout tags/VERSION_NUM # Locally/Compose -> Example: git checkout tags/v2
 - [Zonos2.cpp](https://github.com/Zyphra/zonos2.cpp) -- Zonos2的ggml推理代码。
 - [Zonos3.cpp](https://github.com/Zyphra/ZONOS3-Mini/tree/main/servers/ggml) -- Zonos3-Mini 的 ggml 推理代码。
 - [Audio.cpp](https://github.com/0xShug0/audio.cpp) --音频模型的一体化、纯C + +推理引擎，由ggml提供支持。
+- [Magenta RealTime 3](https://github.com/magenta/magenta-realtime) -- Google Magenta 的音乐模型，用于 MusicGen 之外的间奏（权重 CC BY 4.0）。
 
 <a id="special-thanks"></a>
 ## 特别鸣谢

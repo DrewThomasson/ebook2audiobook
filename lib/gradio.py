@@ -1957,8 +1957,13 @@ def build_interface(args:dict)->gr.Blocks:
                                                 break
                                             with open(part_vtt, 'r', encoding='utf-8-sig', errors='replace') as f:
                                                 part_lines = f.read().splitlines()
-                                            # sentence cues only: interlude cues (id "interlude <block index>") are not sentences
-                                            cue_offset += sum(1 for line in part_lines if '-->' in line) - sum(1 for line in part_lines if re.match(r'^interlude \d+$', line.strip()))
+                                            # Match parseVTT's sentence_idx: chapter markers and interludes do not count.
+                                            cue_offset += sum(
+                                                1 for i, line in enumerate(part_lines)
+                                                if '-->' in line and not (
+                                                    i and re.fullmatch(r'(?:chapter|interlude) \d+', part_lines[i-1].strip())
+                                                )
+                                            )
                                 if error is None and not os.path.isdir(process_dir):
                                     error = legends['error_conversion_data_not_found'].format(stem=stem)
                                 if error is None:
