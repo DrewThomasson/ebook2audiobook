@@ -4593,7 +4593,29 @@ def combine_audio_sentences(session_id:str, file:str, block_id:str, sentence_cou
         DependencyError(e)
         return False
 
-def combine_audio_chapters(session_id:str)->list[str]|None:
+def _existing_part_indices(session:dict, chapter_positions:list[int])->list[list[int]]:
+    # The editor changes sentence durations, but the existing VTT chapter markers
+    # identify the blocks in each part independently of the dashboard's split limit.
+    directory = Path(session['audiobooks_dir'])
+    stem = Path(session['final_name']).stem
+    pattern = re.compile(rf'{re.escape(stem)}_part(\d+)\.{re.escape(session["output_format"])}')
+    parts = sorted((int(m[1]), path) for path in directory.iterdir() if (m := pattern.fullmatch(path.name)))
+    indices = []
+    offset = 0
+    for number, (part, path) in enumerate(parts, 1):
+        vtt = path.with_suffix('.vtt')
+        if part != number or not vtt.is_file():
+            return []
+        text = vtt.read_text(encoding='utf-8-sig', errors='replace')
+        positions = [int(idx) for idx in re.findall(r'(?m)^chapter (\d+)\s*\n[^\n]*-->', text)]
+        end = offset + len(positions)
+        if not positions or positions != chapter_positions[offset:end]:
+            return []
+        indices.append(list(range(offset, end)))
+        offset = end
+    return indices if offset == len(chapter_positions) else []
+
+def combine_audio_chapters(session_id:str, preserve_parts:bool=False)->list[str]|None:
     progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
     
     def _on_progress(p:float, desc:str)->None:
@@ -4911,7 +4933,9 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
         ffprobe = shutil.which('ffprobe')
         # parts: split by duration when output_split is on, otherwise a single part with every chapter
         part_chapter_indices = []
-        if session.get('output_split'):
+        if preserve_parts and session.get('output_split'):
+            part_chapter_indices = _existing_part_indices(session, chapter_positions)
+        if not part_chapter_indices and session.get('output_split'):
             cur_indices = []
             cur_duration = 0
             max_part_duration = int(session['output_split_hours']) * 3600
@@ -4926,7 +4950,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 cur_duration += dur
             if cur_indices:
                 part_chapter_indices.append(cur_indices)
-        else:
+        elif not part_chapter_indices:
             part_chapter_indices.append(list(range(len(chapter_files))))
         pad_width = len(str(len(part_chapter_indices)))
         is_multi_part = len(part_chapter_indices) > 1
