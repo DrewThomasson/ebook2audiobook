@@ -41,6 +41,7 @@ from urllib.parse import unquote
 from phonemizer import phonemize
 from pypinyin import pinyin, Style
 
+from lib.english_abbreviations import english_word_boundary, expand_english_abbreviations
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.bug_reporter import bug_reporter
 from lib.classes.vram_detector import VRAMDetector
@@ -2295,6 +2296,9 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             text = non_text_filter(text)
             # escape all SML tags to not be touched by any text treatment
             text, sml_blocks = escape_sml(text)
+            # A house number disambiguates "123 Oak Dr. Call" before it becomes words.
+            if lang == 'eng':
+                text = expand_english_abbreviations(text)
             text = numbers2words(text, lang, lang_iso1, tts_engine, is_num2words_compat, stanza_nlp)
             msg = legends['msg_normalize_text']
             print(msg)
@@ -2601,7 +2605,7 @@ def get_sentences(session_id:str, text:str)->list|None:
             if best_idx == -1:
                 for i in range(len(cut) - 1, 0, -1):
                     if cut[i].isspace():
-                        best_idx = i
+                        best_idx = english_word_boundary(rest, i) if lang == 'eng' else i
                         break
             # 4) last resort -> hard cut at max_chars
             if best_idx <= 0:

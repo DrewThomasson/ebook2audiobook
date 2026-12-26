@@ -2,6 +2,7 @@ from lib.classes.tts_engines.common.headers import *
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 from lib.classes.tts_engines.common.hf_download import hf_download
 from lib.conf import voices_dir
+from lib.english_abbreviations import expand_english_abbreviations
 from lib.lang import legends
 
 #sys.stderr = StdoutFilter(sys.stdout)
@@ -233,6 +234,10 @@ class XTTS(TTSUtils, TTSRegistry, name='xtts'):
                         trim_audio_buffer = 0.01
                         if part.endswith("'"):
                             part = part[:-1]
+                        # Edited sentences bypass normalize_text(). Expand titles before XTTS
+                        # turns the remaining periods into speech breaks.
+                        if self.language == 'eng':
+                            part = expand_english_abbreviations(part)
                         # the trim and the silence after the part below still follow its own end mark
                         text = self._short_part(part).replace('.', ' ;\n')
                         if self.params['current_voice'] is not None and self.params['current_voice'] in self.params['latent_embedding'].keys():
