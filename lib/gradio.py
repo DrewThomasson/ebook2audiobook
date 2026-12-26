@@ -2558,7 +2558,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     msg = legends['msg_rebuilding_audiobook'].format(name=Path(session['final_name']).name)
                                     print(msg)
                                     progress_bar(0.0, desc=msg)
-                                    exported_files = combine_audio_chapters(session_id)
+                                    exported_files = combine_audio_chapters(session_id, preserve_parts=is_split)
                                 finally:
                                     session['output_format'], session['output_channel'], session['output_split'], session['interlude_enabled'] = output_backup
                                     _release_lock(session_id)
