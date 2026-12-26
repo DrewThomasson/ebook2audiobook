@@ -1898,6 +1898,23 @@ def remove_nav_lists(soup:BeautifulSoup)->int:
             removed += 1
     return removed
 
+def _join_split_chapter_heading(number_text:str, title:str, continuation:str)->str|None:
+    # Some EPUBs give the chapter number its own spine item and TOC entry. Confirm the
+    # number against that entry before joining the next, untitled item's heading and prose.
+    entry = re.match(r'chapter\s+(\d{1,5})\b', title, re.IGNORECASE)
+    if not entry:
+        return None
+    number = num2words(int(entry.group(1)), lang='en')
+    heading = re.fullmatch(r'chapter\s+(.+?);\s*\[pause\](?:\[break\])?\s*', number_text, re.IGNORECASE)
+    if not heading or heading.group(1).casefold() != number:
+        return None
+    # Read both headings in one utterance and leave one pause before the first paragraph.
+    subtitle, separator, body = continuation.partition('; [pause][break]')
+    if not separator or not body.strip() or '[' in subtitle or not subtitle.strip():
+        return None
+    return f"{number_text[:heading.end(1)]}; {subtitle}; [pause] {body.lstrip()}"
+
+
 def get_blocks(session_id:str, epubBook:EpubBook)->list:
     try:
         msg = legends['msg_vocab_warning']
@@ -1984,7 +2001,14 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
                             return []
-                        blocks.append((text, toc_titles.get(posixpath.normpath(doc.get_name()))))
+                        toc_title = toc_titles.get(posixpath.normpath(doc.get_name()))
+                        if session['language'] == 'eng' and text and not toc_title and blocks and blocks[-1][1]:
+                            previous, previous_title = blocks[-1]
+                            joined = _join_split_chapter_heading(previous, previous_title, text)
+                            if joined:
+                                blocks[-1] = (joined, previous_title)
+                                continue
+                        blocks.append((text, toc_title))
             finally:
                 if stanza_nlp:
                     import gc, torch
