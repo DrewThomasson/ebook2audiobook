@@ -1931,13 +1931,17 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
             from html import unescape as html_unescape
             known_words = set()
             doc_bodies = []
+            doc_texts = []
             for doc in all_docs:
                 doc_body = doc.get_body_content()
                 doc_body = doc_body.decode('utf-8', errors='replace') if isinstance(doc_body, bytes) else (doc_body or '')
                 doc_body = re.sub(r'<(script|style)\b.*?</\1\s*>', ' ', doc_body, flags=re.DOTALL | re.IGNORECASE)
                 doc_bodies.append(doc_body)
-                known_words |= get_known_words(html_unescape(re.sub(r'<[^>]+>', ' ', doc_body)))
+                doc_texts.append(html_unescape(re.sub(r'<[^>]+>', ' ', doc_body)))
+                known_words |= get_known_words(doc_texts[-1])
             title_romans = get_title_romans(doc_bodies)
+            # and the abbreviations it writes, for the ones abbreviations_mapping does not have
+            known_abbrs = get_abbreviations('\n'.join(doc_texts))
             blocks = []
             stanza_nlp = False
             if session['language'] in year_to_decades_languages:
@@ -1979,7 +1983,7 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                     zip_names = set(zf.namelist())
                     zip_basenames = {os.path.basename(n): n for n in zip_names}
                     for doc_idx, doc in enumerate(all_docs):
-                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans)
+                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, known_abbrs)
                         if text is None:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
@@ -2032,7 +2036,7 @@ def load_stanza_nlp(lang_iso1:str, use_gpu:bool)->Pipeline:
     models_used(lang_dir)
     return nlp
 
-def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None)->str|None:
+def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, known_abbrs:set|None=None)->str|None:
 
     def _tuple_row(node:Any, last_text_char:str|None=None, in_heading:bool=False)->Generator[tuple[str, Any], None, None]|None:
         try:
@@ -2295,10 +2299,11 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             text = non_text_filter(text)
             # escape all SML tags to not be touched by any text treatment
             text, sml_blocks = escape_sml(text)
+            text = abbreviations2words(text, lang)
             text = numbers2words(text, lang, lang_iso1, tts_engine, is_num2words_compat, stanza_nlp)
             msg = legends['msg_normalize_text']
             print(msg)
-            text = normalize_text(text, lang, lang_iso1, tts_engine, known_words)
+            text = normalize_text(text, lang, lang_iso1, tts_engine, known_words, known_abbrs)
             text = restore_sml(text, sml_blocks)
             return text
         return None
@@ -2412,11 +2417,13 @@ def numbers2words(text:str, lang:str, lang_iso1:str, tts_engine:str, is_num2word
     text = math2words(text, lang, lang_iso1, tts_engine, is_num2words_compat)
     return text
 
-def sentence2words(sentence:str, lang:str, lang_iso1:str, tts_engine:str)->str:
-    # an edited sentence gets the numbers conversion of the book, SML tags untouched. stanza is loaded on the CPU, the
-    # GPU is left to the TTS engine, and only when the sentence holds a year or an ordinal (get_blocks() released its own)
+def sentence2words(sentence:str, lang:str, lang_iso1:str, tts_engine:str, block_text:str='')->str:
+    # an edited sentence gets the abbreviations and numbers conversion of the book, SML tags untouched. stanza is loaded on
+    # the CPU, the GPU is left to the TTS engine, and only when the sentence holds a year or an ordinal (get_blocks() released
+    # its own). block_text: the sentences around, see abbreviations2words()
     try:
         text, sml_blocks = escape_sml(sentence)
+        text = abbreviations2words(text, lang, block_text)
         stanza_loader = (lambda: load_stanza_nlp(lang_iso1, False)) if lang in year_to_decades_languages else None
         text = numbers2words(text, lang, lang_iso1, tts_engine, get_num2words_compat(lang_iso1), stanza_loader=stanza_loader)
         return ' '.join(restore_sml(text, sml_blocks).split())
@@ -2924,6 +2931,86 @@ def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:
         return _glued_words(words, letters)
 
     return number_re.sub(clean_match, text)
+
+@functools.lru_cache(maxsize=None)
+def _abbreviation_tables(lang:str)->tuple:
+    # compile-once tables for abbreviations2words(), from the abbreviations_mapping of the language alone
+    def _key_pattern(key:str)->str:
+        # an inner period with or without its space: NonTextFilter cuts e.g. into e. g.
+        parts = [re.escape(part.strip()) for part in key.rstrip('.').split('.')]
+        pattern = r'\.[ \u00A0]?'.join(parts) + (r'\.' if key.endswith('.') else '')
+        # a one letter abbreviation is another word in the other case: M. Dupont, 2 m. / г. Москва, Г. Иванов
+        if len(key.rstrip('.')) > 1:
+            pattern = f'(?i:{pattern})'
+        # no word boundary around a symbol, 東京㈱ is written without spaces
+        before = r'(?<![\p{L}\p{M}\p{N}])(?<!\p{L}\.)' if key[0].isalnum() else ''
+        after = r'(?![\p{L}\p{M}\p{N}])' if key[-1].isalnum() or key[-1] == '.' else ''
+        return before + pattern + after
+
+    entries = {}
+    for key, entry in abbreviations_mapping[lang].items():
+        entry = dict(entry) if isinstance(entry, dict) else {"spoken": entry}
+        entry['rules'] = [
+            {
+                **rule,
+                "before": re.compile(f"(?:{rule['before']})$") if rule.get('before') else None,
+                "after": re.compile(rule['after']) if rule.get('after') else None
+            } for rule in entry.get('rules', [])
+        ]
+        entry['one_letter'] = len(key.rstrip('.')) == 1
+        entries[_abbreviation_key(key)] = entry
+    # longest first: т.д. before т.
+    keys = sorted(abbreviations_mapping[lang], key=len, reverse=True)
+    return re.compile('|'.join(_key_pattern(key) for key in keys)), entries
+
+def _abbreviation_key(abbr:str)->str:
+    return ''.join(abbr.split()).lower()
+
+# the word after an abbreviation, past the quotes closing or opening around: "at Main St." They left
+abbr_word_after_re = re.compile(r'[\s\p{Pf}\p{Pi}\p{Ps}"\']*(\S)([\p{L}\p{M}]*)')
+abbr_initial_before_re = re.compile(r'(?<![\p{L}\p{M}\p{N}])\p{L}\.[ \u00A0]*$')
+
+def abbreviations2words(text:str, lang:str, block_text:str='')->str:
+    # the abbreviations of the language (abbreviations_mapping) read as words: Mr. -> Mister, z. B. -> zum Beispiel. Their period
+    # goes, or the engines pause on it, but the one also ending a sentence: milk, etc. Then -> et cetera. Then. Before
+    # numbers2words(), as a rule may look at a number (123 Oak Dr. -> Drive, 1990 г. -> года). block_text: more text of the
+    # book for a short one, an edited sentence, to know a common word (He) from a name (Smith)
+    if not abbreviations_mapping.get(lang):
+        return text
+    abbr_re, entries = _abbreviation_tables(lang)
+    lowercase_words:set|None = None
+
+    def _is_name(word:str)->bool:
+        nonlocal lowercase_words
+        if not word[:1].isupper():
+            return False
+        if lowercase_words is None:
+            lowercase_words = {w for w in re.findall(r'[\p{L}\p{M}]+', f'{text} {block_text}') if w.islower()}
+        return word.lower() not in lowercase_words
+
+    def _repl(m:re.Match)->str:
+        entry = entries[_abbreviation_key(m.group())]
+        before = m.string[max(0, m.start() - 80):m.start()]
+        # J. M. Dupont: an initial, not Monsieur
+        if entry['one_letter'] and abbr_initial_before_re.search(before):
+            return m.group()
+        word = abbr_word_after_re.match(m.string, m.end())
+        first, word = (word.group(1), word.group(1) + word.group(2)) if word else ('', '')
+        for rule in entry['rules']:
+            if (
+                (rule['before'] is None or rule['before'].search(before))
+                and (rule['after'] is None or rule['after'].match(m.string[m.end():m.end() + 80]))
+                and not (rule.get('no_name') and _is_name(word))
+            ):
+                entry = rule
+                break
+        if entry['spoken'] is None:
+            return m.group()
+        # the end of the text, or an escaped SML tag or a capital letter after an abbreviation that names nothing
+        ends = not first or (not entry.get('name') and (first.isupper() or unicodedata.category(first) == 'Co'))
+        return entry['spoken'] + ('.' if ends and m.group().endswith('.') else '')
+
+    return abbr_re.sub(_repl, text)
 
 def numero2words(text:str, lang:str)->str:
     # the number abbreviation read as the language word (language_number_words number / numbers): N° 5, n°5, Nº 12,
@@ -3561,6 +3648,39 @@ def get_known_words(text:str)->set:
     # words the text writes with a lowercase letter (secret, Tower, McGuire): the same word in all caps is a real word, not an acronym
     return {word_key(w) for w in set(re.findall(r'[\p{L}\p{M}]+', text)) if not w.isupper()}
 
+def get_abbreviations(text:str)->set:
+    # the abbreviations a book writes, in lowercase and without their period, whatever its language: a short word with a period
+    # nearly each time, the sentence going on after it (dhr. Jansen, kl. fem). It goes on before a lowercase letter, a digit
+    # or a name, a capitalized word the book never writes in lowercase (Punkt: Kiss & Strunk 2006, Unsupervised Multilingual
+    # Sentence Boundary Detection). None for a script without capital letters nor for a text not starting its sentences with one
+    words = re.findall(r'(?<![\p{L}\p{M}\p{N}.])([\p{Lu}\p{Ll}][\p{Lu}\p{Ll}\p{M}]*+)(\.(?![\p{L}\p{M}\p{N}.…]))?(?:\s+(\d|[\p{Lu}\p{Ll}][\p{Lu}\p{Ll}\p{M}]*+))?', text, overlapped=True)
+    lowercase_words = {word for word, _, _ in words if word.islower()}
+    bare, dotted, goes_on, lowercase_after = Counter(), Counter(), Counter(), Counter()
+    sentences = starts = 0
+    for word, period, after in words:
+        key = word.lower()
+        if not period:
+            bare[key] += 1
+            continue
+        dotted[key] += 1
+        if after.isdigit():
+            goes_on[key] += 1
+        elif after:
+            is_start = not after[0].islower() and after.lower() in lowercase_words
+            sentences += 1
+            starts += is_start
+            goes_on[key] += not is_start
+            lowercase_after[key] += after[0].islower()
+    if starts < sentences * 0.5:
+        return set()
+    return {
+        key for key, count in dotted.items()
+        if 1 < len(key) <= 6 and (
+            (count >= 3 and bare[key] <= count * 0.05 and goes_on[key] >= count * 0.75)
+            or (not bare[key] and lowercase_after[key] == count)
+        )
+    }
+
 def acronym2letters(text:str, lang:str, known_words:set|None=None)->str:
     # spell all caps acronyms letter by letter (CIA -> C I A) so the TTS does not read them as a word,
     # all caps words (SECRET, AGENCY, TOWER) stay untouched. an all caps token is an acronym when it is short
@@ -3846,21 +3966,12 @@ def sml_token(tag:str, value:str|None=None, close:bool=False)->str:
 @functools.lru_cache(maxsize=None)
 def _normalize_text_tables(lang:str)->tuple:
     # compile-once tables for normalize_text(): every pattern below depends only on static data
-    # (and lang for the abbreviation/specialchar maps), but rebuilding them per call meant paying
+    # (and lang for the specialchar map), but rebuilding them per call meant paying
     # the compile cost once per chapter block of a book.
     # Remove emojis
     emoji_pattern = re.compile(f"[{''.join(emojis_list)}]+", flags=re.UNICODE)
-    # abbreviations: sort keys by descending length so longer ones match first
-    if lang in abbreviations_mapping:
-        mapping = abbreviations_mapping[lang]
-        lookup = {k.lower(): v for k, v in mapping.items()}
-        abbr_pattern = re.compile(
-            r'(?<!\w)(' + '|'.join(re.escape(k) for k in sorted(mapping.keys(), key=len, reverse=True)) + r')(?!\w)',
-            flags=re.IGNORECASE
-        )
-    else:
-        lookup = None
-        abbr_pattern = None
+    # a word and its period, for the abbreviations of the book (get_abbreviations())
+    abbr_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}.])([\p{L}\p{M}]{2,6})\.(?![\p{L}\p{M}\p{N}.…])')
     # unicode roman numerals (Ⅳ, ⅻ) to letters the TTS can read, titles were converted to numbers before
     unicode_roman_pattern = re.compile(r'[\u2160-\u217F]+')
     # dotted letters like a., c.i.a., F.B.I., U.S.A, С.С.С.Р.: an acronym is always spelled, one letter per word
@@ -3898,22 +4009,24 @@ def _normalize_text_tables(lang:str)->tuple:
     # a one letter dotted word: an initial right before it (J. K. Rowling), the word after it (Plan B. It)
     initial_before_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])\p{L}\.[ \u00A0]+$')
     word_after_pattern = re.compile(r'\s*[\p{Ps}\p{Pi}"\']*(\S)([\p{L}\p{M}]*)')
-    return (emoji_pattern, abbr_pattern, lookup, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
+    return (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
             newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
             spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
             soft_hard_pattern, initial_before_pattern, word_after_pattern)
 
-def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None)->str:
+def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None)->str:
 
-    (emoji_pattern, abbr_pattern, lookup, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
+    (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
      newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
      specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern) = _normalize_text_tables(lang)
     lowercase_words:set|None = None
 
-    def _replace(match:re.Match)->str:
-        # case-insensitive dict lookup; same semantics as the old linear scan over mapping.items()
-        return lookup.get(match.group(1).lower(), match.group(1))
+    def _abbr(match:re.Match)->str:
+        # an abbreviation of the book without a spoken word loses its period, or it is read as the end of a sentence
+        if match.group(1).lower() not in known_abbrs or _ends_sentence(match):
+            return match.group()
+        return match.group(1)
 
     def _ends_sentence(match:re.Match)->bool:
         # a one letter word ending a sentence (Plan B. It worked, vitamin C. The, 12 degrés E. Il) keeps its period, an
@@ -3951,8 +4064,8 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
 
     # Remove emojis
     text = emoji_pattern.sub('', text)
-    if abbr_pattern is not None:
-        text = abbr_pattern.sub(_replace, text)
+    if known_abbrs:
+        text = abbr_pattern.sub(_abbr, text)
     # unicode roman numerals to letters the TTS can read
     text = unicode_roman_pattern.sub(lambda m: unicodedata.normalize('NFKC', m.group()), text)
     # dotted acronyms are always spelled
