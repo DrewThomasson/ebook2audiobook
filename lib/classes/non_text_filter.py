@@ -2,7 +2,7 @@ import regex as re
 import unicodedata
 
 from typing import Optional
-from lib.conf_lang import punctuation_split_hard_set, punctuation_list_set, chars_remove, emojis_list, language_math_phonemes, language_number_words, number_abbr_lookahead
+from lib.conf_lang import abbreviations_mapping, punctuation_split_hard_set, punctuation_list_set, chars_remove, emojis_list, language_math_phonemes, language_number_words, number_abbr_lookahead
 
 class NonTextFilter:
 
@@ -61,9 +61,10 @@ class NonTextFilter:
         rf'|(?<=[{_SENT_TERMINATORS}])(?!(?<=\d[{_SENT_TERMINATORS}])[\dºª\p{{Ll}}]|[ºª°]|(?<=(?<!\p{{L}})[Nn]\.)os(?!\p{{L}}))(?=\S)'
     )
 
-    # № is the number abbreviation (№ 7), read as a word by numero2words: never a symbol to strip
+    # № is the number abbreviation (№ 7), read as a word by numero2words: never a symbol to strip, nor the ones
+    # abbreviations2words reads (㈱, 〒)
     _TEXT_PUNCT = frozenset(
-        punctuation_list_set | {'\'', '-', '/', '%', '$', '&', '№'}
+        punctuation_list_set | {'\'', '-', '/', '%', '$', '&', '№'} | {k for abbrs in abbreviations_mapping.values() for k in abbrs if len(k) == 1}
     )
 
     # quotation and title marks, left out of the text density: around one or two characters (“是。”, 「え？」, 《家》。) they
@@ -158,6 +159,8 @@ class NonTextFilter:
             number_words[f'{k}_abbr'] + number_abbr_lookahead for kind in ('number', 'page') if number_words.get(kind)
             for k in (kind, f'{kind}s') if number_words.get(f'{k}_abbr')
         ]
+        # and by abbreviations2words (Kap. 5., Bd. 2., д. 5.)
+        number_abbrs += [re.escape(k) + number_abbr_lookahead for k in abbreviations_mapping.get(lang, {}) if k.endswith('.')]
         self._number_abbr_re = (
             re.compile(r'(?<![\p{L}\p{M}\p{N}])(?:' + '|'.join(number_abbrs) + r')')
             if number_abbrs else None

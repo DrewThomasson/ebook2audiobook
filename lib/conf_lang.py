@@ -562,85 +562,165 @@ language_clock = {
     },
 }
 
+# abbreviations read as words by abbreviations2words(), before the numbers so that a rule still sees the digits. A key matches
+# with or without a space after an inner period (z.B., z. B.) and in any case, but a one letter key only as written (M. is
+# Monsieur, 2 m. is not). An entry is its spoken word, or a dict:
+# "spoken": the word, None leaves the abbreviation as it is
+# "name": it always comes before what it names (Mr. Smith, e.g. this) and never ends a sentence. Any other one gets its period
+#         back before a capital letter (milk, etc. Then -> et cetera. Then)
+# "rules": the first one that applies wins over the entry, with a "spoken" and a "name" of its own. "before" and "after" are
+#         regexes on the text around, "no_name" is a rule not applied before a name, a capitalized word the text never writes in
+#         lowercase (Oak Dr. He left -> Drive, Saturday Dr. Smith -> Doctor)
+# A new language needs its entries here and nothing else. Without any, get_abbreviations() still finds the ones of the book
+abbr_name_words = r"(?:\p{Lu}[\p{L}\p{M}'’-]+\.? )+"
 abbreviations_mapping = {
     "eng": {
-        "Mr.": "Mister",
-        "Mrs.": "Misses",
-        "Dr.": "Doctor",
-        "St.": "Saint",
+        "Mr.": {"spoken": "Mister", "name": True},
+        "Mrs.": {"spoken": "Missus", "name": True},
+        "Dr.": {
+            "spoken": "Doctor",
+            "name": True,
+            "rules": [
+                # 123 Oak Dr. Call me, they live on Oak Dr. near the park (The Dr. is in: no lowercase word before)
+                {"before": r"\d[ -]" + abbr_name_words, "spoken": "Drive"},
+                {"before": r"\p{Ll},? " + abbr_name_words, "no_name": True, "spoken": "Drive"}
+            ]
+        },
+        "St.": {
+            "spoken": "Saint",
+            "name": True,
+            "rules": [
+                # 5 Main St. Call me, 42nd St., Main St. is closed
+                {"before": r"\d[ -]" + abbr_name_words + r"|\d(?:st|nd|rd|th) ", "spoken": "Street"},
+                {"before": abbr_name_words, "no_name": True, "spoken": "Street"}
+            ]
+        },
         "Jr.": "Junior",
         "Sr.": "Senior",
-        "Prof.": "Professor",
-        "Capt.": "Captain",
+        "Prof.": {"spoken": "Professor", "name": True},
+        "Capt.": {"spoken": "Captain", "name": True},
         "Ave.": "Avenue",
         "Blvd.": "Boulevard",
         "Rd.": "Road",
-        "Mt.": "Mount",
+        "Mt.": {"spoken": "Mount", "name": True},
         "etc.": "et cetera",
-        "vs.": "versus",
-        "e.g.": "for example",
-        "i.e.": "that is",
+        "vs.": {"spoken": "versus", "name": True},
+        "e.g.": {"spoken": "for example", "name": True},
+        "i.e.": {"spoken": "that is", "name": True},
         "et al.": "and others"
     },
     "fra": {
-        "M.": "Monsieur",
-        "Mme.": "Madame",
-        "Mlle.": "Mademoiselle",
-        "Dr.": "Docteur",
-        "Pr.": "Professeur",
-        "St.": "Saint",
-        "av.": "avenue",
-        "bd.": "boulevard",
+        # M. le comte, M. Dupont. A lone M. names nobody
+        "M.": {"spoken": "Monsieur", "name": True, "rules": [{"after": r"(?! ?\p{L})", "spoken": None}]},
+        "MM.": {"spoken": "Messieurs", "name": True},
+        "Mme.": {"spoken": "Madame", "name": True},
+        "Mlle.": {"spoken": "Mademoiselle", "name": True},
+        "Dr.": {"spoken": "Docteur", "name": True},
+        "Pr.": {"spoken": "Professeur", "name": True},
+        "St.": {"spoken": "Saint", "name": True},
+        "av.": {"spoken": "avenue", "name": True},
+        "bd.": {"spoken": "boulevard", "name": True},
         "etc.": "et cetera",
-        "ex.": "exemple",
-        "c.-à-d.": "c'est-à-dire"
+        "p. ex.": {"spoken": "par exemple", "name": True},
+        "ex.": {"spoken": "exemple", "name": True},
+        "c.-à-d.": {"spoken": "c'est-à-dire", "name": True}
     },
     "spa": {
-        "Sr.": "Señor",
-        "Sra.": "Señora",
-        "Srta.": "Señorita",
-        "Dr.": "Doctor",
-        "Dra.": "Doctora",
+        "Sr.": {"spoken": "Señor", "name": True},
+        "Sra.": {"spoken": "Señora", "name": True},
+        "Srta.": {"spoken": "Señorita", "name": True},
+        "Dr.": {"spoken": "Doctor", "name": True},
+        "Dra.": {"spoken": "Doctora", "name": True},
         "etc.": "et cetera",
-        "Ej.": "Ejemplo",
+        "Ej.": {"spoken": "Ejemplo", "name": True},
         "Cía.": "Compañía",
-        "Av.": "Avenida",
-        "P. ej.": "Por ejemplo"
+        "Av.": {"spoken": "Avenida", "name": True},
+        "P. ej.": {"spoken": "Por ejemplo", "name": True},
+        "EE. UU.": "Estados Unidos"
     },
     "deu": {
-        "Hr.": "Herr",
-        "Fr.": "Frau",
-        "Dr.": "Doktor",
-        "z. B.": "zum Beispiel",
-        "u. a.": "unter anderem",
+        "Hr.": {"spoken": "Herr", "name": True},
+        "Fr.": {"spoken": "Frau", "name": True},
+        "Dr.": {"spoken": "Doktor", "name": True},
+        "z. B.": {"spoken": "zum Beispiel", "name": True},
+        "d. h.": {"spoken": "das heißt", "name": True},
+        "u. a.": {"spoken": "unter anderem", "name": True},
         "etc.": "et cetera",
+        "usw.": "und so weiter",
         "Str.": "Straße",
-        "Bd.": "Band",
-        "Kap.": "Kapitel"
+        "Bd.": {"spoken": "Band", "name": True},
+        "Kap.": {"spoken": "Kapitel", "name": True}
     },
     "ita": {
-        "Sig.": "Signore",
+        "Sig.": {"spoken": "Signor", "name": True},
         "Sig.ra": "Signora",
-        "Dott.": "Dottore",
+        "Dott.": {"spoken": "Dottor", "name": True},
         "S.p.A.": "Società per Azioni",
         "ecc.": "eccetera",
-        "p. es.": "per esempio",
-        "Avv.": "Avvocato"
+        "p. es.": {"spoken": "per esempio", "name": True},
+        "Avv.": {"spoken": "Avvocato", "name": True}
+    },
+    "nld": {
+        "Dhr.": {"spoken": "de heer", "name": True},
+        "Mevr.": {"spoken": "mevrouw", "name": True},
+        "Mw.": {"spoken": "mevrouw", "name": True},
+        "Dr.": {"spoken": "doctor", "name": True},
+        "Prof.": {"spoken": "professor", "name": True},
+        "St.": {"spoken": "Sint", "name": True},
+        "bijv.": {"spoken": "bijvoorbeeld", "name": True},
+        "bv.": {"spoken": "bijvoorbeeld", "name": True},
+        "d.w.z.": {"spoken": "dat wil zeggen", "name": True},
+        "o.a.": {"spoken": "onder andere", "name": True},
+        "enz.": "enzovoort"
+    },
+    "ces": {
+        "Dr.": {"spoken": "Doktor", "name": True},
+        "Prof.": {"spoken": "Profesor", "name": True},
+        "Ing.": {"spoken": "Inženýr", "name": True},
+        "např.": {"spoken": "například", "name": True},
+        "tj.": {"spoken": "to jest", "name": True},
+        "atd.": "a tak dále",
+        "apod.": "a podobně"
     },
     "rus": {
-        "г.": "город",
-        "ул.": "улица",
-        "д.": "дом",
-        "т.": "телефон",
+        # в 1990 г., 5 мая 1990 г., г. Москва
+        "г.": {
+            "spoken": None,
+            "rules": [
+                {"before": r"(?<!\p{L})[Вв]о? [12]\d{3} ?", "spoken": "году"},
+                {"before": r"(?<!\d)[12]\d{3} ?", "spoken": "года"},
+                {"after": r" ?\p{Lu}", "spoken": "город", "name": True}
+            ]
+        },
+        "ул.": {"spoken": "улица", "name": True},
+        # ул. Мира, д. 5 and д. Бородино
+        "д.": {
+            "spoken": None,
+            "rules": [
+                {"after": r" ?\d", "spoken": "дом", "name": True},
+                {"after": r" ?\p{Lu}\p{Ll}", "spoken": "деревня", "name": True}
+            ]
+        },
+        # т. 5 (a volume), т. 123-45-67 (a phone)
+        "т.": {
+            "spoken": None,
+            "rules": [
+                {"after": r" ?\d{1,3}(?![\d-])", "spoken": "том", "name": True},
+                {"after": r" ?[+(\d]", "spoken": "телефон", "name": True}
+            ]
+        },
         "т.д.": "так далее",
+        "т.е.": {"spoken": "то есть", "name": True},
+        "т.к.": {"spoken": "так как", "name": True},
         "и т.п.": "и тому подобное",
-        "просп.": "проспект",
-        "пр.": "проспект",
-        "тел.": "телефон",
-        "тов.": "товарищ",
-        "бульв.": "бульвар",
-        "руб.": "Рубль",
-        "пл.": "площадь"
+        "и пр.": "и прочее",
+        "просп.": {"spoken": "проспект", "name": True},
+        "пр.": {"spoken": "проспект", "name": True},
+        "тел.": {"spoken": "телефон", "name": True},
+        "тов.": {"spoken": "товарищ", "name": True},
+        "бульв.": {"spoken": "бульвар", "name": True},
+        "руб.": "рублей",
+        "пл.": {"spoken": "площадь", "name": True}
     },
     "zho": {
         "先生": "先生",
@@ -652,25 +732,25 @@ abbreviations_mapping = {
         "㈱": "株式会社",
         "㈲": "有限会社",
         "〒": "郵便番号",
-        "No.": "ナンバー"
+        "No.": {"spoken": "ナンバー", "name": True}
     },
     "kor": {
         "㈜": "주식회사",
-        "No.": "번호"
+        "No.": {"spoken": "번호", "name": True}
     },
     "por": {
-        "Sr.": "Senhor",
-        "Sra.": "Senhora",
-        "Dr.": "Doutor",
-        "Dra.": "Doutora",
+        "Sr.": {"spoken": "Senhor", "name": True},
+        "Sra.": {"spoken": "Senhora", "name": True},
+        "Dr.": {"spoken": "Doutor", "name": True},
+        "Dra.": {"spoken": "Doutora", "name": True},
         "etc.": "et cetera",
-        "Av.": "Avenida"
+        "Av.": {"spoken": "Avenida", "name": True}
     },
     "tur": {
-        "Sn.": "Sayın",
-        "Dr.": "Doktor",
-        "Örn.": "Örnek",
-        "Bşk.": "Başkan",
+        "Sn.": {"spoken": "Sayın", "name": True},
+        "Dr.": {"spoken": "Doktor", "name": True},
+        "Örn.": {"spoken": "Örneğin", "name": True},
+        "Bşk.": {"spoken": "Başkan", "name": True},
         "Ltd. Şti.": "Limited Şirketi"
     },
     "hin": {
@@ -679,39 +759,34 @@ abbreviations_mapping = {
         "संप्र.": "संपर्क करें"
     },
     "ben": {
-        "ডঃ": "ডাক্তার",
-        "জনাব": "জনাব (Mister)"
+        "ডঃ": "ডাক্তার"
     },
     "ara": {
         "د.": "دكتور",
         "أ.د.": "أستاذ دكتور",
         "س.م.": "شركة مساهمة"
     },
-    "fas": {
-        "آقاي": "آقاي (Mister)",
-        "خانم": "خانم (Madam)"
-    },
     "hun": {
-        "Dr.": "Doktor",
+        "Dr.": {"spoken": "Doktor", "name": True},
         "u.": "utca",
-        "pl.": "plac",
-        "stb.": "stb."
+        "pl.": {"spoken": "például", "name": True},
+        "stb.": "és a többi"
     },
     "pol": {
-        "Dr.": "Doktor",
-        "pl.": "plac",
-        "ul.": "ulica",
-        "np.": "na przykład"
+        "Dr.": {"spoken": "Doktor", "name": True},
+        "pl.": {"spoken": "plac", "name": True},
+        "ul.": {"spoken": "ulica", "name": True},
+        "np.": {"spoken": "na przykład", "name": True},
+        "itd.": "i tak dalej",
+        "itp.": "i tym podobne"
     },
     "ind": {
-        "Bpk.": "Bapak",
-        "Ibu": "Ibu",
-        "Jl.": "Jalan",
-        "Ds.": "Desa"
+        "Bpk.": {"spoken": "Bapak", "name": True},
+        "Jl.": {"spoken": "Jalan", "name": True},
+        "Ds.": {"spoken": "Desa", "name": True}
     },
     "jav": {
-        "Bpk.": "Bapak",
-        "Ibu": "Ibu"
+        "Bpk.": {"spoken": "Bapak", "name": True}
     },
     "tam": {
         "அ.தி.மு.க.": "அண்ணா திராவிட முன்னேற்ற கழகம்",
@@ -720,10 +795,6 @@ abbreviations_mapping = {
     "tel": {
         "డా.": "డాక్టర్",
         "శ్రీ": "శ్రీమాన్"
-    },
-    "yor": {
-        "Bàbá": "Bàbá (Father)",
-        "Ìyá": "Ìyá (Mother)"
     }
 }
 
