@@ -3864,7 +3864,8 @@ def _normalize_text_tables(lang:str)->tuple:
     # unicode roman numerals (Ⅳ, ⅻ) to letters the TTS can read, titles were converted to numbers before
     unicode_roman_pattern = re.compile(r'[\u2160-\u217F]+')
     # dotted letters like a., c.i.a., F.B.I., U.S.A, С.С.С.Р.: an acronym is always spelled, one letter per word
-    acronym_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])(?:(?:[a-zA-Z]|\p{Lu})\.)+(?:[a-zA-Z]|\p{Lu})?(?![\p{L}\p{M}\p{N}])(?:\.(?![\p{L}\p{N}]))?')
+    # never the end of a word: don't. Bratt's. il l'a. İzmir'e. DON'T. (was: don'T, and no period). l'O.N.U. and d'A. Dumas are
+    acronym_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])(?!(?<=[\p{L}\p{M}\p{N}][\'’])[a-zSTDM]\.(?![\p{L}\p{M}\p{N}]))(?:(?:[a-zA-Z]|\p{Lu})\.)+(?:[a-zA-Z]|\p{Lu})?(?![\p{L}\p{M}\p{N}])(?:\.(?![\p{L}\p{N}]))?')
     # Replace multiple newlines ("\n\n", "\r\r", "\n\r", etc.) with a [pause] 1.4sec
     pause_pattern = re.compile(r'(?:\r\n|\r|\n){2,}')
     pause_repl = f" {sml_token('pause')} "
