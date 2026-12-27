@@ -2184,7 +2184,7 @@ def build_interface(args:dict)->gr.Blocks:
                         else:
                             # numbers read as in the book (1960s -> nineteen sixties): the length check, the preview and ✔ go by the words
                             # spoken, shown in the box as ✔ saves only the text ◉ converted
-                            words = sentence2words(text, lang, lang_iso1, block.get('tts_engine') or session['tts_engine'])
+                            words = sentence2words(text, lang, lang_iso1, block.get('tts_engine') or session['tts_engine'], ' '.join(map(str, sentences)))
                             if words != text:
                                 text, box = words, gr.update(value=words)
                             sentence_len = len(' '.join(SML_TAG_PATTERN.sub('', text).split()))
@@ -2558,7 +2558,7 @@ def build_interface(args:dict)->gr.Blocks:
                                     msg = legends['msg_rebuilding_audiobook'].format(name=Path(session['final_name']).name)
                                     print(msg)
                                     progress_bar(0.0, desc=msg)
-                                    exported_files = combine_audio_chapters(session_id)
+                                    exported_files = combine_audio_chapters(session_id, preserve_parts=is_split)
                                 finally:
                                     session['output_format'], session['output_channel'], session['output_split'], session['interlude_enabled'] = output_backup
                                     _release_lock(session_id)
