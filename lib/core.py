@@ -1898,21 +1898,70 @@ def remove_nav_lists(soup:BeautifulSoup)->int:
             removed += 1
     return removed
 
-def _join_split_chapter_heading(number_text:str, title:str, continuation:str)->str|None:
-    # Some EPUBs give the chapter number its own spine item and TOC entry. Confirm the
-    # number against that entry before joining the next, untitled item's heading and prose.
-    entry = re.match(r'chapter\s+(\d{1,5})\b', title, re.IGNORECASE)
+@functools.lru_cache(maxsize=None)
+def _chapter_heading_pattern(lang:str, numeric:bool=False)->re.Pattern|None:
+    # Only chapter labels, not other section types such as "Part" or "Section".
+    words = chapter_word_mapping.get(lang)
+    if not words:
+        return None
+    number = r'(?P<number>\d{1,5})(?!\d)' if numeric else r'(?P<number>.+?)'
+    chapter = re.escape(words[0])
+    if lang == 'ara':
+        chapter = rf'(?:{chapter}|الفصل)'
+    if lang in ('zho', 'jpn', 'kor'):
+        # 第1章, 第 一 章, 제1장. A TOC may also use the chapter word first.
+        suffix = '章' if lang == 'zho' else chapter
+        prefix = '제' if lang == 'kor' else '第'
+        return re.compile(rf'(?:{prefix}?\s*{number}\s*{suffix}|{chapter}\s*{number})')
+    return re.compile(rf'(?:{chapter}\s+{number}|{number}\.?\s+{chapter})', re.IGNORECASE)
+
+def _join_split_chapter_heading(number_text:str, title:str, continuation:str, lang:str, lang_iso1:str)->str|None:
+    # A standalone heading with a pause is followed by an untitled spine item with
+    # one subtitle and prose. Keep the TOC label and the speech text as imported.
+    heading = re.fullmatch(r'([^;\[\]]+);\s*\[pause\](?:\[break\])?\s*', number_text)
+    if not heading:
+        return None
+    subtitle, separator, body = continuation.partition('; [pause][break]')
+    if not separator or not subtitle.strip() or '[' in subtitle or ';' in subtitle:
+        return None
+    if not body.strip() or body.lstrip().startswith('[') or '; [pause]' in body.partition('[break]')[0]:
+        return None
+    pattern = _chapter_heading_pattern(lang, numeric=True)
+    if not pattern:
+        return None
+    if _chapter_heading_pattern(lang).fullmatch(subtitle.strip()):
+        return None
+    # Compare the number before and after speech normalization. The TOC can
+    # include a subtitle, but the first spine item must contain only the number.
+    title = title.strip()
+    entry = pattern.match(title)
     if not entry:
         return None
-    number = num2words(int(entry.group(1)), lang='en')
-    heading = re.fullmatch(r'chapter\s+(.+?);\s*\[pause\](?:\[break\])?\s*', number_text, re.IGNORECASE)
-    if not heading or heading.group(1).casefold() != number:
+    if lang not in ('zho', 'jpn', 'kor') and re.match(r'[\p{L}\p{N}_]', title[entry.end():]):
         return None
-    # Read both headings in one utterance and leave one pause before the first paragraph.
-    subtitle, separator, body = continuation.partition('; [pause][break]')
-    if not separator or not body.strip() or '[' in subtitle or not subtitle.strip():
+    label = _chapter_heading_pattern(lang).fullmatch(heading[1].strip())
+    if not label:
         return None
-    return f"{number_text[:heading.end(1)]}; {subtitle}; [pause] {body.lstrip()}"
+    number = int(entry['number'])
+    spoken = unicodedata.normalize('NFC', label['number'].strip().casefold())
+    if spoken.isdecimal():
+        if len(spoken) > 5 or int(spoken) != number:
+            return None
+    else:
+        candidates = []
+        for form in ('cardinal', 'ordinal') if lang_iso1 else ():
+            try:
+                candidates.append(num2words(number, lang=lang_iso1, to=form))
+            except (NotImplementedError, OverflowError, ValueError):
+                continue
+        # Use the local number table if num2words has no entry, or if the
+        # table supplies a spelling of the same word with different accents.
+        local = language_math_phonemes.get(lang, {}).get(str(number))
+        if local and (not candidates or word_key(local) == word_key(candidates[0])):
+            candidates.append(local)
+        if not any(spoken == unicodedata.normalize('NFC', word.casefold()) for word in candidates):
+            return None
+    return f"{heading[1]}; {subtitle}; [pause] {body.lstrip()}"
 
 
 def get_blocks(session_id:str, epubBook:EpubBook)->list:
@@ -1923,8 +1972,8 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
         if session and session.get('id', False):
             if session['cancellation_requested']:
                 return []
-            # Get spine item IDs
-            spine_ids = [item[0] for item in epubBook.spine]
+            # Manifest order can differ from the spine's reading order.
+            spine_ids = {item[0]: i for i, item in enumerate(epubBook.spine)}
             # Filter only spine documents (i.e., reading order)
             all_docs = [
                 item for item in epubBook.get_items_of_type(ebooklib.ITEM_DOCUMENT)
@@ -2006,9 +2055,10 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                             show_alert(session_id, {"type": "warning", "msg": error})
                             return []
                         toc_title = toc_titles.get(posixpath.normpath(doc.get_name()))
-                        if session['language'] == 'eng' and text and not toc_title and blocks and blocks[-1][1]:
+                        if (text and not toc_title and blocks and blocks[-1][1]
+                                and spine_ids[doc.id] == spine_ids[all_docs[doc_idx - 1].id] + 1):
                             previous, previous_title = blocks[-1]
-                            joined = _join_split_chapter_heading(previous, previous_title, text)
+                            joined = _join_split_chapter_heading(previous, previous_title, text, session['language'], session['language_iso1'])
                             if joined:
                                 blocks[-1] = (joined, previous_title)
                                 continue
@@ -2248,6 +2298,19 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             prev_typ = None
             for typ, payload in tuples_list:
                 if typ == 'heading':
+                    # A leading ordinal dot in "1. fejezet" or "1. Bölüm" would
+                    # split the heading into two fragments discarded by NonTextFilter.
+                    if (len(tuples_list) == 2 and lang in language_ordinal_before
+                            and re.match(r'\d{1,5}\.\s', payload)):
+                        pattern = _chapter_heading_pattern(lang, numeric=True)
+                        if pattern and (match := pattern.fullmatch(payload)):
+                            ordinal = match['number']
+                            if is_num2words_compat:
+                                try:
+                                    ordinal = num2words(int(ordinal), lang=lang_iso1, to='ordinal')
+                                except (NotImplementedError, OverflowError, ValueError):
+                                    pass
+                            payload = f"{ordinal} {payload[match.end('number') + 1:].strip()}"
                     text_list.append(roman2number(payload.strip(), lang, lang_iso1, title_romans=title_romans))
                 elif typ in ('break', 'pause'):
                     # Original logic: add token if different from previous type
