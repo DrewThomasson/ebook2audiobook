@@ -2144,6 +2144,17 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             # remove scripts/styles
             for tag in soup(['script', 'style']):
                 tag.decompose()
+            # Some EPUBs put printed page numbers in the margin or inside a paragraph.
+            # Match the page anchor as well as the text since "pb" alone can style prose.
+            removed_page = False
+            for marker in body.select('div.pb[id^="Page_"], span.pb[id^="Page_"]'):
+                page = marker.get_text(strip=True)
+                if page.isdecimal() and marker['id'] == f'Page_{page}':
+                    marker.decompose()
+                    removed_page = True
+            if removed_page:
+                # Join adjacent text nodes so a page boundary does not insert a speech break.
+                body.smooth()
             # remove footnotes/endnotes: markers, declared note bodies and notes reached through a noteref href
             had_text = bool(body.get_text(strip=True))
             notes_removed = remove_footnotes(soup, note_targets)
@@ -3853,7 +3864,8 @@ def _normalize_text_tables(lang:str)->tuple:
     # unicode roman numerals (Ⅳ, ⅻ) to letters the TTS can read, titles were converted to numbers before
     unicode_roman_pattern = re.compile(r'[\u2160-\u217F]+')
     # dotted letters like a., c.i.a., F.B.I., U.S.A, С.С.С.Р.: an acronym is always spelled, one letter per word
-    acronym_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])(?:(?:[a-zA-Z]|\p{Lu})\.)+(?:[a-zA-Z]|\p{Lu})?(?![\p{L}\p{M}\p{N}])(?:\.(?![\p{L}\p{N}]))?')
+    # never the end of a word: don't. Bratt's. il l'a. İzmir'e. DON'T. (was: don'T, and no period). l'O.N.U. and d'A. Dumas are
+    acronym_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])(?!(?<=[\p{L}\p{M}\p{N}][\'’])[a-zSTDM]\.(?![\p{L}\p{M}\p{N}]))(?:(?:[a-zA-Z]|\p{Lu})\.)+(?:[a-zA-Z]|\p{Lu})?(?![\p{L}\p{M}\p{N}])(?:\.(?![\p{L}\p{N}]))?')
     # Replace multiple newlines ("\n\n", "\r\r", "\n\r", etc.) with a [pause] 1.4sec
     pause_pattern = re.compile(r'(?:\r\n|\r|\n){2,}')
     pause_repl = f" {sml_token('pause')} "
@@ -4378,6 +4390,16 @@ def convert_chapters2audio(session_id:str)->bool:
             return False
         blocks_current = session['blocks_current']
         blocks = blocks_current['blocks']
+        # One TTS manager renders the whole book. A resumed book or the chapters
+        # preview can still carry the previous engine and preset. Record the
+        # actual settings before comparing hashes and saving the editor snapshot.
+        settings = {'tts_engine': session['tts_engine'], 'fine_tuned': session['fine_tuned']}
+        if any(item.get(key) != value for item in [blocks_current, *blocks] for key, value in settings.items()):
+            blocks_current.update(settings)
+            for block in blocks:
+                block.update(settings)
+            session['blocks_current'] = blocks_current
+            save_db_blocks(session_id)
         block_resume = blocks_current['block_resume']
         sentence_resume = blocks_current['sentence_resume']
         blocks_saved = session['blocks_saved']
