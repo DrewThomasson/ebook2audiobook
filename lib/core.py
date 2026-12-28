@@ -137,6 +137,11 @@ number_token_pattern = r'\d+(?:(?:[.,]|[ \u00A0\u202F](?=\d{3}(?!\d)))\d+)*'
 number_glue_class = r'[^\W\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]'
 # letters of the scripts written without spaces: glued to a number they stay glued (10个, 3つ)
 no_space_script_re = re.compile(r'[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Myanmar}\p{Khmer}\p{Tibetan}]')
+# a word counted by a title_key() of the TOC, before the number (canto 1) or behind it (1. canto), then its end or a punctuation
+chapter_count_re = re.compile(
+    r"(?P<before>\p{L}[\p{L}\p{M}'\u0F0B ]*?)\s*(?P<num>\d{1,5})(?![\p{L}\p{N}])"
+    r"|(?P<num>\d{1,5})[.,\s]*(?P<after>\p{L}[\p{L}\p{M}'\u0F0B]*)(?=\s*(?:$|[^\p{L}\p{M}\p{N}\s]))"
+)
 # number x number, the x glued or spaced (4x4, 1920x1080, 3 x 3), never in a word or a hex number (0x1F)
 number_by_number_re = re.compile(r'(?<![\w.,])(\d+(?:[.,]\d+)?)[ \u00A0]?[xX][ \u00A0]?(\d+(?:[.,]\d+)?)(?![\w.,]?\w)')
 
@@ -1898,6 +1903,90 @@ def remove_nav_lists(soup:BeautifulSoup)->int:
             removed += 1
     return removed
 
+def get_number_words(number:int, lang:str, lang_iso1:str, is_num2words_compat:bool)->list[str]:
+    # every way a title may write a number, as title_key(): first as numbers2words() reads it (a language without num2words
+    # too), then from language_math_phonemes, or as an ordinal in each gender the language has (premier, première, erste, erstes)
+    cardinal = title_key(set_formatted_number(str(number), lang, lang_iso1, is_num2words_compat))
+    words = {language_math_phonemes.get(lang, {}).get(str(number), '')}
+    if is_num2words_compat:
+        try:
+            ordinal = num2words(number, lang=lang_iso1.replace('zh', 'zh_CN'), to='ordinal')
+            rules = language_ordinal_before.get(lang, {})
+            words |= {ordinal, rules.get('spoken', {}).get(number, '')}
+            forms = [(ordinal, dict(endings)) for endings in rules.get('endings', {}).values()]
+            for entry in language_ordinal_suffixes.get(lang, {}).get('suffixes', []):
+                if entry.get('only', number) == number:
+                    forms.append((entry.get('spoken', '{ordinal}').format(ordinal=ordinal), entry.get('endings', {})))
+            words |= {' '.join(get_suffixed_words(word, endings) for word in spoken.split()) for spoken, endings in forms}
+        except Exception:
+            pass
+    return [cardinal, *({title_key(word) for word in words} - {'', cardinal})]
+
+@functools.lru_cache(maxsize=4)
+def get_chapter_labels(lang:str, lang_iso1:str, is_num2words_compat:bool, toc_titles:tuple[str, ...])->tuple[re.Pattern|None, dict[str, int]]:
+    # the pattern of the book's chapter labels (Chapter 1, Erstes Kapitel, 第1章, 1-тарау), matching a title_key(), and the
+    # numbers written in words it knows. The words naming a chapter are the language's ones, and the ones the TOC counts
+    # with (Canto 1, Canto 2), so any language has them without an entry in chapter_word_mapping. Never its other words:
+    # a part or a section holds chapters
+    def _alt(words:Any)->str:
+        return '|'.join(map(re.escape, sorted(words, key=len, reverse=True)))
+
+    mapped = chapter_word_mapping.get(lang, [])
+    names = {title_key(word) for word in chapter_name_mapping.get(lang, mapped[:1])}
+    others = {title_key(word) for word in mapped} - names
+    counted:dict = {}
+    numbers = set(range(1, 101))
+    for title in toc_titles:
+        m = chapter_count_re.match(title_key(roman2number(title, lang)))
+        if m:
+            counted.setdefault(m['before'] or m['after'], set()).add(int(m['num']))
+            numbers.add(int(m['num']))
+    names |= {word for word, counts in counted.items() if word not in others and any(n + 1 in counts for n in counts)}
+    if not names:
+        return None, {}
+    forms = {number: get_number_words(number, lang, lang_iso1, is_num2words_compat) for number in sorted(numbers)}
+    # a cardinal is never taken for another number written the same way
+    number_words = {words[0]: number for number, words in forms.items()}
+    for number, words in forms.items():
+        for word in words[1:]:
+            number_words.setdefault(word, number)
+    no_space = any(no_space_script_re.search(name) for name in names)
+    gap = r'\s*' if no_space else r'\s+'
+    name, word = f'(?:{_alt(names)})', f'(?P<word>{_alt(number_words)})'
+    digits = r'(?P<digits>\d{1,5})(?!\d)'
+    # 第1章, 제1장: the ordinal mark of the CJK numbers
+    label = rf'(?:{name}(?:\s*{digits}|{gap}{word})|[第제]?\s*(?:{digits}[.,]?\s*|{word}{gap}){name})'
+    return re.compile(label + ('' if no_space else r'(?![\p{L}\p{M}\p{N}])')), number_words
+
+def get_chapter_number(title:str, labels:tuple[re.Pattern|None, dict[str, int]], whole:bool=False)->int|None:
+    # the number of the chapter label opening a title, or being all of it
+    pattern, number_words = labels
+    if pattern is None:
+        return None
+    m = pattern.fullmatch(title_key(title)) if whole else pattern.match(title_key(title))
+    if not m:
+        return None
+    return int(m['digits']) if m['digits'] else number_words[m['word']]
+
+def join_split_chapter(number_text:str, title:str, continuation:str, lang:str, lang_iso1:str, is_num2words_compat:bool, toc_titles:tuple[str, ...])->str|None:
+    # A standalone heading with a pause is followed by an untitled spine item with
+    # one subtitle and prose. Keep the TOC label and the speech text as imported.
+    heading = re.fullmatch(r'([^;\[\]]+);\s*\[pause\](?:\[break\])?\s*', number_text)
+    if not heading:
+        return None
+    subtitle, separator, body = continuation.partition('; [pause][break]')
+    if not separator or not subtitle.strip() or '[' in subtitle or ';' in subtitle:
+        return None
+    if not body.strip() or body.lstrip().startswith('[') or '; [pause]' in body.partition('[break]')[0]:
+        return None
+    # The TOC can include a subtitle, but the first spine item must contain only the
+    # number, the same one. A subtitle being a chapter label is the next chapter.
+    labels = get_chapter_labels(lang, lang_iso1, is_num2words_compat, toc_titles)
+    number = get_chapter_number(heading[1], labels, whole=True)
+    if number is None or number != get_chapter_number(roman2number(title, lang), labels) or get_chapter_number(subtitle, labels) is not None:
+        return None
+    return f"{heading[1]}; {subtitle}; [pause] {body.lstrip()}"
+
 def get_blocks(session_id:str, epubBook:EpubBook)->list:
     try:
         msg = legends['msg_vocab_warning']
@@ -1906,8 +1995,8 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
         if session and session.get('id', False):
             if session['cancellation_requested']:
                 return []
-            # Get spine item IDs
-            spine_ids = [item[0] for item in epubBook.spine]
+            # Manifest order can differ from the spine's reading order.
+            spine_ids = {item[0]: i for i, item in enumerate(epubBook.spine)}
             # Filter only spine documents (i.e., reading order)
             all_docs = [
                 item for item in epubBook.get_items_of_type(ebooklib.ITEM_DOCUMENT)
@@ -1988,7 +2077,15 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
                             return []
-                        blocks.append((text, toc_titles.get(posixpath.normpath(doc.get_name()))))
+                        toc_title = toc_titles.get(posixpath.normpath(doc.get_name()))
+                        if (text and not toc_title and blocks and blocks[-1][1]
+                                and spine_ids[doc.id] == spine_ids[all_docs[doc_idx - 1].id] + 1):
+                            previous, previous_title = blocks[-1]
+                            joined = join_split_chapter(previous, previous_title, text, session['language'], session['language_iso1'], is_num2words_compat, tuple(toc_titles.values()))
+                            if joined:
+                                blocks[-1] = (joined, previous_title)
+                                continue
+                        blocks.append((text, toc_title))
             finally:
                 if stanza_nlp:
                     import gc, torch
@@ -3532,8 +3629,12 @@ def get_title_roman_patterns(lang:str|None=None)->dict:
     edge = r'\p{Latin}\p{Cyrillic}\p{Greek}\p{Armenian}\p{Nd}\p{M}'
     title_start = r'(?P<pre>^[\s\-–—~*]*)'
     # a paragraph used as a title may open with a word setting the ordinal's ending (Das IV. Kapitel)
-    before = list((language_ordinal_before.get(lang) or {}).get('before', {}))
+    ordinal_rules = language_ordinal_before.get(lang) or {}
+    before = list(ordinal_rules.get('before', {}))
     title_start_before = r'(?P<pre>^[\s\-–—~*]*(?:(?i:' + _alt(before) + r')\s+)?)' if before else title_start
+    # the same in digits, with the dot, the hyphen or the ending of an ordinal: 1. Kapitel, 1-тарау, 1-nji bap
+    digit_after = r'(?P<num>\d{1,5})(?P<sep>' + (rf"{ordinal_rules['suffix']}\s+|" if 'suffix' in ordinal_rules else '')
+    digit_after += r'\.\s*|\s*[\-\u2010\u2011]\s*)(?=(?P<word>(?i:' + _alt(spaced) + r'))(?![\p{L}\p{M}])'
     return dict(
         # Chapter IV, Глава XII, Part II: The Return, anywhere in a heading
         word_first=re.compile(r'(?P<pre>' + word_first),
@@ -3542,6 +3643,11 @@ def get_title_roman_patterns(lang:str|None=None)->dict:
         # IV. fejezet, IV luku, XII. Bölüm, 第Ⅳ章, 제IV장: the chapter word behind, anywhere in a heading
         word_after=re.compile(r'(?P<pre>)(?<![' + edge + r'])' + word_after),
         word_after_start=re.compile(title_start_before + word_after),
+        # 1. Kapitel, 1-тарау opening a heading, or being all of a paragraph used as a title (1. Teil der Arbeit is a list item)
+        digit_after=re.compile(title_start_before + digit_after + r')') if spaced else None,
+        digit_after_alone=re.compile(title_start_before + digit_after + r'\s*(?:$|[^\w\s]))') if spaced else None,
+        # 1. Introduction, 12. The Return opening a heading
+        digit_dot=re.compile(title_start + r'(?P<num>\d{1,5})\.\s+(?=[\p{L}\p{P}])'),
         # IV, XII. The Return, IV: Exile opening a heading: a numbering mark may follow, not a comma (I, Robot)
         bare_first=re.compile(title_start + numeral + r'(?=\s*(?:$|[.:\-–—]))'),
         # IV. standing alone in a paragraph used as a title, never prose (I, for one, agree)
@@ -3575,7 +3681,9 @@ def roman2number(title:str, lang:str|None=None, lang_iso1:str|None=None, at_star
     # a title's roman number in caps is converted when a chapter word of the book's language is next to it: in front with
     # no word behind (Chapter IV, Part II: The Return) or behind (IV. fejezet, IV luku, 第Ⅳ章), or when it opens the title
     # and the book counts its titles with it (IV, XII. The Return). Louis XIV, Chapter IV The Return, I, Robot, DIX stay written.
-    # before a chapter word, language_ordinal_before reads it as an ordinal: IV. Kapitel -> viertes Kapitel.
+    # before a chapter word, language_ordinal_before reads it as an ordinal: IV. Kapitel, 4. Kapitel -> viertes Kapitel.
+    # the dot of a number opening a title is no end of sentence (1. Introduction -> 1, Introduction): NonTextFilter cut the
+    # number off and dropped it as a lone digit, and all of a title with a single word behind (1. fejezet).
     # in a CJK text any latin capitals making a roman number are one, titles or not (ロッキーIV).
     # at_start: a paragraph used as a title must open with it (CHAPTER IV. THE RETURN) or be the numeral alone (IV.)
 
@@ -3597,7 +3705,8 @@ def roman2number(title:str, lang:str|None=None, lang_iso1:str|None=None, at_star
         return _repl(m)
 
     def _repl_after(m:re.Match)->str:
-        value = roman_to_int(m.group('num').translate(lookalikes))
+        num = m.group('num')
+        value = int(num) if num.isdecimal() else roman_to_int(num.translate(lookalikes))
         if value is None:
             return m.group(0)
         # a language may have only spaced (Kapitel) or only CJK (章) chapter words, so some groups may not exist
@@ -3605,7 +3714,7 @@ def roman2number(title:str, lang:str|None=None, lang_iso1:str|None=None, at_star
         word = groups.get('word')
         if word and ordinal_rules is not None and lang_iso1:
             try:
-                ordinal = num2words(value, lang=lang_iso1, to='ordinal')
+                ordinal = ordinal_rules.get('spoken', {}).get(value) or num2words(value, lang=lang_iso1, to='ordinal')
                 # a word right before the numeral sets the ending (das vierte, im vierten), else the chapter word's gender (viertes)
                 prev = re.search(r'([\p{L}\p{M}]+)\s+$', m.string[:m.start('num')])
                 endings = ordinal_rules.get('before', {}).get(prev.group(1).casefold()) if prev else None
@@ -3615,6 +3724,8 @@ def roman2number(title:str, lang:str|None=None, lang_iso1:str|None=None, at_star
                 return f"{m.group('pre')}{' '.join(_inflect(w, endings) for w in ordinal.split())} "
             except Exception:
                 pass
+        if word and not re.search(r'[\p{L}\p{N}]', m.string[:m.start('num')]):
+            return f"{m.group('pre')}{value} "
         return f"{m.group('pre')}{value}{groups.get('sep') or groups.get('gsep') or ''}"
 
     def _repl_cjk(m:re.Match)->str:
@@ -3631,11 +3742,16 @@ def roman2number(title:str, lang:str|None=None, lang_iso1:str|None=None, at_star
     if at_start:
         title = patterns['word_first_start'].sub(_repl, title, count=1)
         title = patterns['word_after_start'].sub(_repl_after, title, count=1)
+        if patterns['digit_after_alone']:
+            title = patterns['digit_after_alone'].sub(_repl_after, title)
         title = patterns['bare_alone'].sub(_repl_bare, title)
     else:
         title = patterns['word_first'].sub(_repl, title)
         title = patterns['word_after'].sub(_repl_after, title)
+        if patterns['digit_after']:
+            title = patterns['digit_after'].sub(_repl_after, title)
         title = patterns['bare_first'].sub(_repl_bare, title)
+        title = patterns['digit_dot'].sub(r'\g<pre>\g<num>, ', title)
     if language_mapping.get(lang, {}).get('script') in ('chinese', 'japanese', 'hangul'):
         title = patterns['cjk_any'].sub(_repl_cjk, title)
     return title
@@ -3643,6 +3759,11 @@ def roman2number(title:str, lang:str|None=None, lang_iso1:str|None=None, at_star
 def word_key(word:str)->str:
     # case and accent free form of a word: all caps often drop the accents (ETE/été, ΣΟΦΙΑ/Σοφία)
     return ''.join(c for c in unicodedata.normalize('NFD', word.casefold()) if not unicodedata.combining(c))
+
+def title_key(title:str)->str:
+    # word_key() of a title, its hyphens read as spaces (twenty-one, 1-тарау), the Turkish ı as i (KISIM/kısım) and ’ as '
+    key = unicodedata.normalize('NFC', word_key(title)).replace('ı', 'i').replace('’', "'")
+    return ' '.join(re.split(r'[\s\-\u2010\u2011]+', key)).strip()
 
 def get_known_words(text:str)->set:
     # words the text writes with a lowercase letter (secret, Tower, McGuire): the same word in all caps is a real word, not an acronym
@@ -3781,6 +3902,9 @@ def acronym2letters(text:str, lang:str, known_words:set|None=None)->str:
 
     def _repl(m:re.Match)->str:
         token, plural = m.group(1), m.group(2)
+        # BAB 1, DEL 2, BOB 3: a chapter word is no acronym
+        if not plural and word_key(token) in chapter_words:
+            return m.group(0)
         # a short token in caps is an acronym even when it is also a word (US, IT, WHO), a long one is a word (SECRET)
         if len(token) > short_max and word_key(token) in known_words:
             return m.group(0)
@@ -3813,6 +3937,7 @@ def acronym2letters(text:str, lang:str, known_words:set|None=None)->str:
     }
     if known_words is None:
         known_words = get_known_words(text)
+    chapter_words = {word_key(word) for words in chapter_word_mapping.get(lang, []) for word in words.split()}
     short_max = 2 if lang in acronym_as_word_languages else 3
     source = text
     word_spans = [(m.start(), m.end(), m.group()) for m in re.finditer(r'[' + letters + r'\p{M}]+', text)]
@@ -4707,7 +4832,29 @@ def combine_audio_sentences(session_id:str, file:str, block_id:str, sentence_cou
         DependencyError(e)
         return False
 
-def combine_audio_chapters(session_id:str)->list[str]|None:
+def _existing_part_indices(session:dict, chapter_positions:list[int])->list[list[int]]:
+    # The editor changes sentence durations, but the existing VTT chapter markers
+    # identify the blocks in each part independently of the dashboard's split limit.
+    directory = Path(session['audiobooks_dir'])
+    stem = Path(session['final_name']).stem
+    pattern = re.compile(rf'{re.escape(stem)}_part(\d+)\.{re.escape(session["output_format"])}')
+    parts = sorted((int(m[1]), path) for path in directory.iterdir() if (m := pattern.fullmatch(path.name)))
+    indices = []
+    offset = 0
+    for number, (part, path) in enumerate(parts, 1):
+        vtt = path.with_suffix('.vtt')
+        if part != number or not vtt.is_file():
+            return []
+        text = vtt.read_text(encoding='utf-8-sig', errors='replace')
+        positions = [int(idx) for idx in re.findall(r'(?m)^chapter (\d+)\s*\n[^\n]*-->', text)]
+        end = offset + len(positions)
+        if not positions or positions != chapter_positions[offset:end]:
+            return []
+        indices.append(list(range(offset, end)))
+        offset = end
+    return indices if offset == len(chapter_positions) else []
+
+def combine_audio_chapters(session_id:str, preserve_parts:bool=False)->list[str]|None:
     progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
     
     def _on_progress(p:float, desc:str)->None:
@@ -5025,7 +5172,9 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
         ffprobe = shutil.which('ffprobe')
         # parts: split by duration when output_split is on, otherwise a single part with every chapter
         part_chapter_indices = []
-        if session.get('output_split'):
+        if preserve_parts and session.get('output_split'):
+            part_chapter_indices = _existing_part_indices(session, chapter_positions)
+        if not part_chapter_indices and session.get('output_split'):
             cur_indices = []
             cur_duration = 0
             max_part_duration = int(session['output_split_hours']) * 3600
@@ -5040,7 +5189,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 cur_duration += dur
             if cur_indices:
                 part_chapter_indices.append(cur_indices)
-        else:
+        elif not part_chapter_indices:
             part_chapter_indices.append(list(range(len(chapter_files))))
         pad_width = len(str(len(part_chapter_indices)))
         is_multi_part = len(part_chapter_indices) > 1
