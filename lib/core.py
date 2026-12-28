@@ -2208,7 +2208,7 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
         session = context.get_session(session_id)
         if session and session.get('id', False):
             lang, lang_iso1, tts_engine = session['language'], session['language_iso1'], session['tts_engine']
-            heading_tags = [f'h{i}' for i in range(1, 5)]
+            heading_tags = [f'h{i}' for i in range(1, 7)]
             # li: list items are lines of their own, not one run-on sentence
             break_tags = ['br', 'p', 'span', 'li']
             pause_tags = ['div']
