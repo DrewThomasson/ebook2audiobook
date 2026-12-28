@@ -14,6 +14,7 @@ from lib import *
 from lib.lang import legends
 
 _lock = threading.Lock()
+_miopen_lock = threading.Lock()
 trainer.io._WEIGHTS_ONLY = False
 
 if TYPE_CHECKING:
@@ -987,6 +988,32 @@ class TTSUtils:
         import torch
         return bool(torch.isfinite(gpt_cond_latent).all()) and bool(torch.isfinite(speaker_embedding).all())
 
+    def _xtts_latents(self, engine:Any, voice:str)->tuple:
+        # engine.get_conditioning_latents(), once more without MIOpen when MIOpen fails (crash report 881a2a3cf4448572:
+        # miopenStatusUnknownError in the batch norm of the speaker encoder, RX 7900 XTX on Linux). On ROCm builds
+        # torch.backends.cudnn is MIOpen: off routes the ops to native ATen kernels. The global flag and not
+        # torch.batch_norm's cudnn_enabled argument: torch picks the backend from the flag alone. For this call only, so
+        # MIOpen stays on for the inference that runs after. Retried out of the except: its traceback would keep the
+        # failed pass's tensors on the GPU. A failure without MIOpen is raised as is
+        import torch
+        try:
+            return engine.get_conditioning_latents(audio_path=[voice], load_sr=24000, sound_norm_refs=True)
+        except RuntimeError as e:
+            if 'miopenStatus' not in str(e):
+                raise
+            error = str(e).strip().splitlines()[0]
+        msg = legends['msg_miopen_failed'].format(e=error)
+        print(msg)
+        bug_reporter.event(f'MIOpen failed in get_conditioning_latents(), retried without it: {error}')
+        # the flag is the process's: two sessions retrying at once would restore each other's False
+        with _miopen_lock:
+            cudnn_enabled = torch.backends.cudnn.enabled
+            torch.backends.cudnn.enabled = False
+            try:
+                return engine.get_conditioning_latents(audio_path=[voice], load_sr=24000, sound_norm_refs=True)
+            finally:
+                torch.backends.cudnn.enabled = cudnn_enabled
+
     def _xtts_inference(self, engine:Any, device:str, text:str, gpt_cond_latent:Any, speaker_embedding:Any, params:dict)->dict|bool:
         import torch
         device_type = torch.device(device).type
@@ -1114,7 +1141,7 @@ class TTSUtils:
                         if speaker in default_engine_settings[xtts]['voices'].keys():
                             gpt_cond_latent, speaker_embedding = self.xtts_speakers[default_engine_settings[xtts]['voices'][speaker]].values()
                         else:
-                            gpt_cond_latent, speaker_embedding = engine.get_conditioning_latents(audio_path=[current_voice], load_sr=24000, sound_norm_refs=True)
+                            gpt_cond_latent, speaker_embedding = self._xtts_latents(engine, current_voice)
                         # speakers_xtts.pth ships CPU tensors and is not guaranteed fp32;
                         # pin both to the compute device in fp32 before the GPT sees them.
                         gpt_cond_latent = self._tensor_type(gpt_cond_latent).to(device=device, dtype=torch.float32)

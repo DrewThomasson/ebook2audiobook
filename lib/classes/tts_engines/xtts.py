@@ -244,7 +244,7 @@ class XTTS(TTSUtils, TTSRegistry, name='xtts'):
                             if builtin_latents is not None:
                                 self.params['gpt_cond_latent'], self.params['speaker_embedding'] = builtin_latents
                             else:
-                                self.params['gpt_cond_latent'], self.params['speaker_embedding'] = self.engine.get_conditioning_latents(audio_path=[self.params['current_voice']], load_sr=24000, sound_norm_refs=True)
+                                self.params['gpt_cond_latent'], self.params['speaker_embedding'] = self._xtts_latents(self.engine, self.params['current_voice'])
                                 # NaN latents make NaN logits at the GPT's first step: refused here, not cached, before
                                 # the sampler turns them into a device-side assert (_finite_logits_guard())
                                 if not self._finite_latents(self.params['gpt_cond_latent'], self.params['speaker_embedding']):
