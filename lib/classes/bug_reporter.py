@@ -116,7 +116,7 @@ print(json.dumps(out))
         self.foreign = set()
         # (package, its version, the one needing more) unmet_requirement() named already
         self.unmet = set()
-        # package files edited_package() named already
+        # files edited_package() and edited_hook() named already
         self.edited = set()
         self.selftest = None
         self.interrupted = False
@@ -260,7 +260,7 @@ print(json.dumps(out))
         exc_type, exc, tb = exc_info if exc_info else sys.exc_info()
         if not self.url or not isinstance(exc, Exception) or exc_type.__module__ == 'gradio.exceptions' or getattr(exc, '_e2a_reported', False):
             return
-        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc) or self.unmet_requirement(exc) or self.edited_package(exc):
+        if self.quitting(exc) or self.disk_full(exc) or self.app_control_blocked(exc) or self.hf_offline(exc) or self.foreign_import(exc) or self.unmet_requirement(exc) or self.edited_package(exc) or self.edited_hook(exc):
             return
         try:
             exc._e2a_reported = True
@@ -1149,7 +1149,7 @@ print(json.dumps(out))
         # a frame of the failing call in a package file that is not the one its release installed (crash reports
         # 3c977a818dc09fce, 8db687f7c2d2ffe6: transformers/generation/utils.py edited by hand between two runs, its lines
         # 2 further than 4.44.2's): the user's change, not a bug. The file's hash against the one its RECORD lists. Left
-        # alone: files RECORD lists without a hash (.pyc) or not at all (sitecustomize.py, which e2a writes), and
+        # alone: files RECORD lists without a hash (.pyc) or not at all (sitecustomize.py, see edited_hook()), and
         # packages without a RECORD (a distro's dist-packages). e2a edits no package's .py file: the libgomp links
         # (Jetson) and execstack flags (sitecustomize.py) it writes are shared libraries, never a frame.
         # The fix said comes without uv's cache: uv links the files from it (hardlinks on Linux and Windows), an edit
@@ -1199,6 +1199,38 @@ print(json.dumps(out))
                     except Exception:
                         pass
                 return True
+        return False
+
+    def edited_hook(self, exc:BaseException)->bool:
+        # a frame of the failing call in a site-packages sitecustomize.py that is not e2a's components/sitecustomize.py:
+        # the user's change, not a bug (crash report 881a2a3cf4448572: a torch.batch_norm wrapper no commit ever had, sent
+        # with modified: -). No RECORD lists the hook, edited_package() cannot tell. Edited is different and newer: the
+        # launcher (check_sitecustomized) copies e2a's hook with its date, and again only when e2a's is newer, so it never
+        # puts an edited one back. Different but not newer is the hook of another e2a version (e2a started without its
+        # launcher, a store giving every file the same date): still reported. Says so once per file
+        hook_src = os.path.join(self.app_root, 'components', 'sitecustomize.py')
+        for path, top in self.site_frames(exc):
+            if top != 'sitecustomize':
+                continue
+            try:
+                with open(hook_src, 'rb') as f, open(path, 'rb') as g:
+                    if f.read() == g.read():
+                        continue
+                if os.stat(path).st_mtime_ns <= os.stat(hook_src).st_mtime_ns:
+                    continue
+            except OSError:
+                continue
+            with self.lock:
+                first = path not in self.edited
+                self.edited.add(path)
+            if first:
+                try:
+                    from lib.lang import legends
+                    msg = legends['msg_crash_report_edited_hook'].format(file=path)
+                    print(msg)
+                except Exception:
+                    pass
+            return True
         return False
 
     def unmet_requirement(self, exc:BaseException)->bool:
