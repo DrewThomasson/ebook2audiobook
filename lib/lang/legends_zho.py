@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': '正在移除 torchvision {version}：ebook2audiobook 不使用它，而为其他 torch 版本构建的 torchvision 会导致 transformers 出错。',
     'msg_removing_orphan_gpu_runtimes': '正在移除由另一个PyTorch版本留下的CUDA运行时软件包，已安装的任何内容都不需要这些软件包：{pkgs}。它们的库可以替换 PyTorch {torch} 加载的库（cuDNN、NCCL）。',
     'msg_cudnn_unusable': '警告：cuDNN {version}无法在此GPU（{e}）上初始化。卷积改为在torch自己的CUDA内核上运行，速度较慢。重启 ebook2audiobook：其安装步骤会修复 CUDA 运行时软件包。',
+    'msg_miopen_failed': '警告：MIOpen 在此 GPU ({e}) 上失败。而是改在PyTorch自己的ROCm内核上再次分析语音。',
     'msg_removing_obsolete': '正在移除过时的包 {pkg}…',
     'msg_remove_obsolete_failed': '移除过时的包 {pkg} 失败（不影响运行）：{e}',
     'error_numpy_install_failed': '安装 numpy 包失败：{e}',

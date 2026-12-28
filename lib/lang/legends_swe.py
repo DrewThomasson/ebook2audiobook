@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'Tar bort torchvision {version}: ebook2audiobook använder det inte, och en version byggd för en annan torch gör att transformers slutar fungera.',
     'msg_removing_orphan_gpu_runtimes': 'Tar bort CUDA-körtidspaket från ett annat torch-bygge som inget installerat paket behöver: {pkgs}. Deras bibliotek kan ersätta de bibliotek som torch {torch} laddar (cuDNN, NCCL).',
     'msg_cudnn_unusable': 'VARNING: cuDNN {version} kan inte initieras på den här GPU-enheten ({e}). Faltningsberäkningar körs i stället långsammare på egna CUDA-kärnor i torch. Starta om ebook2audiobook: installationssteget reparerar CUDA-körtidspaketen.',
+    'msg_miopen_failed': 'VARNING: MIOpen misslyckades på den här GPU:n ({e}). Rösten analyseras i stället igen på Torchs egna ROCm-kärnor.',
     'msg_removing_obsolete': 'Tar bort föråldrat paket {pkg}…',
     'msg_remove_obsolete_failed': 'Det gick inte att ta bort föråldrat paket {pkg} (ej kritiskt): {e}',
     'error_numpy_install_failed': 'Det gick inte att installera paketet numpy: {e}',

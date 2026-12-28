@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'A(z) {version} torchvision eltávolítása: az ebook2audiobook nem használja, és egy másik torch-hoz készült változat elrontja a transformers működését.',
     'msg_removing_orphan_gpu_runtimes': 'Egy másik torch-összeállítás által hátrahagyott CUDA-futtatókörnyezeti csomagok eltávolítása, amelyekre egyetlen telepített elemnek sincs szüksége: {pkgs}. Ezeknek a csomagoknak a könyvtárai helyettesíthetik a torch {torch} által betöltött könyvtárakat (cuDNN, NCCL).',
     'msg_cudnn_unusable': 'FIGYELMEZTETÉS: A cuDNN {version} nem inicializálható ezen a GPU-n ({e}). A konvolúciók ehelyett a Torch saját CUDA-kerneljein futnak, ami lassabb. Indítsa újra az ebook2audiobook alkalmazást: a telepítési lépés során helyreállnak a CUDA futtatókörnyezeti csomagok.',
+    'msg_miopen_failed': 'FIGYELMEZTETÉS: A MIOpen nem működött ezen a GPU-n ({e}). A hangot ehelyett újra elemzik a Torch saját ROCm-kernelein.',
     'msg_removing_obsolete': 'Az elavult {pkg} csomag eltávolítása…',
     'msg_remove_obsolete_failed': 'Az elavult {pkg} csomag eltávolítása sikertelen (nem kritikus): {e}',
     'error_numpy_install_failed': 'A numpy csomag telepítése sikertelen: {e}',

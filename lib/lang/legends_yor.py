@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'Ń yọ torchvision {version} kúrò: ebook2audiobook kò lò ó, ẹ̀yà tí a kọ́ fún torch mìíràn sì ń ba transformers jẹ́.',
     'msg_removing_orphan_gpu_runtimes': 'Yíyọ àwọn àkójọpọ̀ ìṣiṣẹ́ CUDA tí àtúnkọ́ torch mìíràn fi sílẹ̀, èyí tí kò sí ohun tí ó fi wà nílò: {pkgs}. Àwọn ìkàwé wọn lè rọ́pò àwọn tí torch {torch} ń gbé wọlé (cuDNN, NCCL).',
     'msg_cudnn_unusable': 'ÌKÌLỌ̀: cuDNN {version} kò lè bẹ̀rẹ̀ lórí GPU yìí ({e}). Dípò bẹ́ẹ̀, àwọn ìdàpọ̀ ń ṣiṣẹ́ lórí àwọn kẹ́rìnẹ́lì CUDA ti torch fúnra rẹ̀, ó sì ń lọ́ra. Tún ebook2audiobook bẹ̀rẹ̀: ìgbésẹ̀ ìfisí rẹ̀ ń tún àwọn àkójọpọ̀ ìṣiṣẹ́ CUDA ṣe.',
+    'msg_miopen_failed': 'ÌKÌLỌ̀: MIOpen kùnà lórí GPU yìí ({e}). A tún ṣe ìtupalẹ̀ ohùn náà lórí àwọn kẹ́ńẹ́lì ROCm ti torch pàápàá dípò bẹ́ẹ̀.',
     'msg_removing_obsolete': 'À ń yọ àpò àtijọ́ {pkg} kúrò…',
     'msg_remove_obsolete_failed': 'Yíyọ àpò àtijọ́ {pkg} kò ṣiṣẹ́ (kò léwu): {e}',
     'error_numpy_install_failed': 'Fífi àpò numpy sí i kò ṣiṣẹ́: {e}',

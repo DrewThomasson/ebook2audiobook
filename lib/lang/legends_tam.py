@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'torchvision {version} ஐ அகற்றுதல்: ebook2audiobook இதைப் பயன்படுத்துவதில்லை, வேறு torch க்காக உருவாக்கப்பட்ட பதிப்பு transformers ஐ உடைக்கிறது.',
     'msg_removing_orphan_gpu_runtimes': 'மற்றொரு torch बिल्டால் விடப்பட்ட CUDA ரன்டைம் தொகுப்புகளை அகற்றுதல், நிறுவப்பட்ட எதற்கும் தேவையில்லை: {pkgs}. அவற்றின் நூலகங்கள் torch {torch} ஏற்றும் நூலகங்களை (cuDNN, NCCL) இடமாற்றலாம்.',
     'msg_cudnn_unusable': 'எச்சரிக்கை: cuDNN {version} இந்த GPU-இல் ({e}) தொடங்க முடியாது. அதற்குப் பதிலாக, சுருள் இணைப்புகள் torch-இன் சொந்த CUDA கர்னல்களில் இயங்குகின்றன, அவை மெதுவாக இயங்குகின்றன. ebook2audiobook ஐ மீண்டும் தொடங்கவும்: அதன் நிறுவல் படி CUDA ரன்டைம் தொகுதிகளை சரிசெய்கிறது.',
+    'msg_miopen_failed': 'எச்சரிக்கை: இந்த GPU ({e}) இல் MIOpen தோல்வியடைந்தது. அதற்குப் பதிலாக, குரல் மீண்டும் Torch-இன் சொந்த ROCm கர்னல்களில் பகுப்பாய்வு செய்யப்படுகிறது.',
     'msg_removing_obsolete': 'பழைய தொகுப்பு {pkg} நீக்கப்படுகிறது…',
     'msg_remove_obsolete_failed': 'பழைய தொகுப்பு {pkg} ஐ நீக்க முடியவில்லை (முக்கியமில்லை): {e}',
     'error_numpy_install_failed': 'numpy தொகுப்பை நிறுவ முடியவில்லை: {e}',

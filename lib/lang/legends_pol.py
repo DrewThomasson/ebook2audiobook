@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'Usuwanie torchvision {version}: ebook2audiobook go nie używa, a wersja zbudowana dla innego torch psuje transformers.',
     'msg_removing_orphan_gpu_runtimes': 'Usuwanie pakietów środowiska wykonawczego CUDA pozostawionych przez inną kompilację Torch, których nie potrzebuje żadna zainstalowana aplikacja: {pkgs}. Ich biblioteki mogą zastąpić biblioteki ładowane przez torch {torch} (cuDNN, NCCL).',
     'msg_cudnn_unusable': 'OSTRZEŻENIE: Biblioteki cuDNN {version} nie można zainicjować na tym procesorze graficznym ({e}). Zamiast tego sploty działają na własnych jadrach CUDA biblioteki Torch, co jest wolniejsze. Uruchom ponownie ebook2audiobook: krok instalacji naprawia pakiety środowiska wykonawczego CUDA.',
+    'msg_miopen_failed': 'OSTRZEŻENIE: MIOpen nie działa na tym procesorze graficznym ({e}). Zamiast tego głos jest ponownie analizowany na własnych jadrach ROCm biblioteki Torch.',
     'msg_removing_obsolete': 'Usuwanie przestarzałego pakietu {pkg}…',
     'msg_remove_obsolete_failed': 'Nie można usunąć przestarzałego pakietu {pkg} (niekrytyczne): {e}',
     'error_numpy_install_failed': 'Nie można zainstalować pakietu numpy: {e}',

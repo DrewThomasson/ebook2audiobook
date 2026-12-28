@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'Entferne torchvision {version}: ebook2audiobook verwendet es nicht, und eine für ein anderes torch gebaute Version macht transformers unbrauchbar.',
     'msg_removing_orphan_gpu_runtimes': 'Entfernen der CUDA-Runtime-Pakete, die von einem anderen Torch-Build übrig geblieben sind und die von keiner installierten Anwendung benötigt werden: {pkgs}. Ihre Bibliotheken können die von Torch {torch} geladenen Bibliotheken (cuDNN, NCCL) ersetzen.',
     'msg_cudnn_unusable': 'WARNUNG: cuDNN {version} kann auf dieser GPU ({e}) nicht initialisiert werden. Faltungen werden stattdessen auf den eigenen CUDA-Kernen von Torch ausgeführt, was langsamer ist. Starten Sie ebook2audiobook neu: Der Installationsschritt repariert die CUDA-Runtime-Pakete.',
+    'msg_miopen_failed': 'WARNUNG: MIOpen ist auf dieser GPU ({e}) fehlgeschlagen. Die Stimme wird stattdessen erneut auf den eigenen ROCm-Kerneln von Torch analysiert.',
     'msg_removing_obsolete': 'Veraltetes Paket {pkg} wird entfernt…',
     'msg_remove_obsolete_failed': 'Entfernen des veralteten Pakets {pkg} fehlgeschlagen (nicht kritisch): {e}',
     'error_numpy_install_failed': 'Installation des numpy-Pakets fehlgeschlagen: {e}',

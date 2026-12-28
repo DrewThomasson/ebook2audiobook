@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'Mbusak torchvision {version}: ebook2audiobook ora nggunakake, lan versi sing digawe kanggo torch liyane ngrusak transformers.',
     'msg_removing_orphan_gpu_runtimes': 'Mbusak paket runtime CUDA sing ditinggalake dening build torch liyane, sing ora dibutuhake dening apa-apa sing diinstal: {pkgs}. Pustaka kasebut bisa ngganti pustaka sing dimuat dening torch {torch} (cuDNN, NCCL).',
     'msg_cudnn_unusable': 'PÈNGET: cuDNN {version} ora bisa diinisialisasi ing GPU iki ({e}). Konvolusi malah mlaku ing kernel CUDA duweke torch, luwih alon. Miwiti maneh ebook2audiobook: langkah instalasi ndandani paket runtime CUDA.',
+    'msg_miopen_failed': 'PÈNGET: MIOpen gagal ing GPU iki ({e}). Swara dianalisis maneh ing kernel ROCm kagungané torch.',
     'msg_removing_obsolete': 'Mbusak paket lawas {pkg}…',
     'msg_remove_obsolete_failed': 'Gagal mbusak paket lawas {pkg} (ora fatal): {e}',
     'error_numpy_install_failed': 'Gagal masang paket numpy: {e}',

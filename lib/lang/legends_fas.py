@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'در حال حذف torchvision {version}: ebook2audiobook از آن استفاده نمی‌کند و نسخه‌ای که برای torch دیگری ساخته شده transformers را خراب می‌کند.',
     'msg_removing_orphan_gpu_runtimes': 'در حال حذف بسته‌های زمان اجرای CUDA که توسط یک نسخه دیگر از torch باقی مانده‌اند و هیچ برنامه نصب‌شده‌ای به آنها نیاز ندارد: {pkgs}. کتابخانه‌های آنها می‌توانند جایگزین کتابخانه‌هایی شوند که torch {torch} بارگذاری می‌کند (cuDNN، NCCL).',
     'msg_cudnn_unusable': 'هشدار: cuDNN {version} نمی‌تواند روی این GPU ({e}) راه‌اندازی شود. در عوض، کانولوشن‌ها روی هسته‌های CUDA خود تورچ اجرا می‌شوند که کندتر است. ebook2audiobook را مجدداً راه‌اندازی کنید: مرحله نصب آن بسته‌های زمان اجرای CUDA را تعمیر می‌کند.',
+    'msg_miopen_failed': 'هشدار: MIOpen در این GPU ({e}) با خطا مواجه شد. در عوض، صدا دوباره روی هسته‌های ROCm خود Torch تجزیه و تحلیل می‌شود.',
     'msg_removing_obsolete': 'در حال حذف بسته منسوخ {pkg}…',
     'msg_remove_obsolete_failed': 'حذف بسته منسوخ {pkg} ناموفق بود (غیربحرانی): {e}',
     'error_numpy_install_failed': 'نصب بسته numpy ناموفق بود: {e}',

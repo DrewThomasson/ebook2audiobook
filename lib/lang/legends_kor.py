@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'torchvision {version} 제거 중: ebook2audiobook은 이를 사용하지 않으며, 다른 torch용으로 빌드된 버전은 transformers를 망가뜨립니다.',
     'msg_removing_orphan_gpu_runtimes': '다른 Torch 빌드가 남긴 CUDA 런타임 패키지를 제거합니다. 설치된 항목 중 이를 필요로 하는 항목이 없습니다: {pkgs}. 이 패키지의 라이브러리는 Torch {torch}이 로드하는 라이브러리(cuDNN, NCCL)를 대체할 수 있습니다.',
     'msg_cudnn_unusable': '경고: cuDNN {version}을(를) 이 GPU({e})에서 초기화할 수 없습니다. 대신 컨볼루션은 Torch 고유의 CUDA 커널에서 실행되며 속도가 더 느립니다. ebook2audiobook을 다시 시작하세요. 설치 단계에서 CUDA 런타임 패키지가 복구됩니다.',
+    'msg_miopen_failed': '경고: 이 GPU({e})에서 MIOpen이 실패했습니다. 대신 Torch의 자체 ROCm 커널에서 음성을 다시 분석합니다.',
     'msg_removing_obsolete': '오래된 패키지 {pkg}을(를) 제거하는 중…',
     'msg_remove_obsolete_failed': '오래된 패키지 {pkg} 제거 실패(치명적이지 않음): {e}',
     'error_numpy_install_failed': 'numpy 패키지 설치 실패: {e}',

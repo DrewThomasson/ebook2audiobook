@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'torchvision {version} kaldırılıyor: ebook2audiobook bunu kullanmıyor ve başka bir torch için derlenmiş sürüm transformers kütüphanesini bozuyor.',
     'msg_removing_orphan_gpu_runtimes': 'Başka bir torch derlemesinden kalan ve yüklü hiçbir şeyin ihtiyaç duymadığı CUDA çalışma zamanı paketleri kaldırılıyor: {pkgs}. Bu paketlerin kütüphaneleri, torch {torch} tarafından yüklenen kütüphanelerin (cuDNN, NCCL) yerini alabilir.',
     'msg_cudnn_unusable': 'UYARI: cuDNN {version} bu GPU\'da ({e}) başlatılamıyor. Konvolüsyonlar bunun yerine Torch\'un kendi CUDA çekirdeklerinde çalışır ve daha yavaştır. Ebook2audiobook\'u yeniden başlatın: Kurulum adımı CUDA çalışma zamanı paketlerini onarır.',
+    'msg_miopen_failed': 'UYARI: MIOpen bu GPU\'da ({e}) başarısız oldu. Bunun yerine ses, Torch\'un kendi ROCm çekirdeklerinde yeniden analiz edilir.',
     'msg_removing_obsolete': 'Eski paket {pkg} kaldırılıyor…',
     'msg_remove_obsolete_failed': 'Eski paket {pkg} kaldırılamadı (kritik değil): {e}',
     'error_numpy_install_failed': 'numpy paketi kurulamadı: {e}',

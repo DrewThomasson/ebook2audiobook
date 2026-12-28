@@ -547,6 +547,7 @@ legends = {
     'msg_removing_torchvision': 'torchvision {version} हटाया जा रहा है: ebook2audiobook इसका उपयोग नहीं करता, और किसी अन्य torch के लिए बना संस्करण transformers को तोड़ देता है।',
     'msg_removing_orphan_gpu_runtimes': 'किसी अन्य टॉर्च बिल्ड द्वारा छोड़े गए CUDA रनटाइम पैकेज हटाए जा रहे हैं, जिनकी किसी भी इंस्टॉल किए गए सॉफ़्टवेयर को ज़रूरत नहीं है: {pkgs}। उनकी लाइब्रेरी torch {torch} द्वारा लोड की जाने वाली लाइब्रेरी (cuDNN, NCCL) की जगह ले सकती हैं।',
     'msg_cudnn_unusable': 'चेतावनी: cuDNN {version} इस GPU ({e}) पर इनिशियलाइज़ नहीं हो सकता। इसके बजाय, कन्वोल्यूशन्स टॉर्च के अपने CUDA कर्नेल पर चलते हैं, जो कि ज़्यादा धीमी गति से चलते हैं। ebook2audiobook को फिर से शुरू करें: इसके इंस्टॉलेशन स्टेप में CUDA रनटाइम पैकेज ठीक किए जाते हैं।',
+    'msg_miopen_failed': 'चेतावनी: MIOpen इस GPU ({e}) पर विफल रहा। इसके बजाय, आवाज़ का विश्लेषण फिर से टॉर्च के अपने ROCm कर्नेल पर किया जाता है।',
     'msg_removing_obsolete': 'पुराना पैकेज {pkg} हटाया जा रहा है…',
     'msg_remove_obsolete_failed': 'पुराना पैकेज {pkg} हटाना विफल (गंभीर नहीं): {e}',
     'error_numpy_install_failed': 'numpy पैकेज इंस्टॉल करना विफल: {e}',
