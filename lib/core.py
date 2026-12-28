@@ -2217,6 +2217,11 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             raw_html = doc_body.decode('utf-8') if isinstance(doc_body, bytes) else doc_body
             soup = BeautifulSoup(raw_html, 'html.parser')
             body = soup.body
+            # EbookLib returns only the contents of a <body> without attributes.
+            if body is None and raw_html.strip():
+                body = soup.new_tag('body')
+                body.extend(list(soup.contents))
+                soup.append(body)
             if not body:
                 msg = legends['msg_no_body_skip']
                 print(msg)
@@ -2378,9 +2383,10 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
                 i += 1
             text = ' '.join(clean_list)
             if not re.search(r"[^\W_]", text):
+                # a page of ornaments (* * *, —) is skipped like an empty one, None stops the whole conversion
                 error = legends['error_no_valid_text']
                 print(error)
-                return None
+                return ''
             # clean SML tags badly coded
             res, text = normalize_sml_tags(text)
             if res is False:
