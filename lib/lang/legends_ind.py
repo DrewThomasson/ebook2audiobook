@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} membutuhkan {req}, tetapi {pkg} {version} terinstal (diubah secara manual, atau ebook2audiobook dimulai tanpa langkah instalasinya): tidak ada laporan kerusakan yang dikirim. Jalankan ebook2audiobook lagi dengan peluncurnya untuk memasang kembali {pkg} yang sesuai.',
     'msg_crash_report_edited_package': '{file} bukan file {dist} {version} yang diinstal (diedit secara manual?): tidak ada laporan kerusakan yang dikirim. Kembalikan file rilis dengan: {command}',
     'msg_crash_report_edited_device_package': '{file} bukan file {dist} {version} yang diinstal (diedit secara manual?): tidak ada laporan crash yang dikirim. Instal ulang {dist} {version} dari tempat asalnya, tanpa cache uv (--no-cache), untuk mengembalikan file-filenya sendiri.',
+    'msg_crash_report_edited_hook': '{file} bukan file yang diinstal oleh ebook2audiobook (diedit secara manual?): tidak ada laporan crash yang dikirim. Hapus file tersebut, lalu mulai lagi ebook2audiobook dengan peluncurnya untuk mengembalikan salinannya sendiri.',
     'msg_device_info_write_failed': 'Peringatan: tidak dapat menulis .device_info.json: {e}',
     'msg_jetpack_unknown': 'Versi JetPack tidak dikenali. Beralih ke CPU.',
     'msg_jetpack_old': 'JetPack terlalu lama (L4T {version}). Perbarui ke JetPack 6+. Beralih ke CPU.',

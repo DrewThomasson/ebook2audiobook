@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} కు {req} అవసరం, కానీ {pkg} {version} ఇన్‌స్టాల్ చేయబడింది (చేతితో మార్చబడింది లేదా దాని ఇన్‌స్టాలేషన్ దశ లేకుండా ebook2audiobook ప్రారంభించబడింది): క్రాష్ రిపోర్ట్ ఏదీ పంపబడలేదు. సరిపోలే {pkg}ని తిరిగి ఉంచడానికి దాని లాంచర్‌తో ebook2audiobookని మళ్లీ ప్రారంభించండి.',
     'msg_crash_report_edited_package': '{file} అనేది ఇన్‌స్టాల్ చేసిన {dist} {version} ఫైలు కాదు (చేతితో సవరించారా?): క్రాష్ రిపోర్ట్ ఏదీ పంపబడలేదు. రీలీజ్ ఫైల్‌లను దీనితో తిరిగి ఉంచండి: {command}',
     'msg_crash_report_edited_device_package': '{file} అనేది ఇన్‌స్టాల్ చేసిన {dist} {version} ఫైలు కాదు (చేతితో సవరించారా?): క్రాష్ రిపోర్ట్ ఏదీ పంపబడలేదు. దాని స్వంత ఫైల్‌లను తిరిగి ఉంచడానికి, uv కాష్ (--no-cache) లేకుండా, {dist} {version} ను అది వచ్చిన చోటు నుండి తిరిగి ఇన్‌స్టాల్ చేయండి.',
+    'msg_crash_report_edited_hook': '{file} అనేది ebook2audiobook ఇన్‌స్టాల్ చేసే ఫైలు కాదు (చేతితో సవరించారా?): క్రాష్ రిపోర్ట్ ఏదీ పంపబడలేదు. దానిని తొలగించండి, ఆపై దాని స్వంత కాపీని తిరిగి ఉంచడానికి దాని లాంచర్‌తో ebook2audiobookని మళ్లీ ప్రారంభించండి.',
     'msg_device_info_write_failed': 'హెచ్చరిక: .device_info.json రాయలేకపోయాం: {e}',
     'msg_jetpack_unknown': 'గుర్తించని JetPack వెర్షన్. CPUకి మారుతోంది.',
     'msg_jetpack_old': 'JetPack చాలా పాతది (L4T {version}). JetPack 6+కి అప్‌గ్రేడ్ చేయండి. CPUకి మారుతోంది.',

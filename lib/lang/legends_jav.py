@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} mbutuhake {req}, nanging {pkg} {version} wis diinstal (diganti kanthi manual, utawa ebook2audiobook diwiwiti tanpa langkah instalasine): ora ana laporan kerusakan sing dikirim. Miwiti ebook2audiobook maneh nganggo peluncur supaya {pkg} sing cocog dipasang maneh.',
     'msg_crash_report_edited_package': '{file} dudu file {dist} {version} sing diinstal (diowahi kanthi manual?): ora ana laporan kacilakan sing dikirim. Lebokake maneh file rilis nganggo: {command}',
     'msg_crash_report_edited_device_package': '{file} dudu file {dist} {version} sing diinstal (diowahi kanthi manual?): ora ana laporan kerusakan sing dikirim. Instal maneh {dist} {version} saka panggonan asale, tanpa cache uv (--no-cache), kanggo ngasilake file dhewe.',
+    'msg_crash_report_edited_hook': '{file} dudu file sing diinstal ebook2audiobook (diowahi kanthi manual?): ora ana laporan kacilakan sing dikirim. Busak, banjur miwiti ebook2audiobook maneh nganggo peluncur kanggo ngasilake salinane dhewe.',
     'msg_device_info_write_failed': 'Pénget: ora bisa nulis .device_info.json: {e}',
     'msg_jetpack_unknown': 'Versi JetPack ora dikenal. Pindhah menyang CPU.',
     'msg_jetpack_old': 'JetPack kelawasen (L4T {version}). Mangga anyarana menyang JetPack 6+. Pindhah menyang CPU.',

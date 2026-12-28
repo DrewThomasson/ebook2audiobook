@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} nécessite {req}, mais {pkg} {version} est installé (modification manuelle ou lancement d\'ebook2audiobook sans son étape d\'installation) : aucun rapport de plantage n\'a été envoyé. Relancez ebook2audiobook avec son lanceur pour remettre un {pkg} correspondant.',
     'msg_crash_report_edited_package': '{file} n\'est pas le fichier {dist} {version} installé (modifié manuellement ?) : aucun rapport de plantage n\'a été envoyé. Remettez les fichiers de la version en place avec : {command}',
     'msg_crash_report_edited_device_package': '{file} n’est pas le fichier {dist} {version} installé (modifié manuellement ?) : aucun rapport de plantage n’a été envoyé. Réinstallez {dist} {version} à partir de son emplacement d’origine, sans le cache UV (--no-cache), pour remettre ses propres fichiers en place.',
+    'msg_crash_report_edited_hook': '{file} n\'est pas le fichier qu\'ebook2audiobook installe (modifié manuellement ?) : aucun rapport de plantage n\'a été envoyé. Supprimez-le, puis redémarrez ebook2audiobook avec son lanceur pour remettre sa propre copie.',
     'msg_device_info_write_failed': 'Attention : impossible d\'écrire .device_info.json : {e}',
     'msg_jetpack_unknown': 'Version de JetPack non reconnue. Bascule sur le CPU.',
     'msg_jetpack_old': 'JetPack trop ancien (L4T {version}). Passez à JetPack 6+. Bascule sur le CPU.',

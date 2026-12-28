@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': 'يحتاج {dist} {dist_version} إلى {req}، ولكن {pkg} {version} مثبت (تم تغييره يدويًا، أو تم تشغيل ebook2audiobook دون خطوة التثبيت الخاصة به): لم يتم إرسال تقرير تعطل. ابدأ تشغيل ebook2audiobook مرة أخرى باستخدام أداة التشغيل الخاصة به لإعادة {pkg} مطابق.',
     'msg_crash_report_edited_package': '{file} ليس الملف {dist} {version} المثبت (هل تم تعديله يدويًا؟): لم يتم إرسال أي تقرير تعطل. أعد ملفات الإصدار باستخدام: {command}',
     'msg_crash_report_edited_device_package': '{file} ليس الملف {dist} {version} المثبت (تم تعديله يدويًا؟): لم يتم إرسال أي تقرير تعطل. أعد تثبيت {dist} {version} من مصدره، دون ذاكرة التخزين المؤقت للأشعة فوق البنفسجية (--no-cache)، لإعادة ملفاته الخاصة.',
+    'msg_crash_report_edited_hook': '{file} ليس الملف الذي يثبته ebook2audiobook (هل تم تعديله يدويًا؟): لم يتم إرسال أي تقرير تعطل. احذفه، ثم شغّل ebook2audiobook مرة أخرى باستخدام أداة التشغيل الخاصة به لإعادة نسخته الخاصة.',
     'msg_device_info_write_failed': 'تحذير: تعذّرت كتابة .device_info.json: {e}',
     'msg_jetpack_unknown': 'إصدار JetPack غير معروف. جارٍ التبديل إلى المعالج المركزي.',
     'msg_jetpack_old': 'إصدار JetPack قديم جداً (L4T {version}). يُرجى الترقية إلى JetPack 6+. جارٍ التبديل إلى المعالج المركزي.',

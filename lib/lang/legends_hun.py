@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': 'A(z) {dist} {dist_version} {req} elemet igényel, de a(z) {pkg} {version} van telepítve (kézzel módosítva, vagy az ebook2audiobook a telepítési lépés kihagyásával lett elindítva): nem lett elküldve összeomlási jelentés. Indítsa el újra az ebook2audiobook alkalmazást az indítójával, hogy visszahelyezzen egy megfelelő {pkg} fájlt.',
     'msg_crash_report_edited_package': 'A(z) {file} nem a(z) {dist} {version} telepített fájl (kézzel szerkesztett?): nem lett elküldve összeomlási jelentés. Helyezze vissza a verziófájlokat a következőkkel: {command}',
     'msg_crash_report_edited_device_package': 'A(z) {file} nem a telepített {dist} {version} fájl (kézzel szerkesztett?): nem lett elküldve összeomlási jelentés. Telepítse újra a(z) {dist} {version} programot az eredeti forrásból, az UV-gyorsítótár (--no-cache) nélkül, hogy visszaállítsa a saját fájljait.',
+    'msg_crash_report_edited_hook': 'A(z) {file} nem az ebook2audiobook által telepített fájl (kézzel szerkesztették?): nem lett elküldve összeomlási jelentés. Törölje, majd indítsa el újra az ebook2audiobook alkalmazást az indítójával, hogy visszahelyezze a saját példányát.',
     'msg_device_info_write_failed': 'Figyelem: a .device_info.json nem írható: {e}',
     'msg_jetpack_unknown': 'Ismeretlen JetPack-verzió. Váltás CPU-ra.',
     'msg_jetpack_old': 'Túl régi JetPack (L4T {version}). Frissítsen JetPack 6+ verzióra. Váltás CPU-ra.',

@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version}には{req}が必要ですが、{pkg} {version}がインストールされています（手動で変更されたか、インストール手順を経ずにebook2audiobookが起動されました）。クラッシュレポートは送信されません。ebook2audiobookをランチャーで再度起動して、一致する{pkg}を元に戻してください。',
     'msg_crash_report_edited_package': '{file}はインストールされているファイル{dist}{version}ではありません（手動で編集されましたか？）：クラッシュレポートは送信されませんでした。リリースファイルを次で元に戻します：{command}',
     'msg_crash_report_edited_device_package': '{file}はインストールされたファイル{dist}{version}ではありません（手動で編集されましたか？）：クラッシュレポートは送信されません。元の場所から{dist} {version}をUVキャッシュ（--no-cache）なしで再インストールし、独自のファイルを元に戻します。',
+    'msg_crash_report_edited_hook': '{file}は、ebook2audiobookがインストールするファイルではありません（手動で編集されましたか？）：クラッシュレポートは送信されません。これを削除してから、ランチャーでebook2audiobookを再度起動して、独自のコピーを戻します。',
     'msg_device_info_write_failed': '警告: .device_info.json を書き込めませんでした: {e}',
     'msg_jetpack_unknown': 'JetPack のバージョンを認識できません。CPU に切り替えます。',
     'msg_jetpack_old': 'JetPack が古すぎます（L4T {version}）。JetPack 6 以降にアップグレードしてください。CPU に切り替えます。',

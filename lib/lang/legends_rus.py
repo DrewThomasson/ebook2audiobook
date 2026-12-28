@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} требуется {req}, но установлен {pkg} {version} (изменено вручную или ebook2audiobook запущен без этапа установки): отчет о сбое не отправлен. Запустите ebook2audiobook снова с помощью программы запуска, чтобы вернуть соответствующий файл {pkg}.',
     'msg_crash_report_edited_package': '{file} не является установленным файлом {dist} {version} (отредактирован вручную?): отчет о сбое не отправлен. Верните файлы релиза с помощью: {command}',
     'msg_crash_report_edited_device_package': '{file} не является установленным файлом {dist} {version} (отредактирован вручную?): отчет о сбое не отправлен. Переустановите {dist} {version} из исходного места без кэша UV (--no-cache), чтобы восстановить собственные файлы.',
+    'msg_crash_report_edited_hook': '{file} — это не файл, который устанавливает ebook2audiobook (отредактирован вручную?): отчет о сбое не отправлен. Удалите его, затем снова запустите ebook2audiobook с помощью программы запуска, чтобы восстановить его собственную копию.',
     'msg_device_info_write_failed': 'Предупреждение: не удалось записать .device_info.json: {e}',
     'msg_jetpack_unknown': 'Неизвестная версия JetPack. Переключение на CPU.',
     'msg_jetpack_old': 'JetPack слишком старый (L4T {version}). Обновитесь до JetPack 6+. Переключение на CPU.',

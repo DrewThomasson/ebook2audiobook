@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} richiede {req}, ma {pkg} {version} è installato (modificato manualmente o ebook2audiobook avviato senza la fase di installazione): nessun rapporto sugli arresti anomali inviato. Avvia di nuovo ebook2audiobook con il suo launcher per rimettere un {pkg} corrispondente.',
     'msg_crash_report_edited_package': '{file} non è il file {dist} {version} installato (modificato manualmente?): nessun rapporto sugli arresti anomali inviato. Ripristina i file della versione con: {command}',
     'msg_crash_report_edited_device_package': '{file} non è il file {dist} {version} installato (modificato manualmente?): nessun rapporto sugli arresti anomali inviato. Reinstalla {dist} {version} dalla sua fonte originale, senza la cache UV (--no-cache), per ripristinare i suoi file originali.',
+    'msg_crash_report_edited_hook': '{file} non è il file installato da ebook2audiobook (modificato manualmente?): nessun rapporto sugli arresti anomali inviato. Eliminalo, quindi avvia di nuovo ebook2audiobook con il suo launcher per ripristinare la sua copia.',
     'msg_device_info_write_failed': 'Attenzione: impossibile scrivere .device_info.json: {e}',
     'msg_jetpack_unknown': 'Versione di JetPack non riconosciuta. Passaggio alla CPU.',
     'msg_jetpack_old': 'JetPack troppo vecchio (L4T {version}). Aggiorna a JetPack 6+. Passaggio alla CPU.',

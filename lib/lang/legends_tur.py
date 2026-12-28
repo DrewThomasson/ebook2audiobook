@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} için {req} gerekiyor, ancak {pkg} {version} yüklü (manuel olarak değiştirilmiş veya ebook2audiobook yükleme adımı olmadan başlatılmış): herhangi bir kilitlenme raporu gönderilmedi. Uygun bir {pkg} dosyasını geri koymak için ebook2audiobook\'u başlatıcısıyla tekrar başlatın.',
     'msg_crash_report_edited_package': '{file}, yüklü olan {dist} {version} dosyası değil (elle mi düzenlendi?): herhangi bir kilitlenme raporu gönderilmedi. Sürüm dosyalarını şununla geri koyun: {command}',
     'msg_crash_report_edited_device_package': '{file}, yüklü olan {dist} {version} dosyası değil (elle mi düzenlendi?): herhangi bir kilitlenme raporu gönderilmedi. Kendi dosyalarını geri koymak için {dist} {version} uygulamasını uv önbelleği (--no-cache) olmadan geldiği yerden yeniden yükleyin.',
+    'msg_crash_report_edited_hook': '{file}, ebook2audiobook\'un yüklediği dosya değil (elle mi düzenlendi?): Hiçbir kilitlenme raporu gönderilmedi. Dosyayı silin, ardından kendi kopyasını geri koymak için başlatıcısıyla ebook2audiobook\'u tekrar başlatın.',
     'msg_device_info_write_failed': 'Uyarı: .device_info.json yazılamadı: {e}',
     'msg_jetpack_unknown': 'Tanınmayan JetPack sürümü. CPU\'ya geçiliyor.',
     'msg_jetpack_old': 'JetPack çok eski (L4T {version}). Lütfen JetPack 6+ sürümüne yükseltin. CPU\'ya geçiliyor.',

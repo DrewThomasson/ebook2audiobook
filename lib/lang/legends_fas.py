@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} به {req} نیاز دارد، اما {pkg} {version} نصب شده است (به صورت دستی تغییر داده شده است، یا ebook2audiobook بدون مرحله نصب خود راه‌اندازی شده است): هیچ گزارش خرابی ارسال نشده است. ebook2audiobook را دوباره با لانچر آن راه‌اندازی کنید تا {pkg} منطبق دوباره نصب شود.',
     'msg_crash_report_edited_package': '{file} فایل {dist} {version} نصب‌شده نیست (به صورت دستی ویرایش شده است؟): هیچ گزارش خرابی ارسال نشد. فایل‌های نسخه را با این دستور بازگردانید: {command}',
     'msg_crash_report_edited_device_package': '{file} فایل {dist} {version} نصب‌شده نیست (به صورت دستی ویرایش شده است؟): هیچ گزارش خرابی ارسال نشد. {dist} {version} را از همان جایی که آمده بود، بدون حافظه نهان uv (--no-cache)، مجدداً نصب کنید تا فایل‌های مخصوص خود را برگرداند.',
+    'msg_crash_report_edited_hook': '{file} فایلی نیست که ebook2audiobook نصب می‌کند (به صورت دستی ویرایش شده است؟): هیچ گزارش خرابی ارسال نشد. آن را حذف کنید، سپس ebook2audiobook را دوباره با لانچر آن راه‌اندازی کنید تا کپی خود را برگرداند.',
     'msg_device_info_write_failed': 'هشدار: نوشتن .device_info.json ممکن نشد: {e}',
     'msg_jetpack_unknown': 'نسخه JetPack شناخته نشد. تغییر به CPU.',
     'msg_jetpack_old': 'JetPack خیلی قدیمی است (L4T {version}). لطفاً به JetPack 6+ ارتقا دهید. تغییر به CPU.',

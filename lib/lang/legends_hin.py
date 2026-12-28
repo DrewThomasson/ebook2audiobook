@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} को {req} की ज़रूरत है, लेकिन {pkg} {version} इंस्टॉल है (मैन्युअल रूप से बदला गया है, या ebook2audiobook को इंस्टॉल किए बिना ही शुरू किया गया है): क्रैश रिपोर्ट नहीं भेजी गई। मिलान करने वाले {pkg} को वापस रखने के लिए ebook2audiobook को उसके लॉन्चर के साथ फिर से शुरू करें।',
     'msg_crash_report_edited_package': '{file} वह फ़ाइल नहीं है जो {dist} {version} में इंस्टॉल की गई है (क्या इसे मैन्युअल रूप से एडिट किया गया है?): कोई क्रैश रिपोर्ट नहीं भेजी गई। रिलीज़ फ़ाइलों को इसके साथ वापस रखें: {command}',
     'msg_crash_report_edited_device_package': '{file} इंस्टॉल की गई फ़ाइल {dist} {version} नहीं है (क्या इसे मैन्युअल रूप से एडिट किया गया है?): कोई क्रैश रिपोर्ट नहीं भेजी गई। अपनी फ़ाइलें वापस रखने के लिए, {dist} {version} को उसी जगह से फिर से इंस्टॉल करें, जहाँ से यह आया था, लेकिन uv कैश (--no-cache) के बिना।',
+    'msg_crash_report_edited_hook': '{file} वह फ़ाइल नहीं है, जिसे ebook2audiobook इंस्टॉल करता है (क्या इसे हाथ से एडिट किया गया है?): कोई क्रैश रिपोर्ट नहीं भेजी गई। इसे डिलीट करें, फिर इसकी अपनी कॉपी वापस डालने के लिए इसके लॉन्चर के साथ ebook2audiobook को फिर से शुरू करें।',
     'msg_device_info_write_failed': 'चेतावनी: .device_info.json नहीं लिखी जा सकी: {e}',
     'msg_jetpack_unknown': 'अपरिचित JetPack संस्करण। CPU पर स्विच किया जा रहा है।',
     'msg_jetpack_old': 'JetPack बहुत पुराना है (L4T {version})। कृपया JetPack 6+ पर अपग्रेड करें। CPU पर स्विच किया जा रहा है।',

@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} 需要 {req}，但已安装 {pkg} {version}（手动更改，或在未执行安装步骤的情况下启动了 ebook2audiobook）：未发送崩溃报告。使用其启动器再次启动 ebook2audiobook，以将匹配的{pkg}放回。',
     'msg_crash_report_edited_package': '{file}不是已安装的文件{dist} {version}（手动编辑过？）：未发送崩溃报告。使用以下命令将发布文件放回原处：{command}',
     'msg_crash_report_edited_device_package': '{file}不是已安装的文件{dist} {version}（是否手动编辑过？）：未发送崩溃报告。从其来源处重新安装{dist} {version}，不使用uv缓存（--no-cache），以恢复其自身文件。',
+    'msg_crash_report_edited_hook': '{file}不是ebook2audiobook安装的文件（手动编辑过？）：未发送崩溃报告。请将其删除，然后使用其启动器再次启动 ebook2audiobook，以恢复其自身的副本。',
     'msg_device_info_write_failed': '警告：无法写入 .device_info.json：{e}',
     'msg_jetpack_unknown': '无法识别的 JetPack 版本。改用 CPU。',
     'msg_jetpack_old': 'JetPack 版本过旧（L4T {version}）。请升级到 JetPack 6+。改用 CPU。',

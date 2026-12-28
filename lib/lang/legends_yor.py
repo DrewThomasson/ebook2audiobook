@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version} nílò {req}, ṣùgbọ́n {pkg} {version} ni a fi sori ẹrọ (a yí i pada pẹ̀lú ọwọ́, tàbí ebook2audiobook bẹ̀rẹ̀ láìsí ìgbésẹ̀ fífí sori ẹrọ rẹ̀): kò sí ìjábọ̀ ìdìbàjẹ́ tí a rán. Bẹ̀rẹ̀ ebook2audiobook lẹ́ẹ̀kan síi pẹ̀lú olùbẹ̀rẹ̀ rẹ̀ láti fi {pkg} tí ó báamu padà sí ipò.',
     'msg_crash_report_edited_package': '{file} kì í ṣe fáìlì {dist} {version} tí a fi sori ẹrọ (ṣé a fi ọwọ́ ṣe àtúnṣe rẹ̀ ni?): a kò fi ìjábọ̀ ìdìbàjẹ́ ránṣẹ́. Fi àwọn fáìlì ìtúpalẹ̀ náà padà pẹ̀lú: {command}',
     'msg_crash_report_edited_device_package': '{file} kì í ṣe fáìlì {dist} {version} tí a fi sori ẹrọ (ṣé a fi ọwọ́ ṣàtúnṣe ni?): kò sí ìjábọ̀ ìṣubú tí a rán lọ. Tún {dist} {version} fi sí i láti ibi tí ó ti wá, láìsí ìkópa uv (--no-cache), láti fi àwọn fáìlì tirẹ̀ padà sí ipò.',
+    'msg_crash_report_edited_hook': '{file} kìí ṣe fáìlì tí ebook2audiobook ń fi sori ẹrọ (ṣé a ṣàtúnṣe rẹ̀ lọ́wọ́ lọ́wọ́?). A kò fi ìjábọ̀ ìdìbàjẹ́ ránṣẹ́. Pa á rẹ́, lẹ́yìn náà tún ebook2audiobook bẹ̀rẹ̀ pẹ̀lú olùbẹ̀rẹ̀ rẹ̀ láti fi ẹ̀dà tirẹ̀ padà sí ipò.',
     'msg_device_info_write_failed': 'Ìkìlọ̀: a kò lè kọ .device_info.json: {e}',
     'msg_jetpack_unknown': 'A kò mọ ẹ̀yà JetPack yìí. À ń yí padà sí CPU.',
     'msg_jetpack_old': 'JetPack ti pẹ́ jù (L4T {version}). Ẹ jọ̀wọ́ ẹ ṣe àtúnṣe sí JetPack 6+. À ń yí padà sí CPU.',

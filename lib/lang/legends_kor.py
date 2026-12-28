@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version}에는 {req}이(가) 필요하지만 {pkg} {version}이(가) 설치되어 있습니다(수동으로 변경되었거나 ebook2audiobook이 설치 단계 없이 시작됨). 충돌 보고서가 전송되지 않았습니다. 일치하는 {pkg}을(를) 다시 넣으려면 런처를 사용하여 ebook2audiobook을 다시 시작하세요.',
     'msg_crash_report_edited_package': '{file}은(는) 설치된 파일 {dist} {version}이(가) 아닙니다(직접 편집하셨나요?). 충돌 보고서가 전송되지 않았습니다. 다음 명령어로 릴리스 파일을 다시 배치하세요. {command}',
     'msg_crash_report_edited_device_package': '{file}은(는) 설치된 파일 {dist} {version}이(가) 아닙니다(수동으로 편집함?). 충돌 보고서가 전송되지 않았습니다. 자체 파일을 다시 넣기 위해 UV 캐시(--no-cache) 없이 {dist} {version}을(를) 원래 위치에서 다시 설치하세요.',
+    'msg_crash_report_edited_hook': '{file}은(는) ebook2audiobook이 설치하는 파일이 아닙니다(직접 편집하셨나요?). 충돌 보고서가 전송되지 않았습니다. 해당 파일을 삭제한 다음, 런처를 사용하여 ebook2audiobook을 다시 시작하면 자체 복사본이 다시 생성됩니다.',
     'msg_device_info_write_failed': '경고: .device_info.json을 쓸 수 없습니다: {e}',
     'msg_jetpack_unknown': '인식할 수 없는 JetPack 버전입니다. CPU로 전환합니다.',
     'msg_jetpack_old': 'JetPack이 너무 오래되었습니다(L4T {version}). JetPack 6 이상으로 업그레이드하세요. CPU로 전환합니다.',

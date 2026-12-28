@@ -458,6 +458,7 @@ legends = {
     'msg_crash_report_unmet_requirement': '{dist} {dist_version}-এর {req} প্রয়োজন, কিন্তু {pkg} {version} ইনস্টল করা আছে (হাতে পরিবর্তন করা হয়েছে, অথবা ebook2audiobook এর ইনস্টলেশন ধাপ ছাড়াই চালু করা হয়েছে): কোনও ক্র্যাশ রিপোর্ট পাঠানো হয়নি। একটি মিল থাকা {pkg} ফিরিয়ে আনতে এর লঞ্চার দিয়ে আবার ebook2audiobook চালু করুন।',
     'msg_crash_report_edited_package': '{file} হল না {dist} {version} ফাইলটি ইনস্টল করা (হাতে সম্পাদনা করা হয়েছে কি?): কোনও ক্র্যাশ রিপোর্ট পাঠানো হয়নি। রিলিজ ফাইলগুলি আবার ফিরিয়ে আনুন: {command} দিয়ে',
     'msg_crash_report_edited_device_package': '{file} ইনস্টল করা ফাইল {dist} {version} নয় (হাতে সম্পাদনা করা হয়েছে?): কোনও ক্র্যাশ রিপোর্ট পাঠানো হয়নি। তার নিজস্ব ফাইলগুলি ফিরিয়ে আনার জন্য, uv ক্যাশে (--no-cache) ছাড়াই, {dist} {version} যেখান থেকে এসেছিল সেখান থেকে এটি পুনরায় ইনস্টল করুন।',
+    'msg_crash_report_edited_hook': '{file} হল না সেই ফাইল যা ebook2audiobook ইনস্টল করে (হাতে সম্পাদনা করা হয়েছে?): কোনও ক্র্যাশ রিপোর্ট পাঠানো হয়নি। এটি মুছে ফেলুন, তারপর এর নিজস্ব কপিটি ফিরিয়ে আনার জন্য এর লঞ্চার দিয়ে আবার ebook2audiobook চালু করুন।',
     'msg_device_info_write_failed': 'সতর্কতা: .device_info.json লেখা যায়নি: {e}',
     'msg_jetpack_unknown': 'অচেনা JetPack সংস্করণ। CPU-তে স্যুইচ করা হচ্ছে।',
     'msg_jetpack_old': 'JetPack খুব পুরোনো (L4T {version})। অনুগ্রহ করে JetPack 6+-এ আপগ্রেড করুন। CPU-তে স্যুইচ করা হচ্ছে।',
