@@ -642,7 +642,7 @@ legends = {
     'error_zonos2_no_package': '{engine} не имеет пакета сервера для этого компьютера ({machine}).',
     'error_audiocpp_min_version': 'Для {engine} требуется файл audio.cpp {version} или более поздней версии. Пакеты audiocpp_server, работающие на {machine}, имеют более раннюю версию: {packages}.',
     'error_zonos2_macos_min': '{engine} требуется macOS {min} или новее (этот Mac работает под управлением macOS {version}).',
-    'msg_zonos2_gpu_restart': 'Сервер {engine} GPU ({package}) вышел из строя ({error}): перезапустите его и повторите предложение.',
+    'msg_zonos2_gpu_restart': 'GPU-сервер {engine} ({package}) аварийно завершил работу ({error}): он перезапускается, предложение будет озвучено заново.',
     'msg_zonos2_gpu_dropped': 'Сервер GPU {engine} ({package}) снова завис ({error}): оставить его до перезапуска e2a и повторить предложение на следующем пакете GPU; преобразование остановится, если больше пакетов не останется.',
     'msg_zonos2_gpu_failed': 'Не удалось запустить сервер {engine} ({package}): {error} Попытка запуска следующего пакета.',
     'error_zonos2_gpu_failed': 'Не удалось запустить GPU-сервер {engine} ({package}): {error} Выберите ЦП в качестве устройства для запуска {engine} на ЦП, что значительно медленнее.',
