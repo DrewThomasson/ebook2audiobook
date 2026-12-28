@@ -2217,6 +2217,11 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             raw_html = doc_body.decode('utf-8') if isinstance(doc_body, bytes) else doc_body
             soup = BeautifulSoup(raw_html, 'html.parser')
             body = soup.body
+            # EbookLib returns only the contents of a <body> without attributes.
+            if body is None and raw_html.strip():
+                body = soup.new_tag('body')
+                body.extend(list(soup.contents))
+                soup.append(body)
             if not body:
                 msg = legends['msg_no_body_skip']
                 print(msg)
