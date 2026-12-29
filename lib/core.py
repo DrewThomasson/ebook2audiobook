@@ -140,6 +140,17 @@ number_glue_class = r'[^\W\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]'
 number_glued_start = r'(?<=[\p{L}\p{M}])(?=\d+[.,٫٬]\d)'
 # letters of the scripts written without spaces: glued to a number they stay glued (10个, 3つ)
 no_space_script_re = re.compile(r'[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Myanmar}\p{Khmer}\p{Tibetan}]')
+# a latin passage inside a text of these scripts: from its first letter or digit (and the quote or bracket opening it) to
+# the next char of another script, its own spaces and punctuation included
+latin_run_re = re.compile(r'([("\'\[“‘]*[\p{Latin}0-9][\p{Latin}\u0300-\u036F\x20-\x7E\u00A0\u2010-\u2027]*)')
+# the unicode scripts of the language_mapping ones not named after a single one
+script_classes = {
+    "chinese": r'\p{Han}',
+    "japanese": r'\p{Han}\p{Hiragana}\p{Katakana}',
+    "hangul": r'\p{Hangul}\p{Han}',
+    "odia": r'\p{Oriya}',
+    "syllabics": r'\p{Canadian_Aboriginal}'
+}
 # a word counted by a title_key() of the TOC, before the number (canto 1) or behind it (1. canto), then its end or a punctuation
 chapter_count_re = re.compile(
     r"(?P<before>\p{L}[\p{L}\p{M}'\u0F0B ]*?)\s*(?P<num>\d{1,5})(?![\p{L}\p{N}])"
@@ -698,7 +709,25 @@ def compare_checksums(session_id:str)->tuple[bool, str|None]:
         error = f'compare_checksums() error: {e}'
         return False, error
 
-def ocr2xhtml(img: Image.Image, lang:str)->tuple[str|bool, str|None]:
+def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, str|None]:
+
+    def _download_traineddata(code:str)->str|None:
+        # None once the model is installed, else the error
+        tessdata_dir = os.environ['TESSDATA_PREFIX']
+        os.makedirs(tessdata_dir, exist_ok=True)
+        url = f'https://github.com/tesseract-ocr/tessdata_best/raw/main/{code}.traineddata'
+        dest_path = os.path.join(tessdata_dir, f'{code}.traineddata')
+        msg = legends['msg_downloading_traineddata'].format(lang=code, dir=tessdata_dir)
+        print(msg)
+        response = requests.get(url, timeout=15)
+        if response.status_code != 200:
+            return legends['error_traineddata_download'].format(lang=code, code=response.status_code)
+        with open(dest_path, 'wb') as f:
+            f.write(response.content)
+        msg = legends['msg_traineddata_installed'].format(lang=code)
+        print(msg)
+        return None
+
     try:
         import pytesseract
         from html import escape as html_escape
@@ -712,28 +741,28 @@ def ocr2xhtml(img: Image.Image, lang:str)->tuple[str|bool, str|None]:
         except (pytesseract.TesseractError, Exception) as e:
             print(f'The OCR {lang} trained model must be downloaded.')
             try:
-                tessdata_dir = os.environ['TESSDATA_PREFIX']
-                os.makedirs(tessdata_dir, exist_ok=True)
-                url = f'https://github.com/tesseract-ocr/tessdata_best/raw/main/{lang}.traineddata'
-                dest_path = os.path.join(tessdata_dir, f'{lang}.traineddata')
-                msg = legends['msg_downloading_traineddata'].format(lang=lang, dir=tessdata_dir)
-                print(msg)
-                response = requests.get(url, timeout=15)
-                if response.status_code == 200:
-                    with open(dest_path, 'wb') as f:
-                        f.write(response.content)
-                    msg = legends['msg_traineddata_installed'].format(lang=lang)
-                    print(msg)
-                    data = pytesseract.image_to_data(img, lang=lang, output_type=pytesseract.Output.DATAFRAME)
-                    if data is None or data.empty:
-                        error = legends['error_tesseract_empty_after'].format(lang=lang)
-                        return False, error
-                else:
-                    error = legends['error_traineddata_download'].format(lang=lang, code=response.status_code)
+                error = _download_traineddata(lang)
+                if error is not None:
+                    return False, error
+                data = pytesseract.image_to_data(img, lang=lang, output_type=pytesseract.Output.DATAFRAME)
+                if data is None or data.empty:
+                    error = legends['error_tesseract_empty_after'].format(lang=lang)
                     return False, error
             except Exception as e:
                 error = legends['error_auto_download_failed'].format(e=e)
                 return False, error
+        if is_cover and language_mapping.get(lang, {}).get('script') != 'latin':
+            # a model without latin letters (rus) gives a latin title in its own ones, "The Old Garden" -> "Тре О!4 Сбагаеп":
+            # read again with the english model, which tesseract ignores without an error when it is missing
+            try:
+                error = None if os.path.exists(os.path.join(os.environ['TESSDATA_PREFIX'], 'eng.traineddata')) else _download_traineddata('eng')
+                if error is None:
+                    data = pytesseract.image_to_data(img, lang=f'{lang}+eng', output_type=pytesseract.Output.DATAFRAME)
+                else:
+                    print(error)
+            except Exception as e:
+                error = legends['error_auto_download_failed'].format(e=e)
+                print(error)
         data = data.dropna(subset=['text'])
         lines = []
         last_block = None
@@ -1725,6 +1754,33 @@ def get_epub_series(epubBook:EpubBook)->tuple[str|None, str|None]:
         print(error)
     return None, None
 
+def get_cover_items(epubBook:EpubBook)->list:
+    # the images that can be the cover, the most likely first.
+    # EPUB3 marks its cover with the cover-image property, the only one ebooklib reads (ITEM_COVER). EPUB2 names it
+    # in <meta name="cover" content="<id>"/> (an href in some books), which ebooklib leaves in the metadata, under
+    # "cover" or "meta" depending on its version: convert2epub() always gives calibre's EPUB2 output, so ITEM_COVER
+    # was empty for every book and only the images named cover were found (no cover for images/00001.jpeg, a
+    # backcover.jpeg listed first taken for the front one). The images named cover come last
+    candidates = list(epubBook.get_items_of_type(ebooklib.ITEM_COVER))
+    for tags in epubBook.metadata.values():
+        for entries in tags.values():
+            for _, attrs in entries:
+                if isinstance(attrs, dict) and str(attrs.get('name', '')).lower() == 'cover' and attrs.get('content'):
+                    item = epubBook.get_item_with_id(attrs['content']) or epubBook.get_item_with_href(attrs['content'])
+                    if item is not None and (item.media_type or '').startswith('image/'):
+                        candidates.append(item)
+    candidates += [item for item in epubBook.get_items_of_type(ebooklib.ITEM_IMAGE) if 'cover' in item.file_name.lower() or 'cover' in item.get_id().lower()]
+    # one try per item, in the order above: the meta cover is often the cover-image or named cover too
+    return list({id(item): item for item in candidates}.values())
+
+def has_script_text(text:str, lang:str)->bool:
+    # at least one letter of the language's own script
+    script = language_mapping.get(lang, {}).get('script')
+    if not script:
+        return True
+    letters = script_classes.get(script, rf'\p{{{script}}}')
+    return bool(re.search(rf'[{letters}]', text))
+
 def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
     # the cover saved as jpg, None when the epub has no cover PIL can read, False when cancelled or failed. A cover
     # that does not decode is skipped for the next one and none is no reason to stop: an svg cover-image (ebooklib
@@ -1740,23 +1796,7 @@ def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
             if not session['process_dir'] or not session['filename_noext']:
                 return False
             cover_path = os.path.join(session['process_dir'], session['filename_noext'] + '.jpg')
-            # EPUB3 marks its cover with the cover-image property, the only one ebooklib reads (ITEM_COVER). EPUB2 names it
-            # in <meta name="cover" content="<id>"/> (an href in some books), which ebooklib leaves in the metadata, under
-            # "cover" or "meta" depending on its version: convert2epub() always gives calibre's EPUB2 output, so ITEM_COVER
-            # was empty for every book and only the images named cover were found (no cover for images/00001.jpeg, a
-            # backcover.jpeg listed first taken for the front one). The images named cover come last
-            candidates = list(epubBook.get_items_of_type(ebooklib.ITEM_COVER))
-            for tags in epubBook.metadata.values():
-                for entries in tags.values():
-                    for _, attrs in entries:
-                        if isinstance(attrs, dict) and str(attrs.get('name', '')).lower() == 'cover' and attrs.get('content'):
-                            item = epubBook.get_item_with_id(attrs['content']) or epubBook.get_item_with_href(attrs['content'])
-                            if item is not None and (item.media_type or '').startswith('image/'):
-                                candidates.append(item)
-            candidates += [item for item in epubBook.get_items_of_type(ebooklib.ITEM_IMAGE) if 'cover' in item.file_name.lower() or 'cover' in item.get_id().lower()]
-            # one try per item, in the order above: the meta cover is often the cover-image or named cover too
-            candidates = list({id(item): item for item in candidates}.values())
-            for item in candidates:
+            for item in get_cover_items(epubBook):
                 cover_image = item.get_content()
                 if not cover_image:
                     continue
@@ -2075,12 +2115,13 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
             lang_iso1 = get_num2words_lang(session['language'], session['language_iso1'])
             is_num2words_compat = get_num2words_compat(lang_iso1)
             non_text_filter = NonTextFilter(sml_pattern=SML_TAG_PATTERN, lang=session['language'])
+            cover_name = next((item.file_name for item in get_cover_items(epubBook)), None)
             try:
                 with zipfile.ZipFile(session['epub_path'], 'r') as zf:
                     zip_names = set(zf.namelist())
                     zip_basenames = {os.path.basename(n): n for n in zip_names}
                     for doc_idx, doc in enumerate(all_docs):
-                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, known_abbrs, sentence_words)
+                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, known_abbrs, sentence_words, cover_name)
                         if text is None:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
@@ -2141,7 +2182,7 @@ def load_stanza_nlp(lang_iso1:str, use_gpu:bool)->Pipeline:
     models_used(lang_dir)
     return nlp
 
-def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None)->str|None:
+def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None, cover_name:str|None=None)->str|None:
 
     def _tuple_row(node:Any, last_text_char:str|None=None, in_heading:bool=False)->Generator[tuple[str, Any], None, None]|None:
         try:
@@ -2307,8 +2348,13 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
                             img_data = zf.read(img_zip_path)
                             img = Image.open(io.BytesIO(img_data))
                             img = img.convert('RGB')
-                            xhtml_content, error = ocr2xhtml(img, lang)
-                            if xhtml_content:
+                            # the cover is read only when it has text in the book's language: calibre makes one for a book
+                            # without, its latin title misread (]Dn-test) from one run to the next
+                            is_cover = bool(cover_name) and f'/{img_zip_path}'.endswith(f'/{cover_name}')
+                            xhtml_content, error = ocr2xhtml(img, lang, is_cover)
+                            if xhtml_content and is_cover and not has_script_text(BeautifulSoup(xhtml_content, 'html.parser').get_text(), lang):
+                                print(f'{img_zip_path}: no {language_mapping[lang]["name"]} text on the cover, skipping')
+                            elif xhtml_content:
                                 # OCR text takes the image's place so _tuple_row() reads it in page order
                                 img_tag.replace_with(BeautifulSoup(f'<div>{xhtml_content}</div>', 'html.parser').div)
                             else:
@@ -2601,26 +2647,6 @@ def get_sentences(session_id:str, text:str)->list|None:
     def _clean_len(s:str)->int:
         return len(_strip_escaped_sml(s))
 
-    # precompiled once at import: these ran re.match/re.search with a string pattern (implicit cache
-    # lookup on every call) for every ideogram token of CJK/Thai texts
-    if not hasattr(get_sentences, '_latin_only_cache'):
-        get_sentences._nonword_re = re.compile(r'[^\w\s]', flags=re.UNICODE)
-        get_sentences._latin_re = re.compile(r'[A-Za-z]')
-        get_sentences._nonlatin_re = re.compile(r'[^\x00-\x7F]')
-        get_sentences._latin_only_cache = {}
-    _latin_only_cache = get_sentences._latin_only_cache
-
-    def _is_latin_only(s:str)->bool:
-        cached = _latin_only_cache.get(s)
-        if cached is None:
-            stripped = _strip_escaped_sml(s)
-            cleaned = get_sentences._nonword_re.sub('', stripped)
-            cached = bool(get_sentences._latin_re.search(cleaned)) and not get_sentences._nonlatin_re.search(cleaned)
-            if len(_latin_only_cache) > 65536:
-                _latin_only_cache.clear()
-            _latin_only_cache[s] = cached
-        return cached
-
     def _segment_ideogramms(text:str)->list[str]:
         result = []
         try:
@@ -2663,20 +2689,23 @@ def get_sentences(session_id:str, text:str)->list|None:
                 cur_starts_latin = bool(get_sentences._idg_start_latin.match(token))
                 cur_starts_nonlatin = bool(get_sentences._idg_start_nonlatin.match(token))
                 if buffer:
-                    if (prev_latin and (cur_starts_latin or cur_starts_nonlatin)) or (prev_nonlatin and cur_starts_latin):
-                        buffer += ' '
-                    elif len(buffer) + len(token) > max_chars:
-                        yield buffer
+                    sep = ' ' if (prev_latin and (cur_starts_latin or cur_starts_nonlatin)) or (prev_nonlatin and cur_starts_latin) else ''
+                    # a closing punctuation or an SML tag stays with its sentence, it was one of its own otherwise: ".[break]"
+                    is_start = any(c.isalnum() for c in token) or unicodedata.category(token[0]) in ('Ps', 'Pi')
+                    if is_start and len(buffer) + len(sep) + len(token.rstrip()) > max_chars and any(c.isalnum() for c in buffer):
+                        yield buffer.rstrip()
                         buffer = ''
+                    else:
+                        buffer += sep
                 buffer += token
                 prev_latin = bool(get_sentences._idg_end_latin.search(token))
                 prev_nonlatin = bool(get_sentences._idg_end_nonlatin.search(token))
             if buffer:
-                yield buffer
+                yield buffer.rstrip()
         except Exception as e:
             DependencyError(e)
             if buffer:
-                yield buffer
+                yield buffer.rstrip()
 
     def _is_pure_escaped_sml(s:str)->bool:
         return bool(s) and all(ord(c) >= _sml_escape_tag for c in s)
@@ -2894,28 +2923,22 @@ def get_sentences(session_id:str, text:str)->list|None:
         if lang in ['zho', 'jpn', 'kor', 'tha', 'lao', 'mya', 'khm']:
             result = []
             for s in final_list:
-                parts = _split_sentence_on_sml(s)
+                # the space parts a latin sentence from the next one
+                parts = _split_sentence_on_sml(f'{s} ')
                 for part in parts:
-                    part = part.strip()
+                    part = part.lstrip()
                     if not part:
                         continue
                     if _is_pure_escaped_sml(part) or SML_TAG_PATTERN.fullmatch(part):
                         result.append(part)
                         continue
-                    tokens = _segment_ideogramms(part)
-                    if isinstance(tokens, list):
-                        result.extend([t for t in tokens if t.strip()])
-                    else:
-                        tokens = tokens.strip()
-                        if tokens:
-                            result.append(tokens)
-            ideogram_list = []
-            for s in _join_ideogramms(result):
-                if not _is_latin_only(s):
-                    ideogram_list.append(s)
-            if ideogram_list:
-                ideogram_list = [restore_sml(s, sml_blocks) for s in ideogram_list]
-            return ideogram_list
+                    # a latin passage is one token: the segmenters lose its spaces, and it is already within the length limit
+                    for i, run in enumerate(latin_run_re.split(part)):
+                        if i % 2:
+                            result.append(run)
+                        elif run.strip():
+                            result.extend([t for t in _segment_ideogramms(run) if t.strip()])
+            return [restore_sml(s, sml_blocks) for s in _join_ideogramms(result)]
         if final_list:
             final_list = [restore_sml(s, sml_blocks) for s in final_list]
         return final_list

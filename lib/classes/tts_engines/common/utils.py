@@ -137,8 +137,7 @@ def format_timestamp(seconds:float)->str:
     return f'{int(h):02}:{int(m):02}:{s:06.3f}'
 
 def is_block_spoken(block:dict)->bool:
-    # kept, and its split left something to speak. The cover of a CJK or thai book can leave nothing: get_sentences()
-    # drops the latin only sentences of these languages, and the OCR of a latin title gives no other
+    # kept, and its split left something to speak: a text edited to signs only (* * *, …) has no sentence to convert
     return bool(block['keep'] and block['text'].strip()) and any(c.isalnum() for s in block.get('sentences') or [] for c in str(s))
 
 def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offsets:dict=None, durations:dict=None)->tuple:
