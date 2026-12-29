@@ -2977,6 +2977,8 @@ def num2words(number:Any, lang:str='en', **kwargs:Any)->str:
         words = re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words)
         return words.translate(str.maketrans(*rules['letters'])) if 'letters' in rules else words
     if kwargs.get('to', 'cardinal') != 'cardinal':
+        if kwargs['to'] == 'ordinal' and 'ordinals' in rules:
+            return _joined(_own_words(number, 'ordinals'))
         if 'base' not in rules:
             raise NotImplementedError(f"{lang}: {kwargs['to']}")
         # the base's ordinal or price, its numbers as the language reads them: sepuluh loro dolar seket sen -> rolas dolar sèket sen
@@ -3411,11 +3413,27 @@ def ordinal2words(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool)->
     # an ordinal with the language suffix (fra 1er, 2e, 1ᵉʳ, XIXe / spa 1.º, 1.ª, 2do, 3er / ita 1º, 1ª / por 1.º, 1.ª) read
     # with num2words to='ordinal' in the gender and number its suffix tells (language_ordinal_suffixes): premier, deuxième,
     # dix-neuvième / primero, primera, segundo, tercer / primo, prima / primeiro, primeira. Read as a cardinal it kept
-    # its letters (un er, dos do, uno a) and a roman one stayed written
-    ordinals = language_ordinal_suffixes.get(lang)
-    if not ordinals or not is_num2words_compat:
+    # its letters (un er, dos do, uno a) and a roman one stayed written. The mark is before the number in language_ordinal_prefixes
+    ordinals, prefixes = language_ordinal_suffixes.get(lang), language_ordinal_prefixes.get(lang, [])
+    if not (ordinals or prefixes) or not is_num2words_compat:
         return text
     new_lang_iso1 = (lang_iso1 or 'en').replace('zh', 'zh_CN')
+
+    def _repl_prefix(m:re.Match, spoken:dict|None)->str:
+        n = int(m.group(1))
+        if spoken is not None:
+            return spoken.get(n, m.group(0))
+        try:
+            return num2words(n, to='ordinal', lang=new_lang_iso1)
+        except Exception:
+            return m.group(0)
+
+    for entry in prefixes:
+        # not a decimal nor a range (kaping 2,5 / ka-1-3)
+        prefix_re = re.compile(r'(?<![\p{L}\p{M}\d-])' + entry['prefix'] + r'(\d++)(?![.,:/\-–—]?\d)', re.IGNORECASE)
+        text = prefix_re.sub(lambda m: _repl_prefix(m, entry.get('spoken')), text)
+    if not ordinals:
+        return text
     ordinal_re = re.compile(r'(?<!' + number_glue_class + r')(?<!\d[.,])(?:(\d+)|([IVXLCDM]+))(\.?[^\W\d_]++)(?!\d)')
 
     def _repl(m:re.Match)->str:

@@ -994,7 +994,7 @@ chapter_name_mapping = {
 # is left over them (over the number itself without <), [ ] only read with something left, else what follows its |:
 # "<hûndert[>]" from 200 on reads 345 as three hundred and what 45 reads. # is < read by 'counts', & is > read by 'rests',
 # for the languages saying them otherwise there, = being the number as 'numbers' reads it. 'sandhi' are the
-# (regex, replacement) joining the words.
+# (regex, replacement) joining the words, 'ordinals' the rules of the ordinals when the base has them wrong (jav: siji-e).
 # 'point' is read before the decimals, spelled one by one (the English word where none was found, nothing at all in a script
 # without it), or 'decimals', the words before 1 or 2 of them read as a number. Above 'max' a number is read digit by digit.
 # From the Numeral Systems of the World's Languages (lingweb.eva.mpg.de), Wiktionary, the CLDR (gle), languagesandnumbers.com
@@ -1202,6 +1202,7 @@ language_num2words = {
         "counts": {
             2: "rong", 3: "telung", 4: "patang", 5: "limang", 6: "nem", 7: "pitung", 8: "wolung", 9: "sangang", 10: "="
         },
+        "ordinals": {0: "kaping =", 1: "kapisan", 2: "kapindho", 3: "ka=", 11: "kaping ="},
         "point": "koma"
     },
     "nya": {
@@ -1295,6 +1296,17 @@ language_num2words = {
 }
 # the Javanese of Suriname counts as the one of Java
 language_num2words["jvn"] = language_num2words["jav"]
+
+# languages writing the ordinal mark before the number (jav abad ka-2, abad kaping 2): the 'prefix' (regex) and its number are
+# read as num2words to='ordinal' (kapindho), or only the numbers of 'spoken' as it says, the others being right as cardinals
+# (kaping 3 -> kaping telu)
+language_ordinal_prefixes = {
+    "jav": [
+        {"prefix": r"k[ae]-"},
+        {"prefix": r"kaping[ -]", "spoken": {1: "kaping pisan", 2: "kaping pindho"}}
+    ]
+}
+language_ordinal_prefixes["jvn"] = language_ordinal_prefixes["jav"]
 
 # languages reading a number before a chapter word as an ordinal, roman (IV. Kapitel = viertes Kapitel,
 # IV. fejezet = negyedik fejezet, IV luku = neljäs luku) or in digits with a dot or a hyphen (4. Kapitel, 4-тарау). num2words gives the masculine ordinal, 'endings' turn it
