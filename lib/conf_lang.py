@@ -25,13 +25,22 @@ year_to_decades_languages = ['eng', 'deu', 'nld', 'nob', 'dan', 'swe']
 # an unpronounceable acronym (FBI, KGB, URSS) and a 2 letters one (UE, TV) are spelled in every language.
 acronym_as_word_languages = ['spa', 'ita', 'por', 'cat', 'glg']
 
+# one letter words a language only writes as a capital (I went): the lowercase words of a text cannot tell them from an initial
+language_capital_words = {"eng": ["I"]}
+
 # languages writing decimals with a comma and grouping thousands with a dot or a space (i.e. 1.234,5 or 1 234,5)
 language_decimal_comma = [
-    'afr', 'arg', 'ast', 'aze', 'bak', 'bel', 'bos', 'bre', 'bul', 'cat', 'ces', 'chv', 'dan', 'deu', 'ell', 'epo',
-    'est', 'eus', 'fao', 'fin', 'fra', 'fry', 'glg', 'grc', 'hrv', 'hun', 'hye', 'ind', 'isl', 'ita', 'kat', 'kaz',
-    'kir', 'lav', 'lit', 'ltz', 'mkd', 'nld', 'nno', 'nob', 'nor', 'oci', 'pol', 'por', 'ron', 'rus', 'slk', 'spa',
-    'sqi', 'srd', 'srp', 'swe', 'tat', 'tgk', 'tuk', 'tur', 'ukr', 'uzb', 'vie'
+    'afr', 'arg', 'ast', 'aze', 'azj-script_cyrillic', 'azj-script_latin', 'bak', 'ban', 'bel', 'bos', 'bre', 'bul', 'cat',
+    'ces', 'chv', 'dan', 'deu', 'ell', 'epo', 'est', 'eus', 'fao', 'fin', 'fra', 'fry', 'glg', 'grc', 'hrv', 'hun',
+    'hye', 'ina', 'ind', 'isl', 'ita', 'jav', 'jvn', 'kat', 'kaz', 'kir', 'lat', 'lav', 'lij', 'lin', 'lit', 'ltz', 'mkd',
+    'nld', 'nno', 'nob', 'nor', 'oci', 'pol', 'por', 'roh', 'ron', 'rus', 'slk', 'spa', 'sqi', 'srd', 'srp', 'sun',
+    'swe', 'tat', 'tgk', 'tuk', 'tuk-script_arabic', 'tuk-script_latin', 'tur', 'ukr', 'uzb', 'uzb-script_cyrillic',
+    'uzn', 'vie', 'wol'
 ]
+
+# languages whose texts write both 1.234,5 and 1,234.5: the 3 digits behind a separator are thousands (2.000 as 2,000), less or
+# more of them decimals (2,5 as 2.5). The CLDR has them with a comma (pap: with none), but 2,000 is their usual two thousand
+language_decimal_mixed = ['ful', 'hat', 'kin', 'lao', 'pap', 'pus', 'tso']
 
 # legacy (pre-Unicode) code pages a .txt in the language was most likely saved in, most likely first. read_text_file()
 # lets charset_normalizer choose among them before it guesses among all, a tie goes to the first. By language_mapping
@@ -117,7 +126,30 @@ language_number_suffixes = {
 }
 
 # currency symbols read with num2words to='currency' (i.e. $1,000 -> one thousand dollars)
-currency_symbols = {'US$': 'USD', 'R$': 'BRL', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₪': 'ILS'}
+currency_symbols = {'US$': 'USD', 'R$': 'BRL', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₪': 'ILS', '₱': 'PHP', 'Rp': 'IDR'}
+
+# (regex, symbol) of the prices a language writes with letters being a code or a name in the others: fil P500, Php 1,250.50,
+# 300 PHP, not P2P, P5M, S&P 500 nor PHP 8 in English
+language_currency_letters = {
+    "fil": [
+        (r"(?<![\w&])(?:P|[Pp][Hh][Pp]\.?\s?)(?=\d[\d.,]*(?![\w.,]))", "₱"),
+        (r"(?<=\d)\s?[Pp][Hh][Pp](?!\w)", "₱")
+    ]
+}
+language_currency_letters["tgl"] = language_currency_letters["fil"]
+
+# scales a price is written with besides the ones num2words says (Rp 2,5 milyar, jav Rp 5 juta)
+language_scale_words = {
+    "fil": {
+        "libong": 10 ** 3, "milyong": 10 ** 6, "million": 10 ** 6, "bilyong": 10 ** 9, "billion": 10 ** 9, "trilyong": 10 ** 12,
+        "trillion": 10 ** 12
+    },
+    "ind": {"milyar": 10 ** 9, "trilyun": 10 ** 12},
+    "jav": {"èwu": 10 ** 3, "ribu": 10 ** 3, "juta": 10 ** 6, "miliar": 10 ** 9, "trilyun": 10 ** 12},
+    "sun": {"ribu": 10 ** 3, "milyar": 10 ** 9, "trilyun": 10 ** 12}
+}
+language_scale_words["jvn"] = language_scale_words["jav"]
+language_scale_words["tgl"] = language_scale_words["fil"]
 
 punctuation_switch = {
     # Quotes causing hallucinations in some TTS engines
@@ -984,6 +1016,446 @@ chapter_name_mapping = {
     "zho": ["章", "章节", "回"]
 }
 
+# languages num2words does not know by their code, their numbers read otherwise in English, digit by digit, and their native
+# digits (१२, ۱۲) not at all, or knows but reads wrong (jav: 12 is rolas, not sepuluh loro) or only by a 3 letters code (fil).
+# 'base': the num2words language reading them, the one they belong to (npi is ne, swh is sw) or, for the languages counting
+# nearly as in Hindi, hi, 'words' being the ones they say another way, 'letters' the ones of the base and, in the same order,
+# those of the script they are written in.
+# 'numbers' are the language's own words, before its base's (whose ordinals and prices take them too), a rule from each
+# number up to the next one, as the CLDR spells numbers: < is how many tens, hundreds, thousands, millions… there are, > what
+# is left over them (over the number itself without <), [ ] only read with something left, else what follows its |:
+# "<hûndert[>]" from 200 on reads 345 as three hundred and what 45 reads. # is < read by 'counts', & is > read by 'rests',
+# for the languages saying them otherwise there, = being the number as 'numbers' reads it. 'sandhi' are the
+# (regex, replacement) joining the words, 'ordinals' the rules of the ordinals when the base has them wrong (jav: siji-e).
+# 'point' is read before the decimals, spelled one by one (the English word where none was found, nothing at all in a script
+# without it), with a 'base' when it has them wrong (ar: two, fifty for 2.5), or 'decimals', the words before 1 or 2 of them
+# read as a number. Above 'max' a number is read digit by digit.
+# From the Numeral Systems of the World's Languages (lingweb.eva.mpg.de), Wiktionary, the CLDR (fil, gle),
+# languagesandnumbers.com (cor, fry, glv, ina, srd, tpi, tso), samoan.ws, the Bislama guide of the New Zealand MPP, Wikipedia
+# (ban, haw, lus), Gvozdanovic 1992 and Tiwari 1960 (bho), spelled as the Wikipedia of the language, the OLDI seed, the
+# SYSPIN (hne) and the FineWeb2 (ban, cnh, fil, lus, pap) texts do
+language_num2words = {
+    "ara": {"base": "ar", "point": "فاصلة"},
+    "ary": {"base": "ar", "point": "فاصلة"},
+    "arz": {"base": "ar", "point": "فاصلة"},
+    "azj-script_cyrillic": {
+        "base": "az", "letters": ("abcçdeəfgğhxıijkqlmnoöprsştuüvyz", "абҹчдеәфҝғһхыижкглмноөпрсштуүвјз")
+    },
+    "azj-script_latin": {"base": "az"},
+    "lij": {"base": "lij", "sandhi": [(r" e zero citti$", "")]},
+    "npi": {"base": "ne"},
+    "ory": {"base": "or"},
+    "swh": {"base": "sw"},
+    "tuk-script_latin": {"base": "tk"},
+    "urd-script_arabic": {"base": "ur"},
+    "uzb-script_cyrillic": {"base": "uz_Cyrl"},
+    "uzn": {"base": "uz"},
+    "zlm": {"base": "ms"},
+    "awa": {
+        "base": "hi",
+        "words": {
+            "दो": "दुई", "सोलह": "सोरह", "अट्ठारह": "अठारह", "उन्नीस": "ओनइस", "इक्कीस": "एकइस", "बाईस": "बाइस", "तेईस": "तेइस",
+            "उनतीस": "ओनतीस", "हज़ार": "हजार"
+        }
+    },
+    "bho": {
+        "base": "hi",
+        "words": {
+            "दो": "दू", "छः": "छव", "ग्यारह": "एगारह", "पंद्रह": "पनरह", "सोलह": "सोरह", "सत्रह": "सतरह", "अट्ठारह": "अठारह",
+            "उन्नीस": "उनइस", "इक्कीस": "एकइस", "बाईस": "बाइस", "तेईस": "तेइस", "पच्चीस": "पचीस", "इकत्तीस": "एकतीस",
+            "उनतालीस": "उनचालीस", "इकतालीस": "एकतालीस", "बयालीस": "बेयालीस", "इक्यावन": "एकावन", "सत्तावन": "संतावन",
+            "अट्ठावन": "अंठावन", "इकसठ": "एकसठ", "तिरसठ": "तिरेसठ", "छियासठ": "छाछठ", "इकहत्तर": "एकहत्तर", "इक्यासी": "एकासी",
+            "बयासी": "बेरासी", "अट्ठासी": "अठासी", "इक्यानवे": "एकानबे", "बानवे": "बानबे", "तिरानवे": "तिरानबे",
+            "चौरानवे": "चौरानबे", "पचानवे": "पंचानबे", "छियानवे": "छियानबे", "सत्तानवे": "संतानबे", "अट्ठानवे": "अंठानबे",
+            "निन्यानवे": "निनानबे", "सौ": "सै", "हज़ार": "हजार"
+        }
+    },
+    "hne": {
+        "base": "hi",
+        "words": {
+            "दो": "दू", "छः": "छै", "सोलह": "सोला", "अट्ठारह": "अठारा", "बाईस": "बाइस", "तेईस": "तेइस", "तिरेपन": "तिरपन",
+            "सत्तावन": "संतावन", "अट्ठावन": "अंठावन", "इकसठ": "एकसठ", "इकहत्तर": "एकहत्तर", "इक्यानवे": "इक्यानबे", "बानवे": "बानबे",
+            "तिरानवे": "तिरानबे", "चौरानवे": "चौरानबे", "पचानवे": "पंचानबे", "छियानवे": "छियानबे", "सत्तानवे": "संतानबे",
+            "अट्ठानवे": "अंठानबे", "निन्यानवे": "निन्यानबे", "हज़ार": "हजार"
+        }
+    },
+    "mag": {"base": "hi", "words": {"दो": "दू", "छः": "छै", "ग्यारह": "एगारह", "अट्ठारह": "अठारह", "हज़ार": "हजार"}},
+    "mai": {
+        "base": "hi",
+        "words": {
+            "दो": "दू", "चार": "चारि", "छः": "छह", "ग्यारह": "एगारह", "पंद्रह": "पन्द्रह", "अट्ठारह": "अठारह", "उन्नीस": "उनैस",
+            "इक्कीस": "एकैस", "बाईस": "बाइस", "तेईस": "तेइस", "सत्ताईस": "सत्ताइस", "अट्ठाईस": "अट्ठाइस", "इकत्तीस": "एकतीस",
+            "साठ": "साठि", "सत्तर": "सत्तरि", "इकहत्तर": "एकहत्तर", "इक्यासी": "एकासी", "अट्ठासी": "अठासी", "सौ": "सय", "हज़ार": "हजार"
+        }
+    },
+    "ban": {
+        "base": "ban",
+        "numbers": {
+            0: "nol", 1: "besik", 2: "dua", 3: "telu", 4: "papat", 5: "lima", 6: "nem", 7: "pitu", 8: "kutus", 9: "sia",
+            10: "dasa", 11: "solas", 12: "roras", 13: "telulas", 14: "patbelas", 15: "limolas", 16: "nembelas", 17: "pitulas",
+            18: "plekutus", 19: "siangolas", 20: "duang dasa", 21: "selikur", 22: "dualikur", 23: "telulikur", 24: "patlikur",
+            25: "selae", 26: "nemlikur", 27: "pitulikur", 28: "ululikur", 29: "sangalikur", 30: "# dasa[ >]", 50: "seket[ >]",
+            60: "# dasa[ >]", 100: "satus[ >]", 200: "satak[ >]", 300: "# atus[ >]", 400: "samas[ >]", 500: "# atus[ >]",
+            600: "telung atak[ >]", 700: "# atus[ >]", 800: "domas[ >]", 900: "# atus[ >]", 1000: "siu[ >]", 2000: "# tali[ >]",
+            1000000: "ayuta[ >]", 2000000: "# yuta[ >]", 1000000000: "amiliar[ >]", 2000000000: "# miliar[ >]"
+        },
+        "counts": {
+            2: "duang", 3: "telung", 4: "petang", 5: "limang", 6: "nem", 7: "pitung", 8: "ulung", 9: "sangang", 10: "="
+        },
+        "ordinals": {0: "kaping =", 1: "kaping siki", 2: "kaping kalih", 3: "kaping tiga", 4: "kaping pat", 5: "kaping ="},
+        "point": "koma"
+    },
+    "bis": {
+        "numbers": {
+            0: "siro", 1: "wan", 2: "tu", 3: "tri", 4: "fo", 5: "faef", 6: "sikis", 7: "seven", 8: "eit", 9: "naen", 10: "ten",
+            11: "leven", 12: "twelef", 13: "tetin", 14: "fotin", 15: "fiftin", 16: "sikistin", 17: "seventin", 18: "eitin",
+            19: "naentin", 20: "twante[>]", 30: "teti[>]", 40: "foti[>]", 50: "fifti[>]", 60: "sikisti[>]", 70: "seventi[>]",
+            80: "eiti[>]", 90: "naenti[>]", 100: "< handred[ >]", 1000: "< taosen[ >]", 1000000: "< milian[ >]"
+        },
+        "point": "poen"
+    },
+    "ceb": {
+        "base": "ceb",
+        "numbers": {
+            0: "siro", 1: "usa", 2: "duha", 3: "tulo", 4: "upat", 5: "lima", 6: "unom", 7: "pito", 8: "walo", 9: "siyam",
+            10: "napulo[g >]", 20: "kawha[ag >|an]", 30: "katlo[ag >|an]", 40: "kap-at[ag >|an]", 50: "kalim-a[g >|n]",
+            60: "kan-um[ag >|an]", 70: "kapito[ag >|an]", 80: "kawalo[ag >|an]", 90: "kasiyam[ag >|an]",
+            100: "< ka gatos[ &]", 1000: "< ka libo[ &]", 1000000: "< ka milyon[ &]"
+        },
+        "rests": {1: "ug =", 100: "="},
+        "point": "puntos"
+    },
+    "chv": {
+        "numbers": {
+            0: "ноль", 1: "пӗрре", 2: "иккӗ", 3: "виҫҫӗ", 4: "тӑваттӑ", 5: "пиллӗк", 6: "улттӑ", 7: "ҫиччӗ", 8: "саккӑр",
+            9: "тӑххӑр", 10: "вун[&|нӑ]", 20: "ҫирӗм[ &]", 30: "вӑтӑр[ &]", 40: "хӗрӗх[ &]", 50: "аллӑ[ &]", 60: "утмӑл[ &]",
+            70: "ҫитмӗл[ &]", 80: "сакӑрвун[ &|нӑ]", 90: "тӑхӑрвун[ &|нӑ]", 100: "ҫӗр[ &]", 200: "икҫӗр[ &]", 300: "виҫҫӗр[ &]",
+            400: "тӑватҫӗр[ &]", 500: "пилӗкҫӗр[ &]", 600: "ултҫӗр[ &]", 700: "ҫичҫӗр[ &]", 800: "сакӑрҫӗр[ &]",
+            900: "тӑхӑрҫӗр[ &]", 1000: "пин[ те &]", 2000: "# пин[ те &]", 1000000: "# миллион[ те &]"
+        },
+        "counts": {
+            1: "пӗр", 2: "икӗ", 3: "виҫӗ", 4: "тӑватӑ", 5: "пилӗк", 6: "ултӑ", 7: "ҫичӗ", 8: "сакӑр", 9: "тӑхӑр",
+            10: "вун[>|ӑ]", 20: "="
+        },
+        "rests": {1: "пӗр", 2: "="}
+    },
+    "ckb": {
+        "base": "ckb",
+        "numbers": {
+            0: "سفر", 1: "یەک", 2: "دوو", 3: "سێ", 4: "چوار", 5: "پێنج", 6: "شەش", 7: "حەوت", 8: "هەشت", 9: "نۆ", 10: "دە",
+            11: "یانزە", 12: "دوانزە", 13: "سیانزە", 14: "چواردە", 15: "پانزە", 16: "شانزە", 17: "حەڤدە", 18: "هەژدە", 19: "نۆزدە",
+            20: "بیست[ و >]", 30: "سی[ و >]", 40: "چل[ و >]", 50: "پەنجا[ و >]", 60: "شەست[ و >]", 70: "حەفتا[ و >]",
+            80: "هەشتا[ و >]", 90: "نەوەد[ و >]", 100: "سەد[ و >]", 200: "< سەد[ و >]", 1000: "هەزار[ و >]", 2000: "< هەزار[ و >]",
+            1000000: "< ملیۆن[ و >]", 1000000000: "< ملیار[ و >]"
+        },
+        "ordinals": {0: "=ەم"},
+        "sandhi": [(r"(?<=[اەۆیێ])ەم\b", "یەم")],
+        "point": "خاڵ"
+    },
+    "cnh": {
+        "base": "cnh",
+        "numbers": {
+            0: "zero", 1: "pakhat", 2: "pahnih", 3: "pathum", 4: "pali", 5: "panga", 6: "paruk", 7: "pasarih", 8: "pariat",
+            9: "pakua", 10: "pahra", 11: "hleikhat", 12: "hleihnih", 13: "hleithum", 14: "hleili", 15: "hleinga", 16: "hleiruk",
+            17: "hleisarih", 18: "hleiriat", 19: "hleikua", 20: "[kul le &|pakul]", 30: "sawmthum[ le >]", 40: "sawmli[ le >]",
+            50: "sawmnga[ le >]", 60: "sawmruk[ le >]", 70: "sawmsarih[ le >]", 80: "sawmriat[ le >]", 90: "sawmkua[ le >]",
+            100: "za#[ le >]", 1000: "thong#[ le >]", 20000: "thong kul[ le >]", 30000: "thong sawmthum[ le >]",
+            40000: "thong sawmli[ le >]", 50000: "thong sawmnga[ le >]", 60000: "thong sawmruk[ le >]",
+            70000: "thong sawmsarih[ le >]", 80000: "thong sawmriat[ le >]", 90000: "thong sawmkua[ le >]",
+            100000: "tingkhat[ le >]", 200000: "tinghnih[ le >]", 300000: "tingthum[ le >]", 400000: "tingli[ le >]",
+            500000: "tingnga[ le >]", 600000: "tingruk[ le >]", 700000: "tingsarih[ le >]", 800000: "tingriat[ le >]",
+            900000: "tingkua[ le >]", 1000000: "million <[ le >]", 1000000000: "billion <[ le >]"
+        },
+        "counts": {
+            1: "khat", 2: "hnih", 3: "thum", 4: "li", 5: "nga", 6: "ruk", 7: "sarih", 8: "riat", 9: "kua", 10: "hra", 11: " ="
+        },
+        "rests": {1: "khat", 2: "hnih", 3: "thum", 4: "li", 5: "nga", 6: "ruk", 7: "sarih", 8: "riat", 9: "kua"},
+        "ordinals": {0: "=nak"},
+        "point": "point"
+    },
+    "cor": {
+        "numbers": {
+            0: "mann", 1: "onan", 2: "dew", 3: "tri", 4: "peswar", 5: "pymp", 6: "hwegh", 7: "seyth", 8: "eth", 9: "naw",
+            10: "deg", 11: "unnek", 12: "dewdhek", 13: "tredhek", 14: "peswardhek", 15: "pymthek", 16: "hwetek", 17: "seytek",
+            18: "etek", 19: "nownsek", 20: "[> warn ]ugens", 40: "[> ha ]dew ugens", 60: "[> ha ]tri ugens",
+            80: "[> ha ]peswar ugens", 100: "kans[ &]", 200: "< kans[ &]", 300: "tri hans[ &]", 400: "< kans[ &]",
+            1000: "mil[ &]", 2000: "diw vil[ &]", 3000: "# mil[ &]", 1000000: "# milyon[ &]"
+        },
+        "counts": {1: "unn", 2: "=", 3: "teyr", 4: "peder", 5: "="},
+        "rests": {1: "ha =", 21: "="},
+        "sandhi": [(r"\bha(?= [aeiou])", "hag")],
+        "point": "poynt"
+    },
+    "dzo": {
+        "numbers": {
+            0: "ཀླད་ཀོར", 1: "གཅིག", 2: "གཉིས", 3: "གསུམ", 4: "བཞི", 5: "ལྔ", 6: "དྲུག", 7: "བདུན", 8: "བརྒྱད", 9: "དགུ",
+            10: "བཅུ་[>|ཐམ]", 15: "བཅོ་ལྔ", 16: "བཅུ་དྲུག", 17: "བཅུ་བདུན", 18: "བཅོ་བརྒྱད", 19: "བཅུ་དགུ", 20: "[ཉེར་>|ཉི་ཤུ]",
+            30: "[སོ་>|སུམ་ཅུ]", 40: "[ཞེ་>|བཞི་བཅུ]", 50: "[ང་>|ལྔ་བཅུ]", 60: "[རེ་>|དྲུག་ཅུ]", 70: "[དོན་>|བདུན་ཅུ]",
+            80: "[གྱ་>|བརྒྱད་ཅུ]", 90: "[གོ་>|དགུ་བཅུ]", 100: "བརྒྱ[་དང་>]", 200: "#་བརྒྱ[་>]", 1000: "#་སྟོང[་>]"
+        },
+        "counts": {1: "ཆིག", 2: "ཉིས", 3: "སུམ", 4: "="},
+        "max": 9999
+    },
+    "fil": {
+        "base": "fil",
+        "numbers": {
+            0: "sero", 1: "isa", 2: "dalawa", 3: "tatlo", 4: "apat", 5: "lima", 6: "anim", 7: "pito", 8: "walo", 9: "siyam",
+            10: "sampu", 11: "labing-isa", 12: "labindalawa", 13: "labintatlo", 14: "labing-apat", 15: "labinlima",
+            16: "labing-anim", 17: "labimpito", 18: "labingwalo", 19: "labinsiyam", 20: "dalawampu['t >]", 30: "tatlumpu['t >]",
+            40: "apatnapu['t >]", 50: "limampu['t >]", 60: "animnapu['t >]", 70: "pitumpu['t >]", 80: "walumpu['t >]",
+            90: "siyamnapu['t >]", 100: "< daan[ at >]", 1000: "< libo[ &]", 1000000: "< milyon[ &]", 1000000000: "< bilyon[ &]",
+            1000000000000: "< trilyon[ &]"
+        },
+        "rests": {1: "at =", 100: "="},
+        "ordinals": {0: "ika-=", 1: "ika-una", 2: "ikalawa", 3: "ikatlo", 4: "ika-="},
+        # the linker between a number and what it counts: isang libo, apat na libo, isang daang libo
+        "sandhi": [
+            (r"(?<=[aeiou])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)(?:n?g)?\b)", "ng"),
+            (r"(?<=n)(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)(?:n?g)?\b)", "g"),
+            (r"(?<=[mt])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)(?:n?g)?\b)", " na"),
+            (r"\bna daan(?=g?\b)", "na raan")
+        ],
+        "point": "punto"
+    },
+    "fry": {
+        "numbers": {
+            0: "nul", 1: "ien", 2: "twa", 3: "trije", 4: "fjouwer", 5: "fiif", 6: "seis", 7: "sân", 8: "acht", 9: "njoggen",
+            10: "tsien", 11: "alve", 12: "tolve", 13: "trettjin", 14: "fjirtjin", 15: "fyftjin", 16: "sechtjin", 17: "santjin",
+            18: "achttjin", 19: "njoggentjin", 20: "[>en]tweintich", 30: "[>en]tritich", 40: "[>en]fjirtich",
+            50: "[>en]fyftich", 60: "[>en]sechtich", 70: "[>en]santich", 80: "[>en]tachtich", 90: "[>en]njoggentich",
+            100: "hûndert[>]", 200: "<hûndert[>]", 1000: "tûzen[ >]", 2000: "<tûzen[ >]", 1000000: "< miljoen[ >]",
+            1000000000: "< miljard[ >]"
+        },
+        "point": "komma"
+    },
+    "gle": {
+        "numbers": {
+            0: "a náid", 1: "a haon", 2: "a dó", 3: "a trí", 4: "a ceathair", 5: "a cúig", 6: "a sé", 7: "a seacht", 8: "a hocht",
+            9: "a naoi", 10: "a deich", 11: "a haon déag", 12: "a dó dhéag", 13: "a trí déag", 14: "a ceathair déag",
+            15: "a cúig déag", 16: "a sé déag", 17: "a seacht déag", 18: "a hocht déag", 19: "a naoi déag", 20: "fiche[ >]",
+            30: "tríocha[ >]", 40: "daichead[ >]", 50: "caoga[ >]", 60: "seasca[ >]", 70: "seachtó[ >]", 80: "ochtó[ >]",
+            90: "nócha[ >]", 100: "céad[ >]", 200: "# chéad[ >]", 700: "# gcéad[ >]", 1000: "míle[ >]", 2000: "# mhíle[ >]",
+            7000: "# míle[ >]",
+            11000: "aon mhíle dhéag[ >]", 12000: "dhá mhíle dhéag[ >]", 13000: "trí mhíle dhéag[ >]",
+            14000: "ceithre mhíle dhéag[ >]", 15000: "cúig mhíle dhéag[ >]", 16000: "sé mhíle dhéag[ >]",
+            17000: "seacht míle dhéag[ >]", 18000: "ocht míle dhéag[ >]", 19000: "naoi míle dhéag[ >]", 20000: "# míle[ >]",
+            1000000: "milliún[ >]", 2000000: "# mhilliún[ >]", 7000000: "# milliún[ >]"
+        },
+        "counts": {
+            1: "aon", 2: "dhá", 3: "trí", 4: "ceithre", 5: "cúig", 6: "sé", 7: "seacht", 8: "ocht", 9: "naoi", 10: "deich", 11: "="
+        },
+        "point": "pointe"
+    },
+    "glv": {
+        "numbers": {
+            0: "neunhee", 1: "nane", 2: "jees", 3: "tree", 4: "kiare", 5: "queig", 6: "shey", 7: "shiaght", 8: "hoght", 9: "nuy",
+            10: "jeih", 11: "nane-jeig", 12: "daa-yeig", 13: "tree-jeig", 14: "kiare-jeig", 15: "queig-jeig", 16: "shey-jeig",
+            17: "shiaght-jeig", 18: "hoght-jeig", 19: "nuy-jeig", 20: "[> as ]feed", 40: "[> as ]daeed", 60: "tree feed[ as >]",
+            80: "kiare feed[ as >]", 100: "keead[ as >]", 200: "# cheead[ as >]", 1000: "thousane[ as >]",
+            2000: "daa housane[ as >]", 3000: "# thousane[ as >]", 1000000: "# millioon[ as >]"
+        },
+        "counts": {1: "un", 2: "daa", 3: "="},
+        "point": "point"
+    },
+    "haw": {
+        "base": "haw",
+        "numbers": {
+            0: "ʻole", 1: "ʻekahi", 2: "ʻelua", 3: "ʻekolu", 4: "ʻehā", 5: "ʻelima", 6: "ʻeono", 7: "ʻehiku", 8: "ʻewalu",
+            9: "ʻeiwa", 10: "ʻumi[kūmā>]", 20: "iwakālua[kūmā>]", 30: "kanakolu[kūmā>]", 40: "kanahā[kūmā>]",
+            50: "kanalima[kūmā>]", 60: "kanaono[kūmā>]", 70: "kanahiku[kūmā>]", 80: "kanawalu[kūmā>]", 90: "kanaiwa[kūmā>]",
+            100: "# haneli[ >]", 1000: "# kaukani[ >]", 1000000: "# miliona[ >]", 1000000000: "# biliona[ >]"
+        },
+        "counts": {1: "hoʻokahi", 2: "="},
+        "sandhi": [(r"kūmāʻe", "kūmā")],
+        "point": "kiko"
+    },
+    "ibo": {
+        "numbers": {
+            0: "efu", 1: "otu", 2: "abụọ", 3: "atọ", 4: "anọ", 5: "ise", 6: "isii", 7: "asaa", 8: "asatọ", 9: "itoolu",
+            10: "iri[ na >]", 20: "iri <[ na >]", 100: "otu narị[ na >]", 200: "narị <[ na >]", 1000: "otu puku[ na >]",
+            2000: "puku <[ na >]", 1000000: "otu nde[ na >]", 2000000: "nde <[ na >]"
+        },
+        "point": "ntụpọ"
+    },
+    "ilo": {
+        "numbers": {
+            0: "sero", 1: "maysa", 2: "dua", 3: "tallo", 4: "uppat", 5: "lima", 6: "innem", 7: "pito", 8: "walo", 9: "siam",
+            10: "sangapulo[ &]", 20: "duapulo[ &]", 30: "tallopulo[ &]", 40: "uppat a pulo[ &]", 50: "limapulo[ &]",
+            60: "innem a pulo[ &]", 70: "pitopulo[ &]", 80: "walopulo[ &]", 90: "siam a pulo[ &]", 100: "sangagasut[ &]",
+            200: "# gasut[ &]", 1000: "sangaribu[ &]", 2000: "# ribu[ &]", 1000000: "< a riwriw[ &]"
+        },
+        "counts": {2: "=", 4: "= a", 5: "=", 6: "= a", 7: "=", 9: "= a"},
+        "rests": {1: "ket =", 10: "="},
+        "point": "punto"
+    },
+    "ina": {
+        "numbers": {
+            0: "zero", 1: "un", 2: "duo", 3: "tres", 4: "quatro", 5: "cinque", 6: "sex", 7: "septe", 8: "octo", 9: "novem",
+            10: "dece[->]", 20: "vinti[->]", 30: "trenta[->]", 40: "quaranta[->]", 50: "cinquanta[->]", 60: "sexanta[->]",
+            70: "septanta[->]", 80: "octanta[->]", 90: "novanta[->]", 100: "cento[ >]", 200: "< centos[ >]", 1000: "mille[ >]",
+            2000: "< milles[ >]", 1000000: "un million[ >]", 2000000: "< milliones[ >]", 1000000000: "un milliardo[ >]",
+            2000000000: "< milliardos[ >]"
+        },
+        "point": "puncto"
+    },
+    "jav": {
+        "base": "jv",
+        "numbers": {
+            0: "nol", 1: "siji", 2: "loro", 3: "telu", 4: "papat", 5: "lima", 6: "enem", 7: "pitu", 8: "wolu", 9: "sanga",
+            10: "sepuluh", 11: "sewelas", 12: "rolas", 13: "telulas", 14: "patbelas", 15: "limalas", 16: "nembelas",
+            17: "pitulas", 18: "wolulas", 19: "sangalas", 20: "rong puluh", 21: "selikur", 22: "rolikur", 23: "telulikur",
+            24: "patlikur", 25: "selawé", 26: "nemlikur", 27: "pitulikur", 28: "wolulikur", 29: "sangalikur",
+            30: "# puluh[ >]", 50: "sèket[ >]", 60: "sewidak[ >]", 70: "# puluh[ >]", 100: "satus[ >]", 200: "# atus[ >]",
+            1000: "sèwu[ >]", 2000: "# èwu[ >]", 1000000: "sayuta[ >]", 2000000: "# yuta[ >]",
+            1000000000: "samilyar[ >]", 2000000000: "# milyar[ >]", 1000000000000: "sak triliun[ >]", 2000000000000: "# triliun[ >]"
+        },
+        "counts": {
+            2: "rong", 3: "telung", 4: "patang", 5: "limang", 6: "nem", 7: "pitung", 8: "wolung", 9: "sangang", 10: "="
+        },
+        "ordinals": {0: "kaping =", 1: "kapisan", 2: "kapindho", 3: "ka=", 11: "kaping ="},
+        "point": "koma"
+    },
+    "lus": {
+        "base": "lus",
+        "numbers": {
+            0: "zero", 1: "pakhat", 2: "pahnih", 3: "pathum", 4: "pali", 5: "panga", 6: "paruk", 7: "pasarih", 8: "pariat",
+            9: "pakua", 10: "sawm[>]", 20: "sawmhnih[ >]", 30: "sawmthum[ >]", 40: "sawmli[ >]", 50: "sawmnga[ >]",
+            60: "sawmruk[ >]", 70: "sawmsarih[ >]", 80: "sawmriat[ >]", 90: "sawmkua[ >]", 100: "za[ &]", 200: "za#[ &]",
+            1000: "sang#[ &]", 10000: "singkhat[ &]", 20000: "singhnih[ &]", 30000: "singthum[ &]", 40000: "singli[ &]",
+            50000: "singnga[ &]", 60000: "singruk[ &]", 70000: "singsarih[ &]", 80000: "singriat[ &]", 90000: "singkua[ &]",
+            100000: "nuai khat[ &]", 200000: "nuai hnih[ &]", 300000: "nuai thum[ &]", 400000: "nuai li[ &]",
+            500000: "nuai nga[ &]", 600000: "nuai ruk[ &]", 700000: "nuai sarih[ &]", 800000: "nuai riat[ &]",
+            900000: "nuai kua[ &]", 1000000: "maktaduai #[ &]", 1000000000: "tluklehdingawn #[ &]"
+        },
+        "counts": {
+            1: "khat", 2: "hnih", 3: "thum", 4: "li", 5: "nga", 6: "ruk", 7: "sarih", 8: "riat", 9: "kua", 10: "="
+        },
+        "rests": {1: "leh =", 10: "="},
+        "ordinals": {0: "=na"},
+        "point": "point"
+    },
+    "nya": {
+        "numbers": {
+            0: "ziro", 1: "chimodzi", 2: "ziwiri", 3: "zitatu", 4: "zinayi", 5: "zisanu[ ndi >]", 10: "khumi[ ndi >]",
+            20: "makumi #[ ndi >]", 60: "makumi #[ mphambu >]", 100: "zana[ &]", 200: "mazana #[ &]", 1000: "chikwi[ &]",
+            2000: "zikwi <[ &]", 5000: "zikwi zisanu[ mphambu >]", 6000: "zikwi <[ &]", 1000000: "miliyoni imodzi[ &]",
+            2000000: "miliyoni <[ &]"
+        },
+        "counts": {1: "limodzi", 2: "awiri", 3: "atatu", 4: "anayi", 5: "asanu[ ndi >]"},
+        "rests": {1: "ndi =", 20: "="},
+        "point": "point"
+    },
+    "pap": {
+        "base": "pap",
+        "numbers": {
+            0: "sero", 1: "un", 2: "dos", 3: "tres", 4: "kuater", 5: "sinku", 6: "seis", 7: "shete", 8: "ocho", 9: "nuebe",
+            10: "dies[>]", 20: "binti[>]", 30: "trinta[ i >]", 40: "kuarenta[ i >]", 50: "sinkuenta[ i >]", 60: "sesenta[ i >]",
+            70: "setenta[ i >]", 80: "ochenta[ i >]", 90: "nobenta[ i >]", 100: "shen[ i >]", 200: "< shen[ i >]",
+            1000: "mil[ &]", 2000: "< mil[ &]", 1000000: "< miyon[ &]", 1000000000: "< biyon[ &]"
+        },
+        "rests": {1: "i =", 10: "="},
+        "point": "punto"
+    },
+    "smo": {
+        "numbers": {
+            0: "selo", 1: "tasi", 2: "lua", 3: "tolu", 4: "fā", 5: "lima", 6: "ono", 7: "fitu", 8: "valu", 9: "iva",
+            10: "sefulu[ ma le >]", 20: "< sefulu[ ma le >]", 100: "selau[ ma >]", 200: "< selau[ ma >]", 1000: "afe[ ma >]",
+            2000: "< afe[ ma >]", 1000000: "< miliona[ ma >]"
+        },
+        "point": "point"
+    },
+    "srd": {
+        "numbers": {
+            0: "zeru", 1: "unu", 2: "duos", 3: "tres", 4: "bator", 5: "chimbe", 6: "ses", 7: "sete", 8: "oto", 9: "noe",
+            10: "deghe", 11: "ùndighi", 12: "dòighi", 13: "trèighi", 14: "batòrdighi", 15: "bìndighi", 16: "sèighi",
+            17: "deghessete", 18: "degheoto", 19: "deghennoe", 20: "binti[>]", 30: "trinta[>]", 40: "baranta[>]",
+            50: "chimbanta[>]", 60: "sessanta[>]", 70: "setanta[>]", 80: "otanta[>]", 90: "noranta[>]", 100: "chentu[ &]",
+            200: "dughentos[ &]", 300: "treghentos[ &]", 400: "batorchentos[ &]", 500: "chimbighentos[ &]",
+            600: "seschentos[ &]", 700: "setighentos[ &]", 800: "otighentos[ &]", 900: "noighentos[ &]", 1000: "milli[ &]",
+            2000: "duamìgia[ &]", 3000: "tremìgia[ &]", 4000: "< mìgia[ &]", 1000000: "unu millione[ &]",
+            2000000: "< milliones[ &]"
+        },
+        "rests": {1: "e =", 20: "="},
+        "sandhi": [(r"[ai](?=unu\b)", ""), (r"\B(tr|s)es\b", r"\1ès")],
+        "point": "vìrgula"
+    },
+    "tpi": {
+        "numbers": {
+            0: "siro", 1: "wan", 2: "tu", 3: "tri", 4: "foa", 5: "faiv", 6: "sikis", 7: "seven", 8: "et", 9: "nain",
+            10: "[wanpela ]ten[ >]", 20: "tupela ten[ >]", 30: "tripela ten[ >]", 40: "fopela ten[ >]", 50: "faivpela ten[ >]",
+            60: "sikispela ten[ >]", 70: "sevenpela ten[ >]", 80: "etpela ten[ >]", 90: "nainpela ten[ >]",
+            100: "< handet[ >]", 1000: "< tausen[ >]", 1000000: "< milien[ >]"
+        },
+        "point": "poin"
+    },
+    "tsn": {
+        "numbers": {
+            0: "lefela", 1: "nngwe", 2: "pedi", 3: "tharo", 4: "nne", 5: "tlhano", 6: "thataro", 7: "supa", 8: "robedi",
+            9: "robongwe", 10: "lesome[ &]", 20: "masome a #[ &]", 100: "lekgolo[ &]", 200: "makgolo a #[ &]", 1000: "sekete[ &]",
+            2000: "dikete tse <[ &]", 10000: "dikete di le <[ &]", 1000000: "milione[ &]", 2000000: "milione tse <[ &]",
+            10000000: "milione di le <[ &]"
+        },
+        "counts": {
+            2: "mabedi", 3: "mararo", 4: "mane", 5: "matlhano", 6: "marataro", 7: "supa", 8: "ferabobedi", 9: "ferabongwe"
+        },
+        "rests": {
+            1: "le bongwe", 2: "le bobedi", 3: "le boraro", 4: "le bone", 5: "le botlhano", 6: "le borataro", 7: "le bosupa",
+            8: "le boferabobedi", 9: "le boferabongwe", 10: "le ="
+        },
+        "point": "point"
+    },
+    "tso": {
+        "numbers": {
+            0: "noto", 1: "n'we", 2: "mbirhi", 3: "nharhu", 4: "mune", 5: "ntlhanu", 6: "ntsevu", 7: "nkombo", 8: "nhungu",
+            9: "nkaye", 10: "khume[ >]", 20: "makume <[ >]", 100: "dzana[ >]", 200: "madzana <[ >]", 1000: "gidi[ >]",
+            2000: "magidi <[ >]", 1000000: "miliyoni[ >]", 2000000: "timiliyoni <[ >]"
+        },
+        "point": "point"
+    },
+    "twi": {
+        "numbers": {
+            0: "hwee", 1: "baako", 2: "mmienu", 3: "mmiɛnsa", 4: "nan", 5: "num", 6: "nsia", 7: "nson", 8: "nwɔtwe", 9: "nkron",
+            10: "du[>]", 20: "aduonu[ >]", 30: "aduasa[ >]", 40: "aduanan[ >]", 50: "aduonum[ >]", 60: "aduosia[ >]",
+            70: "aduoson[ >]", 80: "aduowɔtwe[ >]", 90: "aduokron[ >]", 100: "ɔha[ ne >]", 200: "ahanu[ ne >]",
+            300: "ahasa[ ne >]", 400: "ahanan[ ne >]", 500: "ahanum[ ne >]", 600: "ahansia[ ne >]", 700: "ahanson[ ne >]",
+            800: "ahanwɔtwe[ ne >]", 900: "ahankron[ ne >]", 1000: "apem[ &]", 2000: "mpem <[ &]", 1000000: "ɔpepem <[ &]"
+        },
+        "rests": {1: "ne =", 100: "="},
+        "point": "akyiri pɔ"
+    },
+    "uig": {
+        "numbers": {
+            0: "نۆل", 1: "بىر", 2: "ئىككى", 3: "ئۈچ", 4: "تۆت", 5: "بەش", 6: "ئالتە", 7: "يەتتە", 8: "سەككىز", 9: "توققۇز",
+            10: "ئون[ >]", 20: "يىگىرمە[ >]", 30: "ئوتتۇز[ >]", 40: "قىرىق[ >]", 50: "ئەللىك[ >]", 60: "ئاتمىش[ >]",
+            70: "يەتمىش[ >]", 80: "سەكسەن[ >]", 90: "توقسان[ >]", 100: "يۈز[ >]", 200: "< يۈز[ >]", 1000: "مىڭ[ >]",
+            2000: "< مىڭ[ >]", 1000000: "< مىليون[ >]", 1000000000: "< مىليارت[ >]"
+        },
+        "decimals": {1: "پۈتۈن ئوندىن", 2: "پۈتۈن يۈزدىن"},
+        "max": 999999999999
+    }
+}
+# the Javanese of Suriname counts as the one of Java
+language_num2words["jvn"] = language_num2words["jav"]
+# Filipino is the Tagalog of Manila
+language_num2words["tgl"] = language_num2words["fil"]
+
+# languages writing the ordinal mark before the number (jav abad ka-2, abad kaping 2): the 'prefix' (regex) and its number are
+# read as num2words to='ordinal' (kapindho), or only the numbers of 'spoken' as it says, the others being right as cardinals
+# (kaping 3 -> kaping telu)
+language_ordinal_prefixes = {
+    "ban": [{"prefix": r"kaping[ -]"}],
+    "fil": [
+        {"prefix": r"ika ?-? ?"},
+        {"prefix": r"pang-", "spoken": {1: "pang-una", 2: "pangalawa", 3: "pangatlo"}}
+    ],
+    "jav": [
+        {"prefix": r"k[ae]-"},
+        {"prefix": r"kaping[ -]", "spoken": {1: "kaping pisan", 2: "kaping pindho"}}
+    ]
+}
+language_ordinal_prefixes["jvn"] = language_ordinal_prefixes["jav"]
+language_ordinal_prefixes["tgl"] = language_ordinal_prefixes["fil"]
+
 # languages reading a number before a chapter word as an ordinal, roman (IV. Kapitel = viertes Kapitel,
 # IV. fejezet = negyedik fejezet, IV luku = neljäs luku) or in digits with a dot or a hyphen (4. Kapitel, 4-тарау). num2words gives the masculine ordinal, 'endings' turn it
 # into the gender of the chapter word listed in 'genders' (any other word keeps the masculine one).
@@ -1047,6 +1519,12 @@ language_ordinal_before = {
 # "apocope": a masculine singular ordinal ("apocope" entries, masculine articles) followed by a word not in
 # "not_before" nor a month takes "endings": spa el 1.º piso -> el primer piso, el 1° de mayo -> el primero de mayo
 language_ordinal_suffixes = {
+    "ckb": {
+        "suffixes": [
+            {"suffix": r"(?:ی|[هھ])?ەم"},
+            {"suffix": r"(?:ی|[هھ])?ەمین", "spoken": "{ordinal}ین"}
+        ]
+    },
     "fra": {
         "roman": True,
         "ignore_case": True,
