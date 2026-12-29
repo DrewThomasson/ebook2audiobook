@@ -735,27 +735,79 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
         except Exception as e:
             return legends['error_auto_download_failed'].format(e=e)
 
-    def _read_image(models:list[str])->str|None:
-        # the text of the image, a blank line between its blocks. None when tesseract returns nothing
-        if script in ('chinese', 'japanese', 'hangul'):
-            # word by word these models give single characters, only their text has the real spaces: 새들이 노래하는, not 새 들 이 노 래
-            return pytesseract.image_to_string(img, lang='+'.join(models))
-        data = pytesseract.image_to_data(img, lang='+'.join(models), output_type=pytesseract.Output.DATAFRAME)
-        if data is None or data.empty:
+    def _join_lines(left:str, right:str)->str:
+        if len(left) > 1 and left[-1] in '-\u00AD\u2010' and left[-2].isalpha():
+            # a word cut at the end of the line: Ge-|schichten. The hyphen of a name stays: Baden-|Baden
+            return (left[:-1] if right[0].islower() else left) + right
+        glued = script != 'hangul' and no_space_script_re.match(left[-1]) and no_space_script_re.match(right[0])
+        return f"{left}{'' if glued else ' '}{right}"
+
+    def _read_image(models:list[str])->list[str]|None:
+        # the paragraphs of the image, None when tesseract returns nothing. Its text has the real spaces, its word list has
+        # not (새 들 이 노 래) but gives the position of the lines, more reliable than its own blocks and paragraphs
+        txt, tsv = pytesseract.run_and_get_multiple_output(img, extensions=['txt', 'tsv'], lang='+'.join(models))
+        if not tsv.strip():
             return None
-        data = data.dropna(subset=['text'])
-        lines = []
-        last_block = None
-        for _, row in data.iterrows():
-            text = row['text'].strip()
-            if not text:
-                continue
-            block = row['block_num']
-            if last_block is not None and block != last_block:
-                lines.append('')  # blank line between blocks
-            lines.append(text)
-            last_block = block
-        return '\n'.join(lines)
+        texts = [line.strip() for line in txt.split('\n') if line.strip()]
+        is_rtl = sum(unicodedata.bidirectional(c) in ('R', 'AL') for c in txt) > sum(unicodedata.bidirectional(c) == 'L' for c in txt)
+        boxes = {}
+        for row in tsv.split('\n')[1:]:
+            cols = row.split('\t')
+            if len(cols) == 12 and cols[11].strip():
+                left, top, width, height = map(int, cols[6:10])
+                if is_rtl:
+                    left = -left - width
+                box = boxes.setdefault(tuple(cols[2:5]), dict(par=cols[2:4], left=left, top=top, right=left, bottom=top, first=width))
+                box['left'] = min(box['left'], left)
+                box['top'] = min(box['top'], top)
+                box['right'] = max(box['right'], left + width)
+                box['bottom'] = max(box['bottom'], top + height)
+        lines = list(boxes.values())
+        is_vertical = sum(line['bottom'] - line['top'] > line['right'] - line['left'] for line in lines) * 2 > len(lines)
+        if len(lines) != len(texts) or (is_vertical and script in ('chinese', 'japanese')):
+            # no position to rely on: the paragraphs as tesseract gives them
+            return [functools.reduce(_join_lines, [line.strip() for line in p.split('\n') if line.strip()]) for p in re.split(r'\n\s*\n', txt) if p.strip()]
+        # the distance to the line above when it is in the same column, the usual one is smaller than before a title or a paragraph apart
+        pitches = [0]
+        for prev, cur in zip(lines, lines[1:]):
+            pitch = cur['top'] - prev['top']
+            is_below = pitch * 2 > prev['bottom'] - prev['top'] and prev['left'] < cur['right'] and cur['left'] < prev['right']
+            pitches.append(pitch if is_below else 0)
+        pitch = sorted(filter(None, pitches))[sum(map(bool, pitches)) // 2] if any(pitches) else 0
+        columns = []
+        for i, cur in enumerate(lines):
+            height = max(line['bottom'] - line['top'] for line in lines[max(i-1, 0):i+1])
+            if 0 < pitches[i] < min(pitch * 1.4, height * 3):
+                columns[-1].append(i)
+            else:
+                columns.append([i])
+        is_new = [True] * len(lines)
+        for n, column in enumerate(columns):
+            for i in column:
+                prev, cur = lines[i-1], lines[i]
+                is_first = i == column[0]
+                # the text can go on at the top of the next column
+                if i == 0 or (is_first and not (cur['top'] < prev['top'] and cur['left'] > prev['right'])):
+                    continue
+                height = max(prev['bottom'] - prev['top'], cur['bottom'] - cur['top'])
+                margin = max(lines[k]['right'] for k in columns[n - is_first])
+                # a new title, verse or paragraph: its first word had room on the line before, or it is indented
+                has_room = margin - prev['right'] > cur['first'] + height
+                is_indented = not is_first and cur['left'] - prev['left'] > height / 2
+                is_ended = prev['par'] != cur['par'] and texts[i-1][-1] in punctuation_split_hard_set
+                is_new[i] = not texts[i][0].islower() and (has_room or is_indented or is_ended)
+            # the longest verses reach the margin like prose, but they all start with a capital letter
+            breaks = sum(is_new[i] for i in column[1:])
+            if all(texts[i][0].isupper() for i in column) and breaks * (2 if len(column) < 4 else len(column)) > len(column) - 1:
+                for i in column:
+                    is_new[i] = True
+        paragraphs = []
+        for text, new in zip(texts, is_new):
+            if new:
+                paragraphs.append(text)
+            else:
+                paragraphs[-1] = _join_lines(paragraphs[-1], text)
+        return paragraphs
 
     try:
         import pytesseract
@@ -773,9 +825,9 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
             if len(errors) == len(models):
                 return False, errors[0]
         try:
-            joined = _read_image(models)
+            merged_lines = _read_image(models)
             # Handle silent OCR failures (empty or None result)
-            if joined is None:
+            if merged_lines is None:
                 error = legends['error_tesseract_empty'].format(lang=lang)
                 return False, error
         except (pytesseract.TesseractError, Exception) as e:
@@ -785,8 +837,8 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
                 if error is not None:
                     return False, error
             try:
-                joined = _read_image(models)
-                if joined is None:
+                merged_lines = _read_image(models)
+                if merged_lines is None:
                     error = legends['error_tesseract_empty_after'].format(lang=lang)
                     return False, error
             except Exception as e:
@@ -797,27 +849,9 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
             # read again with the english model
             error = _get_traineddata('eng')
             if error is None:
-                joined = _read_image([*models, 'eng']) or joined
+                merged_lines = _read_image([*models, 'eng']) or merged_lines
             else:
                 print(error)
-        raw_lines = [l.strip() for l in joined.split('\n')]
-        # Normalize line breaks
-        merged_lines = []
-        buffer = ''
-        for i, line in enumerate(raw_lines):
-            if not line:
-                if buffer:
-                    merged_lines.append(buffer.strip())
-                    buffer = ''
-                continue
-            if buffer and not buffer.endswith(('.', '?', '!', ':')) and not line[0].isupper():
-                buffer += ' ' + line
-            else:
-                if buffer:
-                    merged_lines.append(buffer.strip())
-                buffer = line
-        if buffer:
-            merged_lines.append(buffer.strip())
         # Detect heading-like lines
         xhtml_parts = []
         debug_dump = []
@@ -2641,35 +2675,6 @@ def get_sentences(session_id:str, text:str)->list|None:
                 result.append(tail)
         return result
 
-    def _split_sentence_on_sml(sentence:str)->list[str]:
-        parts:list[str] = []
-        last = 0
-        i = 0
-        n = len(sentence)
-        while i < n:
-            m = SML_TAG_PATTERN.match(sentence, i)
-            if m:
-                if m.start() > last:
-                    parts.append(sentence[last:m.start()])
-                parts.append(m.group(0))
-                i = m.end()
-                last = i
-                continue
-            if ord(sentence[i]) >= _sml_escape_tag:
-                if i > last:
-                    parts.append(sentence[last:i])
-                j = i
-                while j < n and ord(sentence[j]) >= _sml_escape_tag:
-                    j += 1
-                parts.append(sentence[i:j])
-                i = j
-                last = i
-                continue
-            i += 1
-        if last < n:
-            parts.append(sentence[last:])
-        return parts
-
     def _strip_escaped_sml(s:str)->str:
         return ''.join(c for c in s if ord(c) < _sml_escape_tag)
 
@@ -2699,41 +2704,71 @@ def get_sentences(session_id:str, text:str)->list|None:
             DependencyError(e)
             return [text]
 
-    def _join_ideogramms(idg_list:list[str])->str:
-        # precompiled once at import (string patterns were re-looked-up on the regex cache per token)
-        if not hasattr(get_sentences, '_idg_start_latin'):
-            get_sentences._idg_start_latin = re.compile(r'[A-Za-z0-9]')
-            get_sentences._idg_start_nonlatin = re.compile(r'[^\x00-\x7F]')
-            get_sentences._idg_end_latin = re.compile(r'[A-Za-z0-9]$')
-            get_sentences._idg_end_nonlatin = re.compile(r'[^\x00-\x7F]$')
-        try:
-            buffer = ''
-            prev_latin = False
-            prev_nonlatin = False
-            for token in idg_list:
-                cur_starts_latin = bool(get_sentences._idg_start_latin.match(token))
-                cur_starts_nonlatin = bool(get_sentences._idg_start_nonlatin.match(token))
-                if buffer:
-                    sep = ' ' if (prev_latin and (cur_starts_latin or cur_starts_nonlatin)) or (prev_nonlatin and cur_starts_latin) else ''
-                    # a closing punctuation or an SML tag stays with its sentence, it was one of its own otherwise: ".[break]"
-                    is_start = any(c.isalnum() for c in token) or unicodedata.category(token[0]) in ('Ps', 'Pi')
-                    if is_start and len(buffer) + len(sep) + len(token.rstrip()) > max_chars and any(c.isalnum() for c in buffer):
-                        yield buffer.rstrip()
-                        buffer = ''
-                    else:
-                        buffer += sep
-                buffer += token
-                prev_latin = bool(get_sentences._idg_end_latin.search(token))
-                prev_nonlatin = bool(get_sentences._idg_end_nonlatin.search(token))
-            if buffer:
-                yield buffer.rstrip()
-        except Exception as e:
-            DependencyError(e)
-            if buffer:
-                yield buffer.rstrip()
+    def _get_ideogramms_sep(left:str, right:str)->str:
+        # a space only between a latin word and its neighbour
+        is_latin = [c.isascii() and c.isalnum() for c in (left[-1:], right[:1])]
+        return ' ' if all(is_latin) or (any(is_latin) and not (left[-1:] + right[:1]).isascii()) else ''
 
-    def _is_pure_escaped_sml(s:str)->bool:
-        return bool(s) and all(ord(c) >= _sml_escape_tag for c in s)
+    def _merge_sentences(left:str, right:str)->str:
+        sep = ' '
+        if lang in no_space_langs:
+            sep = _get_ideogramms_sep(next((c for c in reversed(left) if c.isalnum()), ''), next((c for c in right if c.isalnum()), ''))
+        return f'{left.rstrip()}{sep}{right.lstrip()}'
+
+    def _split_ideogramms(segments:list[tuple[str, str]])->list[str]:
+        # (token, separator, None when it depends on its neighbours, behind a space of the text)
+        tokens = []
+        for seg_type, seg_content in segments:
+            if seg_type == 'sml':
+                tokens.append((seg_content, None, False))
+                continue
+            for i, run in enumerate(latin_run_re.split(seg_content)):
+                is_latin = i % 2 == 1
+                for j, chunk in enumerate(run.split()):
+                    # the segmenters lose the spaces of a latin passage, its words are already known
+                    words = [chunk] if is_latin else [t.strip() for t in _segment_ideogramms(chunk) if t.strip()]
+                    for k, word in enumerate(words):
+                        for n, piece in enumerate(_force_split_segment(word)):
+                            sep = '' if n else ' ' if is_latin and j else None
+                            tokens.append((piece, sep, not is_latin and j > 0 and k == 0 and n == 0))
+        result = []
+        buffer = ''
+        # the places where the buffer can be cut: (rank, position), 3 = end of a sentence or SML tag, 2 = end of a quote,
+        # 1 = comma or space, 0 = word
+        cuts = []
+        for token, sep, is_spaced in tokens:
+            if not buffer:
+                sep = ''
+            elif sep is None:
+                sep = _get_ideogramms_sep(buffer, token)
+            # a closing punctuation or an SML tag stays with its sentence, it was one of its own otherwise: ".[break]"
+            is_start = any(c.isalnum() for c in token) or unicodedata.category(token[0]) in ('Ps', 'Pi')
+            if is_start and any(c.isalnum() for c in buffer) and unicodedata.category(buffer[-1]) not in ('Ps', 'Pi'):
+                end = buffer[-1]
+                if ord(end) >= _sml_escape_tag or end in _hard_punct_set:
+                    rank = 3
+                elif unicodedata.category(end) in ('Pe', 'Pf') and buffer[-2:-1] in _hard_punct_set:
+                    # the sentence can go on: 「はい。」と彼は答えた
+                    rank = 2
+                else:
+                    rank = 1 if is_spaced or end in _soft_punct_set else 0
+                cuts.append((rank, len(buffer)))
+            # a sentence is cut only when it is longer than merge_ceiling, max_chars is for adding the next one to it
+            while cuts and len(buffer) + len(sep) + len(token) > (max_chars if is_start and max(cuts)[0] == 3 else merge_ceiling):
+                _, pos = max(cuts, key=lambda cut: (cut[0], cut[1] <= max_chars, cut[1]))
+                result.append(buffer[:pos].rstrip())
+                rest = buffer[pos:].lstrip()
+                shift = len(buffer) - len(rest)
+                cuts = [(rank, cut - shift) for rank, cut in cuts if cut > pos]
+                buffer = rest
+                if not buffer:
+                    sep = ''
+            buffer += sep + token
+        if any(c.isalnum() for c in buffer):
+            result.append(buffer.rstrip())
+        elif result:
+            result[-1] += buffer.rstrip()
+        return result
 
     def _strip_leading_noise(s:str)->str:
         i = 0
@@ -2801,6 +2836,11 @@ def get_sentences(session_id:str, text:str)->list|None:
             lang = session['translate']
         tts_engine = session['tts_engine']
         max_chars = int(language_mapping[lang]['max_chars'] / 2)
+        # max_chars + overhead of max_chars/2, capped by the sentence edit limit: a merge up to max_chars * 1.5
+        # (lang max_chars / 1.33) went past it, and that sentence could not be saved back even unchanged
+        merge_ceiling = min(max_chars + max_chars // 2, get_sentence_max_chars(lang))
+        # the languages written without spaces between words. Not korean: its own spaces were lost, "오늘은 하늘이" -> "오늘은하늘이"
+        no_space_langs = ['zho', 'jpn', 'tha', 'lao', 'mya', 'khm']
         text, sml_blocks = escape_sml(text)
         assert not SML_TAG_PATTERN.search(text)
         if session['is_gui_process']:
@@ -2831,6 +2871,10 @@ def get_sentences(session_id:str, text:str)->list|None:
         final_list = []
         buffer = []
         current_len = 0
+        if lang in no_space_langs:
+            # only their segmenters know where a word ends
+            final_list = _split_ideogramms(segments)
+            segments = []
         for seg_type, seg_content in segments:
             if seg_type == 'sml':
                 buffer.append(seg_content)
@@ -2912,9 +2956,6 @@ def get_sentences(session_id:str, text:str)->list|None:
         # Merge orphan-short sentences. A sentence below max_chars/2 is "too short";
         # absorb it into the previous (preferred) or next sentence when that fits.
         merge_threshold = max_chars // 2
-        # max_chars + overhead of max_chars/2, capped by the sentence edit limit: a merge up to max_chars * 1.5
-        # (lang max_chars / 1.33) went past it, and that sentence could not be saved back even unchanged
-        merge_ceiling   = min(max_chars + max_chars // 2, get_sentence_max_chars(lang))
         merged_list = []
         i = 0
         n = len(final_list)
@@ -2932,39 +2973,19 @@ def get_sentences(session_id:str, text:str)->list|None:
                 if merged_list:
                     prev = merged_list[-1]
                     if _clean_len(prev) + 1 + cur_len <= merge_ceiling:
-                        merged_list[-1] = prev.rstrip() + ' ' + cur.lstrip()
+                        merged_list[-1] = _merge_sentences(prev, cur)
                         i += 1
                         continue
                 # 2) otherwise try to glue it onto the next sentence
                 if i + 1 < n:
                     nxt = final_list[i + 1].strip()
                     if cur_len + 1 + _clean_len(nxt) <= merge_ceiling:
-                        merged_list.append(cur.rstrip() + ' ' + nxt.lstrip())
+                        merged_list.append(_merge_sentences(cur, nxt))
                         i += 2
                         continue
             merged_list.append(cur)
             i += 1
         final_list = merged_list
-        # the languages written without spaces between words. Not korean: its own spaces were lost, "오늘은 하늘이" -> "오늘은하늘이"
-        if lang in ['zho', 'jpn', 'tha', 'lao', 'mya', 'khm']:
-            result = []
-            for s in final_list:
-                # the space parts a latin sentence from the next one
-                parts = _split_sentence_on_sml(f'{s} ')
-                for part in parts:
-                    part = part.lstrip()
-                    if not part:
-                        continue
-                    if _is_pure_escaped_sml(part) or SML_TAG_PATTERN.fullmatch(part):
-                        result.append(part)
-                        continue
-                    # a latin passage is one token: the segmenters lose its spaces, and it is already within the length limit
-                    for i, run in enumerate(latin_run_re.split(part)):
-                        if i % 2:
-                            result.append(run)
-                        elif run.strip():
-                            result.extend([t for t in _segment_ideogramms(run) if t.strip()])
-            return [restore_sml(s, sml_blocks) for s in _join_ideogramms(result)]
         if final_list:
             final_list = [restore_sml(s, sml_blocks) for s in final_list]
         return final_list
