@@ -34,12 +34,12 @@ from .conf import (
 
 from .conf_lang import (
     abbreviations_mapping, chapter_word_mapping, chapter_name_mapping, default_language_code, language_separator,
-    roman_numbers_tuples, roman_lookalikes, language_ordinal_before, language_ordinal_suffixes, emojis_list, install_info, session_info, ipa_mapping, language_mapping,
+    roman_numbers_tuples, roman_lookalikes, language_ordinal_before, language_ordinal_prefixes, language_ordinal_suffixes, emojis_list, install_info, session_info, ipa_mapping, language_mapping,
     language_math_phonemes, language_clock, punctuation_list, 
     punctuation_list_set, punctuation_split_hard, punctuation_split_hard_set,
     punctuation_split_soft, punctuation_split_soft_set, punctuation_switch,
-    specialchars_mapping, chars_remove, year_to_decades_languages, acronym_as_word_languages, language_decimal_comma,
-    language_number_words, number_abbr_lookahead, language_number_suffixes, currency_symbols, script_legacy_codepages, language_legacy_codepages,
+    specialchars_mapping, chars_remove, year_to_decades_languages, acronym_as_word_languages, language_capital_words, language_decimal_comma, language_decimal_mixed,
+    language_num2words, language_number_words, number_abbr_lookahead, language_number_suffixes, currency_symbols, language_currency_letters, language_scale_words, script_legacy_codepages, language_legacy_codepages,
 )
 
 from .conf_models import (
@@ -77,12 +77,12 @@ __all__ = [
 
     # from conf_lang
     "abbreviations_mapping", "chapter_word_mapping", "chapter_name_mapping", "default_language_code", "language_separator",
-    "roman_numbers_tuples", "roman_lookalikes", "language_ordinal_before", "language_ordinal_suffixes", "emojis_list", "install_info", "session_info", "ipa_mapping", "language_mapping",
+    "roman_numbers_tuples", "roman_lookalikes", "language_ordinal_before", "language_ordinal_prefixes", "language_ordinal_suffixes", "emojis_list", "install_info", "session_info", "ipa_mapping", "language_mapping",
     "language_math_phonemes", "language_clock", "punctuation_list", 
     "punctuation_list_set", "punctuation_split_hard", "punctuation_split_hard_set",
     "punctuation_split_soft", "punctuation_split_soft_set", "punctuation_switch",
-    "specialchars_mapping", "chars_remove", "year_to_decades_languages", "acronym_as_word_languages", "language_decimal_comma",
-    "language_number_words", "number_abbr_lookahead", "language_number_suffixes", "currency_symbols", "script_legacy_codepages", "language_legacy_codepages",
+    "specialchars_mapping", "chars_remove", "year_to_decades_languages", "acronym_as_word_languages", "language_capital_words", "language_decimal_comma", "language_decimal_mixed",
+    "language_num2words", "language_number_words", "number_abbr_lookahead", "language_number_suffixes", "currency_symbols", "language_currency_letters", "language_scale_words", "script_legacy_codepages", "language_legacy_codepages",
     
     # from conf_models
     "TTS_ENGINES", "TTS_VOICE_CONVERSION", "TTS_SML", "SML_TAG_PATTERN", "IPA_REMAINING_PATTERN", "sml_escape_tag", "default_fine_tuned", "default_tts_engine",
