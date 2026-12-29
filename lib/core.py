@@ -2954,39 +2954,39 @@ def get_num2words_lang(lang:str, lang_iso1:str|None)->str:
 def num2words(number:Any, lang:str='en', **kwargs:Any)->str:
     # num2words2 for every language, the ones it does not know read as language_num2words tells
 
-    def _own_words(n:int)->str:
-        if n in rules.get('spoken', {}):
-            return rules['spoken'][n]
-        if n < 10:
-            return rules['ones'][n]
-        if n < 100:
-            tens, one = divmod(n, 10)
-            return rules['tens_before'][tens - 1] + rules['ones'][one] if one else rules['tens'][tens - 1]
-        scale = next(value for value in rules['scales'] if n >= value)
-        count, rest = divmod(n, scale)
-        before = '' if count == 1 and scale < rules['one_from'] else rules.get('counts', {}).get(count) or _own_words(count)
-        words = [before, rules['scales'][scale]]
-        if rest:
-            words += ['' if before else rules.get('and', ''), _own_words(rest)]
-        return rules['joint'].join(filter(None, words))
+    def _own_words(n:int, table:str='numbers')->str:
+        # the rule of the highest number up to n, see language_num2words
+        first = max(value for value in rules[table] if value <= n)
+        rule, zeros = rules[table][first], len(str(first)) - 1
+        # 200 counts the hundreds, 2000 and 20000 both the thousands
+        count, rest = divmod(n, 10 ** (zeros if zeros < 3 else zeros - zeros % 3)) if re.search(r'[<#]', rule) else (1, n - first)
+        rule = re.sub(r'\[([^|\]]*)\|?([^\]]*)\]', r'\1' if rest else r'\2', rule)
+        parts = {'<': (count, table), '#': (count, 'counts'), '>': (rest, table), '&': (rest, 'rests'), '=': (n, 'numbers')}
+        return re.sub(r'[<#>&=]', lambda m: _own_words(*parts[m.group(0)]), rule)
+
+    def _joined(words:str)->str:
+        for pattern, replacement in rules.get('sandhi', []):
+            words = re.sub(pattern, replacement, words)
+        return words
 
     rules = language_num2words.get(lang)
     if rules is None:
         return num2words2(number, lang=lang, **kwargs)
-    if 'base' in rules:
+    if 'numbers' not in rules or ('base' in rules and kwargs.get('to', 'cardinal') != 'cardinal'):
         words, own_words = num2words2(number, lang=rules['base'], **kwargs), rules.get('words', {})
-        return re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words)
+        words = re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words)
+        return words.translate(str.maketrans(*rules['letters'])) if 'letters' in rules else words
     if kwargs.get('to', 'cardinal') != 'cardinal':
         raise NotImplementedError(f"{lang}: {kwargs['to']}")
     if number < 0:
         raise OverflowError(number)
     whole, _, decimals = (f'{number:.12f}'.rstrip('0') if isinstance(number, float) else str(number)).partition('.')
-    words = [_own_words(int(whole))] if int(whole) <= rules['max'] else [rules['ones'][int(digit)] for digit in whole]
+    words = [_own_words(int(whole))] if int(whole) <= rules.get('max', int(whole)) else [_own_words(int(digit)) for digit in whole]
     if len(decimals) in rules.get('decimals', {}):
         words += [rules['decimals'][len(decimals)], _own_words(int(decimals))]
-    else:
-        words += [rules['ones'][int(digit)] for digit in decimals]
-    return ' '.join(words)
+    elif decimals:
+        words += [rules.get('point', ''), *(_own_words(int(digit)) for digit in decimals)]
+    return _joined(' '.join(filter(None, words)))
 
 def get_num2words_compat(lang_iso1:str)->bool:
     try:
