@@ -4339,13 +4339,36 @@ def _normalize_text_tables(lang:str)->tuple:
     word_before_pattern = re.compile(r"([\p{L}\p{N}][\p{L}\p{M}]*)(?:([-‑&])|['’]|\s+[\p{Ps}\p{Pi}\"']*)$")
     # a quote opening a sentence (Nicky K. "Thank you), not a nickname (William F. "Buffalo Bill" Cody)
     quote_next_pattern = re.compile(r'\s+["„\p{Pi}]{1,2}[\'’]?(?=\p{Lu})(?![^"\p{Pi}\p{Pf}]{1,30}["\p{Pi}\p{Pf}]\s+\p{Lu})')
-    # an author given with the surname first, alone (. Provine, William B.) or in a list (Skegg K, Doll R.)
+    # an author given with the surname first inside a paragraph, alone (. Provine, William B.) or in a list (Skegg K, Doll R.)
     author_before_pattern = re.compile(
         r"(?:(?:^|\p{Co}|(?:[;:&)\]•·*–—-]|(?<=[\p{L}\p{M}\p{N}]{2})\.)\s)\s*(\p{Lu}[\p{L}\p{M}'’-]+),\s+(\p{Lu}[\p{Ll}\p{M}]+\s+)?"
         r"|\p{Lu}[\p{L}\p{M}'’-]+\s+(?![IVX]+\b)\p{Lu}{1,3}\.?\s*,\s+(\p{Lu}[\p{L}\p{M}'’-]+)\s+)$"
     )
     # one more name after the first one of a list (Smith, J. Hill and B. Stone)
     name_list_pattern = re.compile(r',|\s+(?:&|\p{Ll}{1,3})\s+\p{Lu}\.')
+    # the authors starting an entry of a bibliography, after a number at times, the surname first with a comma (Dyer, Frederick
+    # H.; Fain, A. and Lukoschus, F. S.) or without one (Pevsner N, Hubbard E.), two of them for sure (not Group A, Group B)
+    entry_start = r"(?:^|[\p{Co}\n])\s*(?:[–—•*·-]\s*|\[?(?:\p{N}+|\p{Ll}[\p{Ll}\p{M}\s'’-]{1,40})[.\])]\s+)?"
+    surname = r"\p{Lu}[\p{L}\p{M}'’-]+"
+    # de Witte, Von Bergen, El Sohl, not In December, James V. Carmichael
+    particle = r'(?:[DdLl][aeiou]|[Dd]e[lnrs]|[Dd]os|[Vv][ao]n|[Tt]e[nr]|[AaEe]l|[Aa][fv]|[Zz]u|[Ii]bn|[Bb]in)'
+    initials = r'\p{Lu}\.(?:[\s-]?\p{Lu}\.)*'
+    comma_author = r'(?:' + particle + r'\s+){0,2}' + surname + r',\s+(?:\p{Lu}[\p{Ll}\p{M}-]+\s+){0,2}' + initials
+    space_initials = r'\s+(?:' + initials + r'|(?![IVX]\b|[IVXLCDM]{2,}\b)\p{Lu}{1,3}\b)'
+    author_separator = r'(?:\s*[,;/]\s*(?:(?:&|\p{Ll}{1,3})\s+)?|\s*&\s*|\s+\p{Ll}{1,3}\s+)'
+    entry_authors_pattern = re.compile(
+        entry_start + r'(?:(?P<commas>' + comma_author + author_separator + r')*(?P<comma>' + comma_author + r')'
+        r'|(?P<spaces>' + surname + space_initials + author_separator + r')*' + surname + r'\s+' + initials + r')'
+    )
+    comma_entry_pattern = re.compile(entry_start + comma_author)
+    space_entry_pattern = re.compile(entry_start + r'(?P<name>' + surname + r')' + space_initials + r'\s*[,;]\s*(?!(?P=name)\s)' + surname + space_initials)
+    entry_before_pattern = re.compile(r'(?r)[\p{Co}\n]')
+    # the title after them, not the rest of a name (Hedges, S. Blair, Angela; Davidson, H. R. Ellis (1964); Quinn, J. F. Jr.;
+    # Eldridge, J. David et al.)
+    entry_title_pattern = re.compile(
+        r'\s+(?:(?P<quote>["\'\p{Pi}]+)(?=\p{Lu})|\p{Lu}(?=\s)|(?![IVXLCDM]+\b)' + surname
+        + r'+(?!\s*(?:\((?!\p{Lu})|[.;)"\p{Pi}]|et\s+al\b|,(?!\s+\p{Ll}))))(?P<colon>\s*:)?'
+    )
     # a letter of a list (A. Paris B. London), the ones after a stop alone: not heat sinks—I. Boiling
     label_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}.])(\p{L})\.\s')
     label_alone_pattern = re.compile(r'(?:^|\p{Co}|\n|[^\p{L}\p{M}\p{N},\s—–-]\s)\s*(\p{L})\.\s')
@@ -4354,7 +4377,8 @@ def _normalize_text_tables(lang:str)->tuple:
             spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
             soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern, one_letter_after_pattern,
             lowercase_next_pattern, name_next_pattern, word_before_pattern, quote_next_pattern, author_before_pattern,
-            name_list_pattern, label_pattern, label_alone_pattern)
+            name_list_pattern, label_pattern, label_alone_pattern, entry_authors_pattern, comma_entry_pattern, space_entry_pattern,
+            entry_before_pattern, entry_title_pattern)
 
 def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None)->str:
 
@@ -4363,7 +4387,8 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
      specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern,
      one_letter_after_pattern, lowercase_next_pattern, name_next_pattern, word_before_pattern, quote_next_pattern,
-     author_before_pattern, name_list_pattern, label_pattern, label_alone_pattern) = _normalize_text_tables(lang)
+     author_before_pattern, name_list_pattern, label_pattern, label_alone_pattern, entry_authors_pattern, comma_entry_pattern,
+     space_entry_pattern, entry_before_pattern, entry_title_pattern) = _normalize_text_tables(lang)
     lowercase_words:set|None = None
     one_letter_words:set|None = None
 
@@ -4395,6 +4420,9 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
             return True
         if not first.isupper():
             return False
+        if (is_dotted or is_initials) and _is_entry_title(match.group(), source, match.start(), match.end()):
+            # A history of, not A & B, "A in quotes
+            return bool(rest) or not source[after.start(1) - 1].isspace() or _is_one_letter_word(first, source, after.end(), False)
         if not rest:
             return is_dotted and _is_one_letter_word(first, source, after.end(), is_initials)
         word = (first + rest).lower()
@@ -4446,6 +4474,37 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
             return level > 0 and is_lowercase_next
         # a label (A. Yes) asks for less than a letter inside a sentence (on E. Main Street)
         return level > (0 if before is None else 1) or name_next_pattern.match(source, after.end()) is None
+
+    def _is_entry_title(letter:str, source:str, start:int, end:int)->bool:
+        # the title of a bibliography entry, right after its authors (Rotter, J. B. Social Learning). A word starting sentences
+        # (However, the) is no surname without another entry close to it: not However, John F. Kennedy. One author without a
+        # comma asks for one written the same way or for one on each side: Dall W. H. Descriptions, not John C. White
+        title = entry_title_pattern.match(source, end)
+        if title is None:
+            return False
+        before = entry_before_pattern.search(source, max(0, start - 1500), start)
+        begin = before.start() if before is not None else 0
+        authors = entry_authors_pattern.fullmatch(source, begin, end)
+        if authors is None:
+            return False
+        is_comma = authors.group('comma') is not None
+        if authors.group('commas') or (is_comma and title.group('quote')) or (authors.group('spaces') and re.search('[,;&]', source[begin:start])):
+            return True
+        words = _get_sentence_words(source)
+        entries = [
+            [p.search(source, i, j) is not None for i, j in ((max(0, begin - 1500), begin), (end, end + 1500))]
+            for p in (comma_entry_pattern, space_entry_pattern)
+        ]
+        if is_comma:
+            name, _, first_names = authors.group('comma').rpartition(',')
+            if first_names.strip() == letter and letter in words:
+                # Socially, M. Rouher
+                return all(entries[0])
+            name = name.split()[-1]
+            return any(entries[0]) or (
+                name.lower() not in words and re.search(r'(?:^|[\p{Co}\n.!?])\s*' + name + r',\s+\p{Ll}', source) is None
+            )
+        return any(entries[1]) or (all(entries[0]) and not title.group('colon'))
 
     def _is_label(letter:str, source:str, start:int, end:int, is_alone:bool)->bool:
         # next to the letter before it or after it in the alphabet, or to both when it follows a word or they are far
