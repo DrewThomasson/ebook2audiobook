@@ -28,9 +28,9 @@ acronym_as_word_languages = ['spa', 'ita', 'por', 'cat', 'glg']
 # languages writing decimals with a comma and grouping thousands with a dot or a space (i.e. 1.234,5 or 1 234,5)
 language_decimal_comma = [
     'afr', 'arg', 'ast', 'aze', 'bak', 'bel', 'bos', 'bre', 'bul', 'cat', 'ces', 'chv', 'dan', 'deu', 'ell', 'epo',
-    'est', 'eus', 'fao', 'fin', 'fra', 'fry', 'glg', 'grc', 'hrv', 'hun', 'hye', 'ind', 'isl', 'ita', 'kat', 'kaz',
-    'kir', 'lav', 'lit', 'ltz', 'mkd', 'nld', 'nno', 'nob', 'nor', 'oci', 'pol', 'por', 'ron', 'rus', 'slk', 'spa',
-    'sqi', 'srd', 'srp', 'swe', 'tat', 'tgk', 'tuk', 'tur', 'ukr', 'uzb', 'vie'
+    'est', 'eus', 'fao', 'fin', 'fra', 'fry', 'glg', 'grc', 'hrv', 'hun', 'hye', 'ind', 'isl', 'ita', 'jav', 'jvn',
+    'kat', 'kaz', 'kir', 'lav', 'lit', 'ltz', 'mkd', 'nld', 'nno', 'nob', 'nor', 'oci', 'pol', 'por', 'ron', 'rus',
+    'slk', 'spa', 'sqi', 'srd', 'srp', 'swe', 'tat', 'tgk', 'tuk', 'tur', 'ukr', 'uzb', 'vie'
 ]
 
 # legacy (pre-Unicode) code pages a .txt in the language was most likely saved in, most likely first. read_text_file()
