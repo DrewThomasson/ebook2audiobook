@@ -38,7 +38,7 @@ from .conf_lang import (
     language_math_phonemes, language_clock, punctuation_list, 
     punctuation_list_set, punctuation_split_hard, punctuation_split_hard_set,
     punctuation_split_soft, punctuation_split_soft_set, punctuation_switch,
-    specialchars_mapping, chars_remove, year_to_decades_languages, acronym_as_word_languages, language_decimal_comma, language_decimal_mixed,
+    specialchars_mapping, chars_remove, year_to_decades_languages, acronym_as_word_languages, language_capital_words, language_decimal_comma, language_decimal_mixed,
     language_num2words, language_number_words, number_abbr_lookahead, language_number_suffixes, currency_symbols, language_currency_letters, language_scale_words, script_legacy_codepages, language_legacy_codepages,
 )
 
@@ -81,7 +81,7 @@ __all__ = [
     "language_math_phonemes", "language_clock", "punctuation_list", 
     "punctuation_list_set", "punctuation_split_hard", "punctuation_split_hard_set",
     "punctuation_split_soft", "punctuation_split_soft_set", "punctuation_switch",
-    "specialchars_mapping", "chars_remove", "year_to_decades_languages", "acronym_as_word_languages", "language_decimal_comma", "language_decimal_mixed",
+    "specialchars_mapping", "chars_remove", "year_to_decades_languages", "acronym_as_word_languages", "language_capital_words", "language_decimal_comma", "language_decimal_mixed",
     "language_num2words", "language_number_words", "number_abbr_lookahead", "language_number_suffixes", "currency_symbols", "language_currency_letters", "language_scale_words", "script_legacy_codepages", "language_legacy_codepages",
     
     # from conf_models

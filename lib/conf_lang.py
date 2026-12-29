@@ -25,6 +25,9 @@ year_to_decades_languages = ['eng', 'deu', 'nld', 'nob', 'dan', 'swe']
 # an unpronounceable acronym (FBI, KGB, URSS) and a 2 letters one (UE, TV) are spelled in every language.
 acronym_as_word_languages = ['spa', 'ita', 'por', 'cat', 'glg']
 
+# one letter words a language only writes as a capital (I went): the lowercase words of a text cannot tell them from an initial
+language_capital_words = {"eng": ["I"]}
+
 # languages writing decimals with a comma and grouping thousands with a dot or a space (i.e. 1.234,5 or 1 234,5)
 language_decimal_comma = [
     'afr', 'arg', 'ast', 'aze', 'azj-script_cyrillic', 'azj-script_latin', 'bak', 'ban', 'bel', 'bos', 'bre', 'bul', 'cat',

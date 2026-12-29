@@ -4211,7 +4211,8 @@ def _normalize_text_tables(lang:str)->tuple:
     unicode_roman_pattern = re.compile(r'[\u2160-\u217F]+')
     # dotted letters like a., c.i.a., F.B.I., U.S.A, С.С.С.Р.: an acronym is always spelled, one letter per word
     # never the end of a word: don't. Bratt's. il l'a. İzmir'e. DON'T. (was: don'T, and no period). l'O.N.U. and d'A. Dumas are
-    acronym_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])(?!(?<=[\p{L}\p{M}\p{N}][\'’])[a-zSTDM]\.(?![\p{L}\p{M}\p{N}]))(?:(?:[a-zA-Z]|\p{Lu})\.)+(?:[a-zA-Z]|\p{Lu})?(?![\p{L}\p{M}\p{N}])(?:\.(?![\p{L}\p{N}]))?')
+    # nor the one after a hyphen or a slash ending a sentence: allons-y. vê-o. personn-e. 90 km/h. (was: allons-Y)
+    acronym_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])(?!(?<=[\p{L}\p{M}\p{N}][\'’])[a-zSTDM]\.(?![\p{L}\p{M}\p{N}]))(?!(?<=[\p{L}\p{M}][-‑/])[a-z]\.(?![\p{L}\p{M}\p{N}]|\s+[\p{Ll}\p{N}]))(?:(?:[a-zA-Z]|\p{Lu})\.)+(?:[a-zA-Z]|\p{Lu})?(?![\p{L}\p{M}\p{N}])(?:\.(?![\p{L}\p{N}]))?')
     # Replace multiple newlines ("\n\n", "\r\r", "\n\r", etc.) with a [pause] 1.4sec
     pause_pattern = re.compile(r'(?:\r\n|\r|\n){2,}')
     pause_repl = f" {sml_token('pause')} "
@@ -4241,21 +4242,29 @@ def _normalize_text_tables(lang:str)->tuple:
     # Replace special chars with words
     specialchars = specialchars_mapping.get(lang, specialchars_mapping.get(default_language_code, specialchars_mapping['eng']))
     specialchars_table = {ord(char): f" {word} " for char, word in specialchars.items()}
-    # a one letter dotted word: an initial right before it (J. K. Rowling), the word after it (Plan B. It)
+    # a one letter dotted word: an initial right before it (J. K. Rowling), the word after it (Plan B. It, "Plan B." It)
     initial_before_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])\p{L}\.[ \u00A0]+$')
-    word_after_pattern = re.compile(r'\s*[\p{Ps}\p{Pi}"\']*(\S)([\p{L}\p{M}]*)')
+    word_after_pattern = re.compile(r'["\'\p{Pi}\p{Pf}]*+\s*+[\p{Ps}\p{Pi}\p{Pf}"\']*+(\S)([\p{L}\p{M}]*)')
+    # the one letter words a text writes in lowercase, alone (a man) or elided before a vowel (l'homme), and what follows one
+    # starting a sentence: a word (A man), the rest of an elided one (L'homme, I'm) or a space (E' vero), never a dot
+    # (A. Smith), a comma (t. I, p. 5) nor a capital (O'Brien)
+    vowel_class = r'[^\P{Ll}bcdfgjklmnpqrstvwxz]'
+    one_letter_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}\'’.-])\p{Ll}(?=\s+\p{L})|(?<![\p{L}\p{M}\p{N}])[bcdjlmnst][\'’](?=' + vowel_class + ')')
+    one_letter_after_pattern = re.compile(r'\s+(?=["\'\p{Pi}\p{Pf}\p{L}\p{N}])|([\'’])(?:(\s)|(' + vowel_class + r')|\p{Ll})')
     return (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
             newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
             spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
-            soft_hard_pattern, initial_before_pattern, word_after_pattern)
+            soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern, one_letter_after_pattern)
 
 def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None)->str:
 
     (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
      newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
-     specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern) = _normalize_text_tables(lang)
+     specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern,
+     one_letter_after_pattern) = _normalize_text_tables(lang)
     lowercase_words:set|None = None
+    one_letter_words:set|None = None
 
     def _abbr(match:re.Match)->str:
         # an abbreviation of the book without a spoken word loses its period, or it is read as the end of a sentence
@@ -4266,7 +4275,8 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
     def _ends_sentence(match:re.Match)->bool:
         # a one letter word ending a sentence (Plan B. It worked, vitamin C. The, 12 degrés E. Il) keeps its period, an
         # initial (J. Smith, John F. Kennedy, J. K. Rowling) does not: after it the end of the text, an escaped SML tag
-        # or a capitalized common word, one the text also writes all lowercase (it, the, il), never a name (Smith)
+        # or a capitalized common word, one the text also writes all lowercase (it, the, il), never a name (Smith). A one
+        # letter word too (vitamin C. A man, plan B. I go), for a one letter one only: vol. I of
         nonlocal lowercase_words
         source = match.string
         if initial_before_pattern.search(source[max(0, match.start() - 16):match.start()]):
@@ -4277,11 +4287,27 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
         first, rest = after.group(1), after.group(2)
         if unicodedata.category(first) == 'Co':
             return True
-        if not first.isupper() or not rest:
+        if not first.isupper():
             return False
+        if not rest:
+            return len(match.group()) == 2 and _is_one_letter_word(first, source, after.end())
         if lowercase_words is None:
             lowercase_words = {w for w in re.findall(r'[\p{L}\p{M}]+', source) if w.islower()}
         return (first + rest).lower() in lowercase_words
+
+    def _is_one_letter_word(letter:str, source:str, end:int)->bool:
+        # a capital letter starting a sentence as a word, not an initial (A. Smith) nor the one of a surname (N'Dour, Ó Riain)
+        nonlocal one_letter_words
+        after = one_letter_after_pattern.match(source, end)
+        if after is None or letter == 'Ó':
+            return False
+        if letter in language_capital_words.get(lang, []) or after.group(2):
+            return True
+        if one_letter_words is None:
+            one_letter_words = {w.replace('’', "'") for w in one_letter_pattern.findall(source)}
+        if after.group(1):
+            return after.group(3) is not None and f"{letter.lower()}'" in one_letter_words
+        return letter.lower() in one_letter_words
 
     def _hard_run(match:re.Match)->str:
         # one hard punctuation for the run, ? ! … before the period: (wow!). -> wow! (the last one was kept: wow.)
