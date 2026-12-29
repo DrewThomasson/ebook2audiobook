@@ -3922,32 +3922,65 @@ def get_abbreviations(text:str)->set:
 
 # the tags starting a paragraph or a line, for get_sentence_words()
 paragraph_tags_re = re.compile(r'</?(?:p|div|h[1-6]|li|d[dt]|blockquote|br)\b[^>]*>', re.IGNORECASE)
-# a capitalized word after a dotted capital letter (U.S. Army), starting a sentence or a paragraph, or inside a sentence
+# a capitalized word after a dotted capital letter (U.S. Army) not itself a label (A. Yes), starting a sentence or a
+# paragraph, or inside a sentence
 capitalized_word_re = re.compile(
-    r'(?:(?P<letter>(?<![\p{L}\p{M}\p{N}])\p{Lu}\.)(?&space)|(?P<start>(?<=[\p{L}\p{M}]{3})[.!?…](?&space)|\p{Co})|(?<=[\p{L}\p{M}\p{N},;])(?&space))'
-    r'[\s\p{Ps}\p{Pi}\p{Pf}"\']*(?P<word>\p{Lu}[\p{Ll}\p{M}]*+)(?!\p{L})(?(DEFINE)(?P<space>(?=["\'\p{Pi}\p{Pf}]*\s)))'
+    r'(?:(?P<letter>(?<![\p{L}\p{M}\p{N}])(?<!(?:\p{Co}|[\p{L}\p{M}\p{N}]{2}[.!?:;…]["\'\p{Pf}]*)\s*)\p{Lu}\.)(?&space)|(?P<start>(?<=[\p{L}\p{M}]{3})[.!?…](?&space)|\p{Co})|(?<=[\p{L}\p{M}\p{N},;])(?&space))'
+    r'[\s\p{Ps}\p{Pi}\p{Pf}"\']*(?!\p{Lu}\.)(?P<word>\p{Lu}[\p{Ll}\p{M}]*+)(?!\p{L})(?(DEFINE)(?P<space>(?=["\'\p{Pi}\p{Pf}]*\s)))'
 )
 
 def get_sentence_words(text:str)->dict:
-    # the words a book starts its sentences with, in lowercase and whatever its language, to tell "in the U.S. The war" from
-    # "the U.S. Army". True for a sure one: hardly ever capitalized inside a sentence, starting more sentences than it follows
-    # a dotted capital, and either one of the 100 words the book writes the most (the, he, in) or a rarer one mostly there to
-    # start them (however, meanwhile). False for a word seen starting one and nearly never capitalized elsewhere: it needs
-    # the sentence to go on in lowercase (Every other year, not Air Force)
-    letter, start, inside = Counter(), Counter(), Counter()
+    # how sure a capitalized word is to start a sentence, for every word a book also writes in lowercase and whatever its
+    # language, to tell "in the U.S. The war" from "the U.S. Army" or "Plan B. It" from "Ulysses S. Grant":
+    # 3 a sure one: hardly ever capitalized inside a sentence, starting more sentences than it follows a dotted capital, and
+    #   either one of the 100 words the book writes the most (the, he, in) or a rarer one mostly there to start them (however)
+    # 2 seen starting one and nearly never capitalized elsewhere (every)
+    # 1 nearly never capitalized inside one
+    # 0 at least as often in lowercase, a name at times (club, food)
+    # a word missing here is a name first (Grant, Hill). A capital letter the book writes as a title, dotted between a
+    # lowercase word and a name (de M. Guizot, y D. Alonso), is there with its dot
+    letter, start, inside, pairs, ends = Counter(), Counter(), Counter(), Counter(), Counter()
     for m in capitalized_word_re.finditer(text):
-        (letter if m.group('letter') else start if m.group('start') else inside)[m.group('word').lower()] += 1
-    lowercase = Counter(w for w in re.findall(r'[\p{L}\p{M}]+', text) if w.islower())
+        word = m.group('word').lower()
+        if m.group('letter'):
+            before = text[max(0, m.start() - 2):m.start()]
+            letter[word] += 1
+            pairs[(m.group('letter'), word, before[:1].islower() and before[1:].isspace())] += 1
+        elif m.group('start') == '.':
+            ends[(re.search(r'[\p{L}\p{M}]+$', text[max(0, m.start() - 16):m.start()]).group().lower(), word)] += 1
+        elif m.group('start'):
+            start[word] += 1
+        else:
+            inside[word] += 1
+    text_words = re.findall(r'[\p{L}\p{M}]+', text)
+    lowercase = Counter(w for w in text_words if w.islower())
     frequent = {w for w, _ in lowercase.most_common(100)}
+    # a word nearly always dotted before a rarer capitalized one is an abbreviation and starts no sentence (Mrs. Hill)
+    totals, dotted_words, dotted_names = Counter(w.lower() for w in text_words), Counter(), Counter()
+    for (before, w), count in ends.items():
+        dotted_words[before] += count
+        dotted_names[before] += count if w not in frequent else 0
+    for (before, w), count in ends.items():
+        is_abbr = dotted_words[before] >= 3 and dotted_words[before] * 4 >= totals[before] * 3
+        (inside if is_abbr and dotted_names[before] * 2 > dotted_words[before] else start)[w] += count
     words = {}
     for w, count in lowercase.items():
-        starts = start[w]
-        if starts > letter[w] and count >= inside[w] * 5 and (
-            w in frequent or (starts >= 2 and starts * 10 >= count and starts > (letter[w] + inside[w]) * 2)
+        starts, names = start[w], inside[w]
+        others = names + letter[w]
+        # once or twice after a letter proves nothing (Plan B. It), more is a name (M. Cousin)
+        capitals = names if letter[w] < 3 else others
+        is_starter = starts >= 2 and starts * 10 >= count and starts > others * 2
+        if starts > letter[w] and (starts > names or count > names * 8) and (
+            (count >= names * 5 and (w in frequent or is_starter)) or (count * 2 >= names and is_starter)
         ):
-            words[w] = True
-        elif starts and starts >= letter[w] and count >= max(2, inside[w] * 20):
-            words[w] = False
+            words[w] = 3
+        elif count >= capitals:
+            is_common = count >= capitals * 20
+            words[w] = 2 if count >= max(2, names * 20) and starts and starts >= letter[w] else int(is_common)
+    titles = Counter()
+    for (dotted, w, is_title), count in pairs.items():
+        titles[dotted] += -count if words.get(w) == 3 else count if is_title and w not in words else 0
+    words.update((dotted, 0) for dotted, count in titles.items() if count >= 3)
     return words
 
 def acronym2letters(text:str, lang:str, known_words:set|None=None)->str:
@@ -4290,12 +4323,17 @@ def _normalize_text_tables(lang:str)->tuple:
     one_letter_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}\'’.-])\p{Ll}(?=\s+\p{L})|(?<![\p{L}\p{M}\p{N}])[bcdjlmnst][\'’](?=' + vowel_class + ')')
     one_letter_after_pattern = re.compile(r'\s+(?=["\'\p{Pi}\p{Pf}\p{L}\p{N}])|([\'’])(?:(\s)|(' + vowel_class + r')|\p{Ll})')
     # the word after the one starting a sentence, in lowercase: Every other year
-    lowercase_next_pattern = re.compile(r"(?:['’][\p{L}\p{M}]+)?,?\s+\p{Ll}")
+    # the sentence going on in lowercase after its first word (Every other year), not a name (Food and Drug, Hill, a)
+    lowercase_next_pattern = re.compile(r"(?:['’][\p{L}\p{M}]+)?\s+\p{Ll}[\p{L}\p{M}]*+(?!\s+\p{Lu})")
+    # a name going on (E. Main Street, not Antigen P) or an abbreviation (B. Ed. in)
+    name_next_pattern = re.compile(r"(?:['’][\p{L}\p{M}]+)?\s+\p{Lu}[\p{L}\p{M}.]|\.\s*[\p{Ll},;–—-]")
+    # the word or number before a dotted letter, or against it (Jell-O., AT&T.)
+    word_before_pattern = re.compile(r"([\p{L}\p{N}][\p{L}\p{M}]*)(?:([-‑&'’])|\s+[\p{Ps}\p{Pi}\"']*)$")
     return (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
             newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
             spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
             soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern, one_letter_after_pattern,
-            lowercase_next_pattern)
+            lowercase_next_pattern, name_next_pattern, word_before_pattern)
 
 def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None)->str:
 
@@ -4303,7 +4341,7 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
      newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
      specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern,
-     one_letter_after_pattern, lowercase_next_pattern) = _normalize_text_tables(lang)
+     one_letter_after_pattern, lowercase_next_pattern, name_next_pattern, word_before_pattern) = _normalize_text_tables(lang)
     lowercase_words:set|None = None
     one_letter_words:set|None = None
 
@@ -4318,9 +4356,9 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
         # initial (J. Smith, John F. Kennedy, J. K. Rowling) does not: after it the end of the text, an escaped SML tag
         # or a capitalized common word, one the text also writes all lowercase (it, the, il), never a name (Smith). A one
         # letter word too (vitamin C. A man, plan B. I go), for dotted letters only: vol. I of. An acronym or initials in
-        # capitals (U.S. Army, E. B. White) ask for more, a word starting sentences: lives in the U.S. The war. A quote
+        # capitals (U.S. Army, E. B. White) ask for more, a word starting sentences: lives in the U.S. The war. So does a
+        # letter after a name (Ulysses S. Grant), and any other wants no name after it (D. Juan, E. Main Street). A quote
         # NonTextFilter leaves apart ends the sentence after one letter ("plan B. " Then), not after more ("P. T. " Barnum)
-        nonlocal lowercase_words
         source = match.string
         is_dotted = match.re is acronym_pattern
         before = initial_before_pattern.search(source[max(0, match.start() - 16):match.start()])
@@ -4338,13 +4376,41 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
         if not rest:
             return is_dotted and _is_one_letter_word(first, source, after.end(), is_initials)
         word = (first + rest).lower()
-        # not after an abbreviation alone (tzw. Kanał) nor before a roman number (N. VI)
-        is_sure = _get_sentence_words(source).get(word) if (is_dotted or is_initials) and rest.islower() else None
-        if is_sure or is_initials:
-            return is_sure or (is_sure is False and lowercase_next_pattern.match(source, after.end()) is not None)
+        if not rest.islower():
+            # a roman number (N. VI) or a word in capitals
+            return not is_initials and word in _get_lowercase_words(source)
+        words = _get_sentence_words(source)
+        level = words.get(word, -1)
+        if not (is_dotted or is_initials):
+            # an abbreviation, not before a name (Sen. John, bezw. Fehlen)
+            return level > 0 and word in _get_lowercase_words(source)
+        if level == 3:
+            return True
+        if is_acronym and not is_initials:
+            # 6 p.m. Tickets
+            return word in _get_lowercase_words(source)
+        is_lowercase_next = lowercase_next_pattern.match(source, after.end()) is not None
+        before = word_before_pattern.search(source[max(0, match.start() - 32):match.start()])
+        is_word_end = before is not None and before.group(2) is not None
+        # 100 m. Maximum depth
+        is_unit = before is not None and before.group(1).isnumeric()
+        if is_initials or (match.group() in words and not (is_word_end or is_unit)):
+            return level == 2 and is_lowercase_next
+        if level < 0 or (word not in _get_lowercase_words(source) and not (level == 2 and is_lowercase_next)):
+            return False
+        is_name_before = before is not None and before.group(1)[0].isupper() and before.group(1).lower() not in words
+        if is_name_before and not is_word_end and match.group() != 'I.':
+            # Ulysses S. Grant, not World War I. The
+            return level > 0 and is_lowercase_next
+        # a label (A. Yes) and the end of a longer word (Jell-O.) ask for less than a letter inside a sentence (on E. Main Street)
+        is_label = before is None or is_word_end
+        return level > (0 if is_label else 1) or name_next_pattern.match(source, after.end()) is None
+
+    def _get_lowercase_words(source:str)->set:
+        nonlocal lowercase_words
         if lowercase_words is None:
             lowercase_words = {w for w in re.findall(r'[\p{L}\p{M}]+', source) if w.islower()}
-        return word in lowercase_words
+        return lowercase_words
 
     def _get_sentence_words(source:str)->dict:
         # the ones of the book, or of the text alone without them
@@ -4365,7 +4431,7 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
             one_letter_words = {w.replace('’', "'") for w in one_letter_pattern.findall(source)}
         if after.group(1):
             return after.group(3) is not None and f"{letter.lower()}'" in one_letter_words
-        return _get_sentence_words(source).get(letter.lower(), False) if is_initials else letter.lower() in one_letter_words
+        return _get_sentence_words(source).get(letter.lower()) == 3 if is_initials else letter.lower() in one_letter_words
 
     def _hard_run(match:re.Match)->str:
         # one hard punctuation for the run, ? ! … before the period: (wow!). -> wow! (the last one was kept: wow.)
