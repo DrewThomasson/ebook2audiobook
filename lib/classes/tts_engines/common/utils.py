@@ -136,6 +136,11 @@ def format_timestamp(seconds:float)->str:
     h, m = divmod(m, 60)
     return f'{int(h):02}:{int(m):02}:{s:06.3f}'
 
+def is_block_spoken(block:dict)->bool:
+    # kept, and its split left something to speak. The cover of a CJK or thai book can leave nothing: get_sentences()
+    # drops the latin only sentences of these languages, and the OCR of a latin title gives no other
+    return bool(block['keep'] and block['text'].strip()) and any(c.isalnum() for s in block.get('sentences') or [] for c in str(s))
+
 def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offsets:dict=None, durations:dict=None)->tuple:
     # durations: pre-measured {realpath: seconds} from get_audiolist_duration(), to skip re-probing the files
     try:
@@ -156,7 +161,7 @@ def build_vtt_file(session:dict, vtt_path:str=None, block_indices:set=None, offs
         sentence_block_indices = []
         sentence_indices = []
         for i, block in enumerate(blocks):
-            if not (block['keep'] and block['text'].strip()):
+            if not is_block_spoken(block):
                 continue
             if block_indices is not None and i not in block_indices:
                 continue

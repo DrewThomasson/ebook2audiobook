@@ -51,7 +51,7 @@ from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
 from lib.classes.models_storage import disk_full, models_retry, models_used, stanza_dir
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
-from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, out_of_memory, XttsVoiceConverter
+from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, is_block_spoken, out_of_memory, XttsVoiceConverter
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
@@ -4788,7 +4788,7 @@ def generate_interludes(session_id:str)->None:
         os.makedirs(interludes_dir, exist_ok=True)
         blocks = session['blocks_current']['blocks']
         # same chapter selection and global positions as combine_audio_chapters(), so the interlude file names always match
-        positions = [x for x, b in enumerate(blocks) if b['keep'] and b['text'].strip()]
+        positions = [x for x, b in enumerate(blocks) if is_block_spoken(b)]
         if not positions:
             return
         progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
@@ -5012,14 +5012,14 @@ def convert_chapters2audio(session_id:str)->bool:
         blocks_saved = session['blocks_saved']
         prev_blocks_list = blocks_saved.get('blocks', [])
         prev_blocks = {b['id']: b for b in prev_blocks_list} if isinstance(prev_blocks_list, list) else prev_blocks_list
-        total_chapters = sum(1 for b in blocks if b['keep'] and b['text'].strip())
-        if total_chapters == 0:
+        if not any(b['keep'] and b['text'].strip() for b in blocks):
             show_alert(session_id, {'type': 'warning', 'msg': legends['msg_no_chapters_found']})
             return False
         total_sentences = sum(_count_sentences(b['sentences']) for b in blocks if b['keep'] and b['text'].strip())
         if total_sentences == 0:
             show_alert(session_id, {'type': 'warning', 'msg': legends['msg_no_sentences_found']})
             return False
+        total_chapters = sum(1 for b in blocks if is_block_spoken(b))
         if not session['ebook']:
             return False
         ebook_name = Path(session['ebook']).name
@@ -5033,7 +5033,7 @@ def convert_chapters2audio(session_id:str)->bool:
         show_alert(session_id, {'type': 'info', 'msg': msg})
         with tqdm(total=total_sentences, desc='0.00%', bar_format='{desc}: {n_fmt}/{total_fmt} ', unit='step', initial=0) as t:
             for x, block in enumerate(blocks):
-                if not (block['keep'] and block['text'].strip()):
+                if not is_block_spoken(block):
                     continue
                 if session['cancellation_requested']:
                     return False
@@ -5500,6 +5500,8 @@ def combine_audio_chapters(session_id:str, preserve_parts:bool=False)->list[str]
                 error = legends['error_block_no_sentences'].format(block=x, id=block['id'])
                 print(error)
                 return None
+            if not is_block_spoken(block):
+                continue
             block_id = get_sanitized(str(block['id']))
             fname = f'{block_id}.{default_audio_proc_format}'
             fpath = os.path.join(session['chapters_dir'], fname)
@@ -6771,14 +6773,17 @@ def finalize_audiobook(session_id:str)->tuple:
             if not block['keep'] or not block['text'].strip():
                 block['sentences'] = []
                 continue
-            if block.get('sentences', []):
+            if is_block_spoken(block):
                 print(f'Block {idx} — sentences already split, skipping')
                 continue
             sentences_list = get_sentences(session_id, block['text'])
             if sentences_list is None:
                 error = legends['msg_no_sentences_found']
                 return _fail(error)
-            block['sentences'] = sentences_list
+            # [''] = split with nothing to speak, [] = not split yet: combine_audio_chapters() and the audiobook editor refuse the latter
+            block['sentences'] = sentences_list or ['']
+            if not is_block_spoken(block):
+                print(f'Block {idx} — nothing to speak, skipping')
         blocks_current['blocks'] = blocks
         session['blocks_current'] = blocks_current
         conversion = convert_chapters2audio(session_id)
