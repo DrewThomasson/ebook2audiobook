@@ -5201,7 +5201,7 @@ def combine_audio_sentences(session_id:str, file:str, block_id:str, sentence_cou
         DependencyError(e)
         return False
 
-def _existing_part_indices(session:dict, chapter_positions:list[int])->list[list[int]]:
+def existing_part_indices(session:dict, chapter_positions:list[int])->list[list[int]]:
     # The editor changes sentence durations, but the existing VTT chapter markers
     # identify the blocks in each part independently of the dashboard's split limit.
     directory = Path(session['audiobooks_dir'])
@@ -5542,7 +5542,7 @@ def combine_audio_chapters(session_id:str, preserve_parts:bool=False)->list[str]
         # parts: split by duration when output_split is on, otherwise a single part with every chapter
         part_chapter_indices = []
         if preserve_parts and session.get('output_split'):
-            part_chapter_indices = _existing_part_indices(session, chapter_positions)
+            part_chapter_indices = existing_part_indices(session, chapter_positions)
         if not part_chapter_indices and session.get('output_split'):
             cur_indices = []
             cur_duration = 0
@@ -7238,7 +7238,7 @@ def exception_alert(session_id:str|None, error:str|None)->None:
                 if session['is_gui_process']:
                     raise gr.Error(error)
 
-def _is_ipv6_literal(host:str)->bool:
+def is_ipv6_literal(host:str)->bool:
     try:
         return isinstance(ipaddress.ip_address(host.strip('[]')), ipaddress.IPv6Address)
     except ValueError:
@@ -7256,7 +7256,7 @@ def proxy_env_error()->str|None:
         scheme, sep, rest = cleaned.partition('://')
         _, _, hostport = rest.rpartition('@')
         hostport = hostport.split('/')[0].split('?')[0].split('#')[0]
-        if not sep or scheme not in ('http', 'https', 'socks5', 'socks5h') or not _hostport_valid(hostport):
+        if not sep or scheme not in ('http', 'https', 'socks5', 'socks5h') or not hostport_valid(hostport):
             return legends['error_invalid_proxy'].format(scheme=name, value=value)
         if cleaned != value:
             os.environ[name] = cleaned
@@ -7282,12 +7282,12 @@ def sanitize_proxy_url(value:str)->str:
         return rebuild(hostport)  # already bracketed
     host, colon, port = hostport.rpartition(':')
     if colon and port.isdigit():
-        return rebuild(f'[{host}]:{port}') if _is_ipv6_literal(host) else rebuild(hostport)
-    if _is_ipv6_literal(hostport):
+        return rebuild(f'[{host}]:{port}') if is_ipv6_literal(host) else rebuild(hostport)
+    if is_ipv6_literal(hostport):
         return rebuild(f'[{hostport}]')
     return rebuild(hostport)
 
-def _hostport_valid(hostport:str)->bool:
+def hostport_valid(hostport:str)->bool:
     # httpx URLPattern/normalize_port form: host[:port], an ipv6 literal wrapped in brackets
     if not hostport:
         return False
