@@ -3671,7 +3671,7 @@ def get_title_romans(doc_bodies:list[str])->set:
     lookalikes = str.maketrans(roman_lookalikes)
     found = set()
     for body in doc_bodies:
-        headings = re.findall(r'<h[1-4]\b[^>]*>(.*?)</h[1-4]\s*>', body, flags=re.DOTALL | re.IGNORECASE)
+        headings = re.findall(r'<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>', body, flags=re.DOTALL | re.IGNORECASE)
         pieces = [(patterns['bare_first'], piece) for heading in headings for piece in re.split(r'<[^>]+>', heading)]
         pieces += [(patterns['bare_alone'], piece) for piece in re.split(r'<[^>]+>', body)]
         for pattern, piece in pieces:
