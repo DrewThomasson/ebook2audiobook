@@ -2024,16 +2024,20 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
             known_words = set()
             doc_bodies = []
             doc_texts = []
+            doc_paragraphs = []
             for doc in all_docs:
                 doc_body = doc.get_body_content()
                 doc_body = doc_body.decode('utf-8', errors='replace') if isinstance(doc_body, bytes) else (doc_body or '')
                 doc_body = re.sub(r'<(script|style)\b.*?</\1\s*>', ' ', doc_body, flags=re.DOTALL | re.IGNORECASE)
                 doc_bodies.append(doc_body)
                 doc_texts.append(html_unescape(re.sub(r'<[^>]+>', ' ', doc_body)))
+                doc_paragraphs.append(html_unescape(re.sub(r'<[^>]+>', ' ', paragraph_tags_re.sub('\ue000', doc_body))))
                 known_words |= get_known_words(doc_texts[-1])
             title_romans = get_title_romans(doc_bodies)
             # and the abbreviations it writes, for the ones abbreviations_mapping does not have
             known_abbrs = get_abbreviations('\n'.join(doc_texts))
+            # and the words it starts its sentences with, for the full stop after an acronym (in the U.S. The, not the U.S. Army)
+            sentence_words = get_sentence_words('\ue000'.join(doc_paragraphs))
             blocks = []
             stanza_nlp = False
             if session['language'] in year_to_decades_languages:
@@ -2076,7 +2080,7 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                     zip_names = set(zf.namelist())
                     zip_basenames = {os.path.basename(n): n for n in zip_names}
                     for doc_idx, doc in enumerate(all_docs):
-                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, known_abbrs)
+                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, known_abbrs, sentence_words)
                         if text is None:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
@@ -2137,7 +2141,7 @@ def load_stanza_nlp(lang_iso1:str, use_gpu:bool)->Pipeline:
     models_used(lang_dir)
     return nlp
 
-def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, known_abbrs:set|None=None)->str|None:
+def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None)->str|None:
 
     def _tuple_row(node:Any, last_text_char:str|None=None, in_heading:bool=False)->Generator[tuple[str, Any], None, None]|None:
         try:
@@ -2411,7 +2415,7 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             text = numbers2words(text, lang, lang_iso1, tts_engine, is_num2words_compat, stanza_nlp)
             msg = legends['msg_normalize_text']
             print(msg)
-            text = normalize_text(text, lang, lang_iso1, tts_engine, known_words, known_abbrs)
+            text = normalize_text(text, lang, lang_iso1, tts_engine, known_words, known_abbrs, sentence_words)
             text = restore_sml(text, sml_blocks)
             return text
         return None
@@ -3916,6 +3920,36 @@ def get_abbreviations(text:str)->set:
         )
     }
 
+# the tags starting a paragraph or a line, for get_sentence_words()
+paragraph_tags_re = re.compile(r'</?(?:p|div|h[1-6]|li|d[dt]|blockquote|br)\b[^>]*>', re.IGNORECASE)
+# a capitalized word after a dotted capital letter (U.S. Army), starting a sentence or a paragraph, or inside a sentence
+capitalized_word_re = re.compile(
+    r'(?:(?P<letter>(?<![\p{L}\p{M}\p{N}])\p{Lu}\.)(?&space)|(?P<start>(?<=[\p{L}\p{M}]{3})[.!?…](?&space)|\p{Co})|(?<=[\p{L}\p{M}\p{N},;])(?&space))'
+    r'[\s\p{Ps}\p{Pi}\p{Pf}"\']*(?P<word>\p{Lu}[\p{Ll}\p{M}]*+)(?!\p{L})(?(DEFINE)(?P<space>(?=["\'\p{Pi}\p{Pf}]*\s)))'
+)
+
+def get_sentence_words(text:str)->dict:
+    # the words a book starts its sentences with, in lowercase and whatever its language, to tell "in the U.S. The war" from
+    # "the U.S. Army". True for a sure one: hardly ever capitalized inside a sentence, starting more sentences than it follows
+    # a dotted capital, and either one of the 100 words the book writes the most (the, he, in) or a rarer one mostly there to
+    # start them (however, meanwhile). False for a word seen starting one and nearly never capitalized elsewhere: it needs
+    # the sentence to go on in lowercase (Every other year, not Air Force)
+    letter, start, inside = Counter(), Counter(), Counter()
+    for m in capitalized_word_re.finditer(text):
+        (letter if m.group('letter') else start if m.group('start') else inside)[m.group('word').lower()] += 1
+    lowercase = Counter(w for w in re.findall(r'[\p{L}\p{M}]+', text) if w.islower())
+    frequent = {w for w, _ in lowercase.most_common(100)}
+    words = {}
+    for w, count in lowercase.items():
+        starts = start[w]
+        if starts > letter[w] and count >= inside[w] * 5 and (
+            w in frequent or (starts >= 2 and starts * 10 >= count and starts > (letter[w] + inside[w]) * 2)
+        ):
+            words[w] = True
+        elif starts and starts >= letter[w] and count >= max(2, inside[w] * 20):
+            words[w] = False
+    return words
+
 def acronym2letters(text:str, lang:str, known_words:set|None=None)->str:
     # spell all caps acronyms letter by letter (CIA -> C I A) so the TTS does not read them as a word,
     # all caps words (SECRET, AGENCY, TOWER) stay untouched. an all caps token is an acronym when it is short
@@ -4255,29 +4289,23 @@ def _normalize_text_tables(lang:str)->tuple:
     vowel_class = r'[^\P{Ll}bcdfgjklmnpqrstvwxz]'
     one_letter_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}\'’.-])\p{Ll}(?=\s+\p{L})|(?<![\p{L}\p{M}\p{N}])[bcdjlmnst][\'’](?=' + vowel_class + ')')
     one_letter_after_pattern = re.compile(r'\s+(?=["\'\p{Pi}\p{Pf}\p{L}\p{N}])|([\'’])(?:(\s)|(' + vowel_class + r')|\p{Ll})')
-    # a capitalized word after a dotted capital letter (U.S. Army), starting a sentence or a paragraph, or inside a sentence
-    space_after = r'(?=["\'\p{Pi}\p{Pf}]*\s)'
-    capitalized_pattern = re.compile(
-        r'(?:(?P<letter>(?<![\p{L}\p{M}\p{N}])\p{Lu}\.)' + space_after +
-        r'|(?P<start>(?<=[\p{L}\p{M}]{3})[.!?…]' + space_after + r'|\p{Co})|(?<=[\p{L}\p{M}\p{N},;])' + space_after + ')'
-        r'[\s\p{Ps}\p{Pi}\p{Pf}"\']*(\p{Lu}[\p{L}\p{M}]*)'
-    )
+    # the word after the one starting a sentence, in lowercase: Every other year
+    lowercase_next_pattern = re.compile(r"(?:['’][\p{L}\p{M}]+)?,?\s+\p{Ll}")
     return (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
             newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
             spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
             soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern, one_letter_after_pattern,
-            capitalized_pattern)
+            lowercase_next_pattern)
 
-def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None)->str:
+def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None)->str:
 
     (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
      newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
      specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern,
-     one_letter_after_pattern, capitalized_pattern) = _normalize_text_tables(lang)
+     one_letter_after_pattern, lowercase_next_pattern) = _normalize_text_tables(lang)
     lowercase_words:set|None = None
     one_letter_words:set|None = None
-    sentence_words:set|None = None
 
     def _abbr(match:re.Match)->str:
         # an abbreviation of the book without a spoken word loses its period, or it is read as the end of a sentence
@@ -4309,22 +4337,20 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
             return False
         if not rest:
             return is_dotted and _is_one_letter_word(first, source, after.end(), is_initials)
-        if is_initials:
-            return rest.islower() and (first + rest).lower() in _get_sentence_words(source)
+        word = (first + rest).lower()
+        # not after an abbreviation alone (tzw. Kanał) nor before a roman number (N. VI)
+        is_sure = _get_sentence_words(source).get(word) if (is_dotted or is_initials) and rest.islower() else None
+        if is_sure or is_initials:
+            return is_sure or (is_sure is False and lowercase_next_pattern.match(source, after.end()) is not None)
         if lowercase_words is None:
             lowercase_words = {w for w in re.findall(r'[\p{L}\p{M}]+', source) if w.islower()}
-        return (first + rest).lower() in lowercase_words
+        return word in lowercase_words
 
-    def _get_sentence_words(source:str)->set:
-        # the words starting the sentences of a text (the, he, in): of the 100 it writes the most in lowercase, the ones starting
-        # more sentences than they follow a dotted capital (army) and hardly ever capitalized inside a sentence
+    def _get_sentence_words(source:str)->dict:
+        # the ones of the book, or of the text alone without them
         nonlocal sentence_words
         if sentence_words is None:
-            letter, start, inside = Counter(), Counter(), Counter()
-            for m in capitalized_pattern.finditer(source):
-                (letter if m.group('letter') else start if m.group('start') else inside)[m.group(3).lower()] += 1
-            lowercase = Counter(w for w in re.findall(r'[\p{L}\p{M}]+', source) if w.islower())
-            sentence_words = {w for w, count in lowercase.most_common(100) if start[w] > letter[w] and count >= inside[w] * 5}
+            sentence_words = get_sentence_words(source)
         return sentence_words
 
     def _is_one_letter_word(letter:str, source:str, end:int, is_initials:bool)->bool:
@@ -4339,7 +4365,7 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
             one_letter_words = {w.replace('’', "'") for w in one_letter_pattern.findall(source)}
         if after.group(1):
             return after.group(3) is not None and f"{letter.lower()}'" in one_letter_words
-        return letter.lower() in (_get_sentence_words(source) if is_initials else one_letter_words)
+        return _get_sentence_words(source).get(letter.lower(), False) if is_initials else letter.lower() in one_letter_words
 
     def _hard_run(match:re.Match)->str:
         # one hard punctuation for the run, ? ! … before the period: (wow!). -> wow! (the last one was kept: wow.)
