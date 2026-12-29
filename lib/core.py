@@ -3339,7 +3339,11 @@ def get_scale_words(lang_iso1:str)->dict:
 def currency2words(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool)->str:
     # $1,000 / 1.000 € / $5 million -> amount with the currency name in the language (one thousand dollars, mille euros…)
     # left untouched when num2words has no such currency for the language
-    if not is_num2words_compat or not any(sym in text for sym in currency_symbols):
+    if not is_num2words_compat:
+        return text
+    for letters, symbol in language_currency_letters.get(lang, []):
+        text = re.sub(letters, symbol, text)
+    if not any(sym in text for sym in currency_symbols):
         return text
     new_lang_iso1 = lang_iso1.replace('zh', 'zh_CN')
     scale_words = get_scale_words(new_lang_iso1) | language_scale_words.get(lang, {})
@@ -3348,7 +3352,8 @@ def currency2words(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool)-
         r'(?<!\p{L})' + s + r'(?!\p{L})' if s.isalpha() else re.escape(s) for s in sorted(currency_symbols, key=len, reverse=True)
     ) + ')'
     if scale_words:
-        scale_pat = r'(?:\s+(?i:(' + '|'.join(re.escape(w) for w in sorted(scale_words, key=len, reverse=True)) + r'))(?!\w))?'
+        # $5 million, $5-million
+        scale_pat = r'(?:(?:\s+|[-‑])(?i:(' + '|'.join(re.escape(w) for w in sorted(scale_words, key=len, reverse=True)) + r'))(?!\w))?'
     else:
         scale_pat = r'()'
     currency_re = re.compile(

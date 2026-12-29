@@ -123,15 +123,30 @@ language_number_suffixes = {
 }
 
 # currency symbols read with num2words to='currency' (i.e. $1,000 -> one thousand dollars)
-currency_symbols = {'US$': 'USD', 'R$': 'BRL', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₪': 'ILS', 'Rp': 'IDR'}
+currency_symbols = {'US$': 'USD', 'R$': 'BRL', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₪': 'ILS', '₱': 'PHP', 'Rp': 'IDR'}
+
+# (regex, symbol) of the prices a language writes with letters being a code or a name in the others: fil P500, Php 1,250.50,
+# 300 PHP, not P2P, P5M, S&P 500 nor PHP 8 in English
+language_currency_letters = {
+    "fil": [
+        (r"(?<![\w&])(?:P|[Pp][Hh][Pp]\.?\s?)(?=\d[\d.,]*(?![\w.,]))", "₱"),
+        (r"(?<=\d)\s?[Pp][Hh][Pp](?!\w)", "₱")
+    ]
+}
+language_currency_letters["tgl"] = language_currency_letters["fil"]
 
 # scales a price is written with besides the ones num2words says (Rp 2,5 milyar, jav Rp 5 juta)
 language_scale_words = {
+    "fil": {
+        "libong": 10 ** 3, "milyong": 10 ** 6, "million": 10 ** 6, "bilyong": 10 ** 9, "billion": 10 ** 9, "trilyong": 10 ** 12,
+        "trillion": 10 ** 12
+    },
     "ind": {"milyar": 10 ** 9, "trilyun": 10 ** 12},
     "jav": {"èwu": 10 ** 3, "ribu": 10 ** 3, "juta": 10 ** 6, "miliar": 10 ** 9, "trilyun": 10 ** 12},
     "sun": {"ribu": 10 ** 3, "milyar": 10 ** 9, "trilyun": 10 ** 12}
 }
 language_scale_words["jvn"] = language_scale_words["jav"]
+language_scale_words["tgl"] = language_scale_words["fil"]
 
 punctuation_switch = {
     # Quotes causing hallucinations in some TTS engines
@@ -1192,10 +1207,10 @@ language_num2words = {
         "ordinals": {0: "ika-=", 1: "ika-una", 2: "ikalawa", 3: "ikatlo", 4: "ika-="},
         # the linker between a number and what it counts: isang libo, apat na libo, isang daang libo
         "sandhi": [
-            (r"(?<=[aeiou])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)\b)", "ng"),
-            (r"(?<=n)(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)\b)", "g"),
-            (r"(?<=[mt])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)\b)", " na"),
-            (r"\bna daan\b", "na raan")
+            (r"(?<=[aeiou])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)(?:n?g)?\b)", "ng"),
+            (r"(?<=n)(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)(?:n?g)?\b)", "g"),
+            (r"(?<=[mt])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)(?:n?g)?\b)", " na"),
+            (r"\bna daan(?=g?\b)", "na raan")
         ],
         "point": "punto"
     },
@@ -1418,6 +1433,8 @@ language_num2words = {
 }
 # the Javanese of Suriname counts as the one of Java
 language_num2words["jvn"] = language_num2words["jav"]
+# Filipino is the Tagalog of Manila
+language_num2words["tgl"] = language_num2words["fil"]
 
 # languages writing the ordinal mark before the number (jav abad ka-2, abad kaping 2): the 'prefix' (regex) and its number are
 # read as num2words to='ordinal' (kapindho), or only the numbers of 'spoken' as it says, the others being right as cardinals
@@ -1434,6 +1451,7 @@ language_ordinal_prefixes = {
     ]
 }
 language_ordinal_prefixes["jvn"] = language_ordinal_prefixes["jav"]
+language_ordinal_prefixes["tgl"] = language_ordinal_prefixes["fil"]
 
 # languages reading a number before a chapter word as an ordinal, roman (IV. Kapitel = viertes Kapitel,
 # IV. fejezet = negyedik fejezet, IV luku = neljäs luku) or in digits with a dot or a hyphen (4. Kapitel, 4-тарау). num2words gives the masculine ordinal, 'endings' turn it
