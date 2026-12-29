@@ -123,7 +123,15 @@ language_number_suffixes = {
 }
 
 # currency symbols read with num2words to='currency' (i.e. $1,000 -> one thousand dollars)
-currency_symbols = {'US$': 'USD', 'R$': 'BRL', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₪': 'ILS'}
+currency_symbols = {'US$': 'USD', 'R$': 'BRL', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR', '₽': 'RUB', '₩': 'KRW', '₪': 'ILS', 'Rp': 'IDR'}
+
+# scales a price is written with besides the ones num2words says (Rp 2,5 milyar, jav Rp 5 juta)
+language_scale_words = {
+    "ind": {"milyar": 10 ** 9, "trilyun": 10 ** 12},
+    "jav": {"èwu": 10 ** 3, "ribu": 10 ** 3, "juta": 10 ** 6, "miliar": 10 ** 9, "trilyun": 10 ** 12},
+    "sun": {"ribu": 10 ** 3, "milyar": 10 ** 9, "trilyun": 10 ** 12}
+}
+language_scale_words["jvn"] = language_scale_words["jav"]
 
 punctuation_switch = {
     # Quotes causing hallucinations in some TTS engines
@@ -1002,13 +1010,15 @@ chapter_name_mapping = {
 # for the languages saying them otherwise there, = being the number as 'numbers' reads it. 'sandhi' are the
 # (regex, replacement) joining the words, 'ordinals' the rules of the ordinals when the base has them wrong (jav: siji-e).
 # 'point' is read before the decimals, spelled one by one (the English word where none was found, nothing at all in a script
-# without it), or 'decimals', the words before 1 or 2 of them read as a number. Above 'max' a number is read digit by digit.
+# without it), with a 'base' when it has them wrong (ar: two, fifty for 2.5), or 'decimals', the words before 1 or 2 of them
+# read as a number. Above 'max' a number is read digit by digit.
 # From the Numeral Systems of the World's Languages (lingweb.eva.mpg.de), Wiktionary, the CLDR (gle), languagesandnumbers.com
 # (cor, fry, glv, ina, srd, tpi, tso), samoan.ws, the Bislama guide of the New Zealand MPP, Wikipedia (haw), Gvozdanovic
 # 1992 and Tiwari 1960 (bho), spelled as the Wikipedia of the language, the OLDI seed and the SYSPIN (hne) texts do
 language_num2words = {
-    "ary": {"base": "ar"},
-    "arz": {"base": "ar"},
+    "ara": {"base": "ar", "point": "فاصلة"},
+    "ary": {"base": "ar", "point": "فاصلة"},
+    "arz": {"base": "ar", "point": "فاصلة"},
     "azj-script_cyrillic": {
         "base": "az", "letters": ("abcçdeəfgğhxıijkqlmnoöprsştuüvyz", "абҹчдеәфҝғһхыижкглмноөпрсштуүвјз")
     },
@@ -1204,7 +1214,8 @@ language_num2words = {
             17: "pitulas", 18: "wolulas", 19: "sangalas", 20: "rong puluh", 21: "selikur", 22: "rolikur", 23: "telulikur",
             24: "patlikur", 25: "selawé", 26: "nemlikur", 27: "pitulikur", 28: "wolulikur", 29: "sangalikur",
             30: "# puluh[ >]", 50: "sèket[ >]", 60: "sewidak[ >]", 70: "# puluh[ >]", 100: "satus[ >]", 200: "# atus[ >]",
-            1000: "sèwu[ >]", 2000: "# èwu[ >]", 1000000: "sayuta[ >]", 2000000: "# yuta[ >]"
+            1000: "sèwu[ >]", 2000: "# èwu[ >]", 1000000: "sayuta[ >]", 2000000: "# yuta[ >]",
+            1000000000: "samilyar[ >]", 2000000000: "# milyar[ >]", 1000000000000: "sak triliun[ >]", 2000000000000: "# triliun[ >]"
         },
         "counts": {
             2: "rong", 3: "telung", 4: "patang", 5: "limang", 6: "nem", 7: "pitung", 8: "wolung", 9: "sangang", 10: "="

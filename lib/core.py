@@ -131,10 +131,13 @@ footnote_markup = {
 
 footnote_marker_re = re.compile(r'^[\[\(]?(?:\d{1,4}|[a-z]{1,2}|[ivxlc]{1,6}|[*†‡§¶#]{1,3})[\]\)]?\.?$', re.IGNORECASE)
 footnote_href_re = re.compile(r'#[^#]*(?:note|fn|ftn|edn)', re.IGNORECASE)
-# a number token: digits joined by "." or "," or by a space (or NBSP) only when a 3 digits group follows, i.e. 1 234
-number_token_pattern = r'\d+(?:(?:[.,]|[ \u00A0\u202F](?=\d{3}(?!\d)))\d+)*'
+# a number token: digits joined by "." or "," (arabic ٫ or ٬) or by a space (or NBSP) only when a 3 digits group follows, i.e. 1 234
+number_token_pattern = r'\d+(?:(?:[.,٫٬]|[ \u00A0\u202F](?=\d{3}(?!\d)))\d+)*'
 # word chars that cannot touch a number, CJK scripts excluded as they never put spaces around numbers
 number_glue_class = r'[^\W\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]'
+# a number with separators is one behind letters too (Rp25.000, v2.0, و٢٬٥٠٠), its first digits were left otherwise: Rp25.zero.
+# Without them it may be a name (A4, MP3, Boeing747)
+number_glued_start = r'(?<=[\p{L}\p{M}])(?=\d+[.,٫٬]\d)'
 # letters of the scripts written without spaces: glued to a number they stay glued (10个, 3つ)
 no_space_script_re = re.compile(r'[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Myanmar}\p{Khmer}\p{Tibetan}]')
 # a word counted by a title_key() of the TOC, before the number (canto 1) or behind it (1. canto), then its end or a punctuation
@@ -2973,6 +2976,9 @@ def num2words(number:Any, lang:str='en', **kwargs:Any)->str:
     if rules is None:
         return num2words2(number, lang=lang, **kwargs)
     if 'numbers' not in rules:
+        whole, _, decimals = str(number).partition('.')
+        if 'point' in rules and decimals.strip('0') and decimals.isdecimal() and not kwargs:
+            return ' '.join([num2words2(int(whole), lang=rules['base']), rules['point'], *(num2words2(int(digit), lang=rules['base']) for digit in decimals)])
         words, own_words = num2words2(number, lang=rules['base'], **kwargs), rules.get('words', {})
         words = re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words)
         return words.translate(str.maketrans(*rules['letters'])) if 'letters' in rules else words
@@ -3010,7 +3016,12 @@ def parse_number(num_str:str, lang:str)->str|None:
     # locale number to a bare number using "." as decimal point, i.e. 1.234,5 (deu) or 1,234.5 (eng) -> 1234.5
     # thousands groups are exactly 3 digits; returns None when it is not a single number (date, version, list…)
     tok = unicodedata.normalize('NFKC', num_str)
-    if lang in language_decimal_mixed:
+    if re.search(r'[٫٬]', tok):
+        # the arabic separators are the same in every language: 1٬234٫5
+        if not re.fullmatch(r'\d{1,3}(?:٬\d{3})+(?:٫\d{1,12})?|\d{1,18}(?:٫\d{1,12})?', tok):
+            return None
+        integer_part, _, decimal_part = tok.partition('٫')
+    elif lang in language_decimal_mixed:
         # 1.234,5 or 1,234.5, never thousands of a 0 (0,125)
         grouped = re.fullmatch(r'(\d{1,3}([., ])\d{3}(?:\2\d{3})*)(?:(?!\2)[.,](\d{1,12}))?', tok)
         if grouped and int(tok[0]):
@@ -3038,7 +3049,7 @@ def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:
     # separators follow the language locale (see parse_number), so lists like "1,2,3" are never merged
     # into a single number, and chains like dates or versions (12.03.2024, 1.2.3) are read part by part.
     # letters glued to a number are read apart from it, never "tenx" or "fivekm": see _glued_words()
-    number_re = re.compile(r'(?<!\w)(' + number_token_pattern + r')([^\W\d_]++(?!\d))?', re.UNICODE)
+    number_re = re.compile(r'(?:(?<!\w)|' + number_glued_start + r')(' + number_token_pattern + r')([^\W\d_]++(?!\d))?', re.UNICODE)
     number_suffix = language_number_suffixes.get(lang)
     times_word = language_number_words.get(lang, {}).get('times')
     phoneme_map = language_math_phonemes.get(lang, language_math_phonemes[default_language_code])
@@ -3070,8 +3081,8 @@ def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:
         # not a number for this locale (date, version, list…): read each part on its own
         return ''.join(
             _to_words(part, part) if part.isdigit()
-            else ', ' if part == ','
-            else ' ' if part == '.'
+            else ', ' if part in (',', '٬')
+            else ' ' if part in ('.', '٫')
             else part
             for part in re.split(r'(\d+)', unicodedata.normalize('NFKC', num_str))
         )
@@ -3090,6 +3101,9 @@ def set_formatted_number(text:str, lang:str, lang_iso1:str, is_num2words_compat:
     def clean_match(match:re.Match)->str:
         words = _clean_single_num(match.group(1))
         letters = match.group(2)
+        before = re.search(r'[\p{L}\p{M}]$', match.string[:match.start()])
+        if before and words != match.group(1) and not no_space_script_re.match(before.group(0)):
+            words = f' {words}'
         if not letters or words == match.group(1):
             # not read as words (out of range): left as it was
             return words + (letters or '')
@@ -3277,7 +3291,7 @@ def range2words(text:str, lang:str)->str:
     # or a short pause when the language has none; a spaced hyphen (5 - 3) stays a minus for math2words
     range_word = language_number_words.get(lang, {}).get('range')
     range_re = re.compile(
-        r'(?<!' + number_glue_class + r')(?<![.,\-–—/])(' + number_token_pattern + r')([%٪％]?)'  # 15%-20% too
+        r'(?:(?<!' + number_glue_class + r')(?<![.,٫٬\-–—/])|' + number_glued_start + r')(' + number_token_pattern + r')([%٪％]?)'  # 15%-20% too
         r'(?:-|\s*[–—]\s*)'
         r'(' + number_token_pattern + r')(?!' + number_glue_class + r')(?![\-–—/])'
     )
@@ -3296,7 +3310,7 @@ def percent2words(text:str, lang:str)->str:
     if not percent_word or not re.search(r'[%٪％]', text):
         return text
     percent_re = re.compile(
-        r'(?<!' + number_glue_class + r')(' + number_token_pattern + r')\s?[%٪％]'
+        r'(?:(?<!' + number_glue_class + r')|' + number_glued_start + r')(' + number_token_pattern + r')\s?[%٪％]'
         r'|[%٪％]\s?(' + number_token_pattern + r')(?!' + number_glue_class + r')'
     )
 
@@ -3328,15 +3342,19 @@ def currency2words(text:str, lang:str, lang_iso1:str, is_num2words_compat:bool)-
     if not is_num2words_compat or not any(sym in text for sym in currency_symbols):
         return text
     new_lang_iso1 = lang_iso1.replace('zh', 'zh_CN')
-    scale_words = get_scale_words(new_lang_iso1)
-    sym_pat = '(?:' + '|'.join(re.escape(s) for s in sorted(currency_symbols, key=len, reverse=True)) + ')'
+    scale_words = get_scale_words(new_lang_iso1) | language_scale_words.get(lang, {})
+    # a symbol in letters is a word of its own, a dot may follow it: Rp25.000, Rp. 25.000
+    sym_pat = '(?:' + '|'.join(
+        r'(?<!\p{L})' + s + r'(?!\p{L})' if s.isalpha() else re.escape(s) for s in sorted(currency_symbols, key=len, reverse=True)
+    ) + ')'
     if scale_words:
         scale_pat = r'(?:\s+(?i:(' + '|'.join(re.escape(w) for w in sorted(scale_words, key=len, reverse=True)) + r'))(?!\w))?'
     else:
         scale_pat = r'()'
     currency_re = re.compile(
-        r'(' + sym_pat + r')\s?(' + number_token_pattern + r')(?!' + number_glue_class + r')' + scale_pat  # $1,000 or $5 million
-        + r'|(?<!' + number_glue_class + r')(?<![.,])(' + number_token_pattern + r')' + scale_pat + r'\s?(' + sym_pat + r')'  # 1.000 € or 5 millions €
+        r'(' + sym_pat + r')(?:(?<=\p{L})\.)?\s?(' + number_token_pattern + r')(?!' + number_glue_class + r')' + scale_pat  # $1,000 or $5 million
+        + r'|(?:(?<!' + number_glue_class + r')(?<![.,٫٬])|' + number_glued_start + r')(' + number_token_pattern + r')' + scale_pat
+        + r'(?!\s' + sym_pat + r'(?:\d|(?<=\p{L})\.?\s?\d))\s?(' + sym_pat + r')'  # 1.000 € or 5 millions €, not 2019 $500
     )
 
     def _repl(m:re.Match)->str:
