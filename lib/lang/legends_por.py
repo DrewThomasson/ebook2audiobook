@@ -403,6 +403,7 @@ legends = {
     'msg_write_vtt': 'Gravando os blocos VTT no arquivo…',
     'msg_piper_directml_on': 'Piper: rodando na GPU via DirectML — {providers}',
     'msg_piper_directml_off': 'Piper: DirectML não ativado, providers={providers}',
+    'msg_piper_directml_failed': 'AVISO: Piper: O DirectML falhou nesta GPU ({e}). O Piper continua na CPU até que o ebook2audiobook seja reiniciado.',
     'error_xtts_speakers_format': 'Formato de vozes XTTS inválido: {type}',
     'msg_loading_model': 'Carregando o modelo {model}…',
     'msg_moving_model': 'Movendo o modelo {model} para {device}…',
