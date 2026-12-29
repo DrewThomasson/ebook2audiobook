@@ -742,40 +742,52 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
         glued = script != 'hangul' and no_space_script_re.match(left[-1]) and no_space_script_re.match(right[0])
         return f"{left}{'' if glued else ' '}{right}"
 
-    def _read_image(models:list[str])->list[str]|None:
-        # the paragraphs of the image, None when tesseract returns nothing. Its text has the real spaces, its word list has
-        # not (새 들 이 노 래) but gives the position of the lines, more reliable than its own blocks and paragraphs
-        # both from the same run, with options only: the models folder has not the config files of tesseract (txt)
-        with pytesseract.pytesseract.save(img) as (output_name, input_name):
-            pytesseract.pytesseract.run_tesseract(input_name, output_name, extension='tsv', lang='+'.join(models), config='-c tessedit_create_txt=1 -c tessedit_create_tsv=1')
-            txt, tsv = (Path(f'{output_name}.{extension}').read_text(encoding='utf-8') for extension in ('txt', 'tsv'))
-        if not tsv.strip():
-            return None
-        texts = [line.strip() for line in txt.split('\n') if line.strip()]
-        is_rtl = sum(unicodedata.bidirectional(c) in ('R', 'AL') for c in txt) > sum(unicodedata.bidirectional(c) == 'L' for c in txt)
-        boxes = {}
-        for row in tsv.split('\n')[1:]:
-            cols = row.split('\t')
-            if len(cols) == 12 and cols[11].strip():
-                left, top, width, height = map(int, cols[6:10])
-                if is_rtl:
-                    left = -left - width
-                box = boxes.setdefault(tuple(cols[2:5]), dict(par=cols[2:4], left=left, top=top, right=left, bottom=top, first=width))
-                box['left'] = min(box['left'], left)
-                box['top'] = min(box['top'], top)
-                box['right'] = max(box['right'], left + width)
-                box['bottom'] = max(box['bottom'], top + height)
-        lines = list(boxes.values())
-        is_vertical = sum(line['bottom'] - line['top'] > line['right'] - line['left'] for line in lines) * 2 > len(lines)
-        if len(lines) != len(texts) or (is_vertical and script in ('chinese', 'japanese')):
-            # no position to rely on: the paragraphs as tesseract gives them
-            return [functools.reduce(_join_lines, [line.strip() for line in p.split('\n') if line.strip()]) for p in re.split(r'\n\s*\n', txt) if p.strip()]
+    def _get_char_size(line:dict)->float:
+        # the size of a chinese or japanese char of the line, a latin one is half as wide
+        count = sum(1 if unicodedata.east_asian_width(c) in 'WF' else 0.5 for c in line['text'] if not c.isspace())
+        return (line['right'] - line['left']) / max(count, 1)
+
+    def _merge_pieces(lines:list[dict])->list[dict]:
+        # the chinese and japanese models cut some lines in pieces, not always given in order, and read the furigana as a line
+        def _is_furigana(line:dict)->bool:
+            size = line['bottom'] - line['top']
+            return re.fullmatch(r'[\p{Hiragana}\p{Katakana}ー\s]+', line['text']) is not None and any(
+                other['bottom'] - other['top'] > size * 1.6 and other['left'] < line['right'] and line['left'] < other['right']
+                and max(other['top'] - line['bottom'], line['top'] - other['bottom']) < size for other in lines
+            )
+
+        lines = [line for line in lines if not _is_furigana(line)]
+        char_size = sorted(map(_get_char_size, lines))[len(lines) // 2] if lines else 0
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            for other in lines[i+1:]:
+                size = min(line['bottom'] - line['top'], other['bottom'] - other['top'])
+                gap = max(other['left'] - line['right'], line['left'] - other['right'])
+                # a gap of one char, it was not read. The one between two columns is larger
+                is_same_line = abs(line['top'] + line['bottom'] - other['top'] - other['bottom']) < size and not line['is_turned'] and not other['is_turned']
+                if is_same_line and -size < gap < char_size * 1.9:
+                    first, last = sorted((line, other), key=lambda piece: piece['left'])
+                    line.update(
+                        text=_join_lines(first['text'], last['text']), first=first['first'], left=first['left'], right=last['right'],
+                        top=min(line['top'], other['top']), bottom=max(line['bottom'], other['bottom'])
+                    )
+                    lines.remove(other)
+                    break
+            else:
+                i += 1
+        return lines
+
+    def _get_paragraphs(lines:list[dict])->list[str]:
+        def _is_ended(text:str)->bool:
+            return text[-1] in punctuation_split_hard_set or unicodedata.category(text[-1]) in ('Pe', 'Pf')
+
         # the distance to the line above when it is in the same column, the usual one is smaller than before a title or a paragraph apart
         pitches = [0]
         for prev, cur in zip(lines, lines[1:]):
             pitch = cur['top'] - prev['top']
             is_below = pitch * 2 > prev['bottom'] - prev['top'] and prev['left'] < cur['right'] and cur['left'] < prev['right']
-            pitches.append(pitch if is_below else 0)
+            pitches.append(pitch if is_below and not prev['is_turned'] and not cur['is_turned'] else 0)
         pitch = sorted(filter(None, pitches))[sum(map(bool, pitches)) // 2] if any(pitches) else 0
         columns = []
         for i, cur in enumerate(lines):
@@ -789,28 +801,75 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
             for i in column:
                 prev, cur = lines[i-1], lines[i]
                 is_first = i == column[0]
-                # the text can go on at the top of the next column
-                if i == 0 or (is_first and not (cur['top'] < prev['top'] and cur['left'] > prev['right'])):
+                # the text can go on at the top of the next column, not after a line alone (header, title)
+                if i == 0 or (is_first and not (len(columns[n-1]) > 1 and cur['top'] < prev['top'] and cur['left'] > prev['right'])):
                     continue
                 height = max(prev['bottom'] - prev['top'], cur['bottom'] - cur['top'])
-                margin = max(lines[k]['right'] for k in columns[n - is_first])
+                margin_left = min(lines[k]['left'] for k in column)
+                margin_right = max(lines[k]['right'] for k in columns[n - is_first])
                 # a new title, verse or paragraph: its first word had room on the line before, or it is indented
-                has_room = margin - prev['right'] > cur['first'] + height
-                is_indented = not is_first and cur['left'] - prev['left'] > height / 2
-                is_ended = prev['par'] != cur['par'] and texts[i-1][-1] in punctuation_split_hard_set
-                is_new[i] = not texts[i][0].islower() and (has_room or is_indented or is_ended)
+                has_room = margin_right - prev['right'] > cur['first'] + height
+                is_indented = (not is_first and cur['left'] - prev['left'] > height / 2) or (_is_ended(prev['text']) and cur['left'] - margin_left > height / 2)
+                is_ended = prev['par'] != cur['par'] and _is_ended(prev['text'])
+                is_resized = False
+                if script in ('chinese', 'japanese'):
+                    # not for the other scripts, the height of a line depends on its letters there
+                    small, large = sorted((_get_char_size(prev), _get_char_size(cur)))
+                    is_resized = large > small * 1.6 and not _is_ended(cur['text'])
+                is_new[i] = not cur['text'][0].islower() and (has_room or is_indented or is_ended or is_resized)
             # the longest verses reach the margin like prose, but they all start with a capital letter
             breaks = sum(is_new[i] for i in column[1:])
-            if all(texts[i][0].isupper() for i in column) and breaks * (2 if len(column) < 4 else len(column)) > len(column) - 1:
+            if all(lines[i]['text'][0].isupper() for i in column) and breaks * (2 if len(column) < 4 else len(column)) > len(column) - 1:
                 for i in column:
                     is_new[i] = True
         paragraphs = []
-        for text, new in zip(texts, is_new):
+        for line, new in zip(lines, is_new):
             if new:
-                paragraphs.append(text)
+                paragraphs.append(line['text'])
             else:
-                paragraphs[-1] = _join_lines(paragraphs[-1], text)
+                paragraphs[-1] = _join_lines(paragraphs[-1], line['text'])
         return paragraphs
+
+    def _read_image(models:list[str])->tuple[list[str]|None, bool]:
+        # the paragraphs of the image, None when tesseract returns nothing, and if its lines are vertical. Its text has the real
+        # spaces, its word list has not (새 들 이 노 래) but gives the position of the lines, more reliable than its own paragraphs
+        # both from the same run, with options only: the models folder has not the config files of tesseract (txt)
+        with pytesseract.pytesseract.save(img) as (output_name, input_name):
+            pytesseract.pytesseract.run_tesseract(input_name, output_name, extension='tsv', lang='+'.join(models), config='-c tessedit_create_txt=1 -c tessedit_create_tsv=1')
+            txt, tsv = (Path(f'{output_name}.{extension}').read_text(encoding='utf-8') for extension in ('txt', 'tsv'))
+        if not tsv.strip():
+            return None, False
+        boxes = {}
+        for row in tsv.split('\n')[1:]:
+            cols = row.split('\t')
+            if len(cols) == 12 and cols[11].strip():
+                left, top, width, height = map(int, cols[6:10])
+                box = boxes.setdefault(tuple(cols[2:5]), dict(par=cols[2:4], left=left, top=top, right=left, bottom=top, first=width, first_height=height))
+                box['left'] = min(box['left'], left)
+                box['top'] = min(box['top'], top)
+                box['right'] = max(box['right'], left + width)
+                box['bottom'] = max(box['bottom'], top + height)
+        lines = list(boxes.values())
+        texts = [line.strip() for line in txt.split('\n') if line.strip()]
+        sizes = [(line['right'] - line['left'], line['bottom'] - line['top']) for line in lines]
+        is_vertical = script in ('chinese', 'japanese') and sum(h for w, h in sizes if h > w) > sum(w for w, h in sizes if h <= w)
+        if len(lines) != len(texts):
+            # no position to rely on: the paragraphs as tesseract gives them
+            return [functools.reduce(_join_lines, [line.strip() for line in p.split('\n') if line.strip()]) for p in re.split(r'\n\s*\n', txt) if p.strip()], is_vertical
+        is_rtl = sum(unicodedata.bidirectional(c) in ('R', 'AL') for c in txt) > sum(unicodedata.bidirectional(c) == 'L' for c in txt)
+        for line, text, (width, height) in zip(lines, texts, sizes):
+            line['text'] = text
+            # a horizontal line on a vertical page: a header, a page number
+            line['is_turned'] = is_vertical and width > height * 1.5
+            # every line as if it was read from left to right and the next one was below
+            if is_vertical:
+                line['left'], line['top'], line['right'], line['bottom'] = line['top'], -line['right'], line['bottom'], -line['left']
+                line['first'] = line['first_height']
+            elif is_rtl:
+                line['left'], line['right'] = -line['right'], -line['left']
+        if script in ('chinese', 'japanese'):
+            lines = _merge_pieces(lines)
+        return _get_paragraphs(lines), is_vertical
 
     try:
         import pytesseract
@@ -828,7 +887,7 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
             if len(errors) == len(models):
                 return False, errors[0]
         try:
-            merged_lines = _read_image(models)
+            merged_lines, is_vertical = _read_image(models)
             # Handle silent OCR failures (empty or None result)
             if merged_lines is None:
                 error = legends['error_tesseract_empty'].format(lang=lang)
@@ -840,19 +899,30 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
                 if error is not None:
                     return False, error
             try:
-                merged_lines = _read_image(models)
+                merged_lines, is_vertical = _read_image(models)
                 if merged_lines is None:
                     error = legends['error_tesseract_empty_after'].format(lang=lang)
                     return False, error
             except Exception as e:
                 error = legends['error_auto_download_failed'].format(e=e)
                 return False, error
-        if is_cover and script != 'latin':
+        if is_vertical:
+            # the models use their vertical one by themselves once it is installed, only gibberish is read without it
+            vertical_models = [f'{model}_vert' for model in models]
+            missing = [model for model in vertical_models if not os.path.exists(os.path.join(os.environ['TESSDATA_PREFIX'], f'{model}.traineddata'))]
+            errors = [error for error in map(_get_traineddata, missing) if error is not None]
+            if len(errors) == len(vertical_models):
+                return False, errors[0]
+            for error in errors:
+                print(error)
+            if len(errors) < len(missing):
+                merged_lines = _read_image(models)[0] or merged_lines
+        elif is_cover and script not in ('latin', 'chinese', 'japanese'):
             # a model without latin letters (rus) gives a latin title in its own ones, "The Old Garden" -> "Тре О!4 Сбагаеп":
-            # read again with the english model
+            # read again with the english model. The chinese and japanese ones have them, it only garbles their titles
             error = _get_traineddata('eng')
             if error is None:
-                merged_lines = _read_image([*models, 'eng']) or merged_lines
+                merged_lines = _read_image([*models, 'eng'])[0] or merged_lines
             else:
                 print(error)
         # Detect heading-like lines
@@ -1840,12 +1910,12 @@ def get_cover_items(epubBook:EpubBook)->list:
     return list({id(item): item for item in candidates}.values())
 
 def has_script_text(text:str, lang:str)->bool:
-    # at least one letter of the language's own script
+    # at least two letters of the language's own script: a decoration of the cover is read as one (二)
     script = language_mapping.get(lang, {}).get('script')
     if not script:
         return True
     letters = script_classes.get(script, rf'\p{{{script}}}')
-    return bool(re.search(rf'[{letters}]', text))
+    return len(re.findall(rf'[{letters}]', text)) > 1
 
 def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
     # the cover saved as jpg, None when the epub has no cover PIL can read, False when cancelled or failed. A cover
@@ -2714,7 +2784,7 @@ def get_sentences(session_id:str, text:str)->list|None:
 
     def _merge_sentences(left:str, right:str)->str:
         sep = ' '
-        if lang in no_space_langs:
+        if lang in no_space_langs and lang not in phrase_space_langs:
             sep = _get_ideogramms_sep(next((c for c in reversed(left) if c.isalnum()), ''), next((c for c in right if c.isalnum()), ''))
         return f'{left.rstrip()}{sep}{right.lstrip()}'
 
@@ -2725,15 +2795,19 @@ def get_sentences(session_id:str, text:str)->list|None:
             if seg_type == 'sml':
                 tokens.append((seg_content, None, False))
                 continue
-            for i, run in enumerate(latin_run_re.split(seg_content)):
+            runs = latin_run_re.split(seg_content)
+            for i, run in enumerate(runs):
                 is_latin = i % 2 == 1
+                # a latin run ends with the space before the next one
+                is_run_spaced = lang in phrase_space_langs and i > 0 and (run[:1].isspace() or runs[i-1][-1:].isspace())
                 for j, chunk in enumerate(run.split()):
                     # the segmenters lose the spaces of a latin passage, its words are already known
                     words = [chunk] if is_latin else [t.strip() for t in _segment_ideogramms(chunk) if t.strip()]
                     for k, word in enumerate(words):
                         for n, piece in enumerate(_force_split_segment(word)):
-                            sep = '' if n else ' ' if is_latin and j else None
-                            tokens.append((piece, sep, not is_latin and j > 0 and k == 0 and n == 0))
+                            is_spaced = (j > 0 or is_run_spaced) and k == 0 and n == 0
+                            sep = '' if n else ' ' if is_spaced and (is_latin or lang in phrase_space_langs) else None
+                            tokens.append((piece, sep, is_spaced and not is_latin))
         result = []
         buffer = ''
         # the places where the buffer can be cut: (rank, position), 3 = end of a sentence or SML tag, 2 = end of a quote,
@@ -2844,6 +2918,8 @@ def get_sentences(session_id:str, text:str)->list|None:
         merge_ceiling = min(max_chars + max_chars // 2, get_sentence_max_chars(lang))
         # the languages written without spaces between words. Not korean: its own spaces were lost, "오늘은 하늘이" -> "오늘은하늘이"
         no_space_langs = ['zho', 'jpn', 'tha', 'lao', 'mya', 'khm']
+        # these have one between their phrases, the pause other languages have a comma or a full stop for
+        phrase_space_langs = ['tha', 'lao', 'mya', 'khm']
         text, sml_blocks = escape_sml(text)
         assert not SML_TAG_PATTERN.search(text)
         if session['is_gui_process']:
