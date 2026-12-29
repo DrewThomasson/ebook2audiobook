@@ -3137,6 +3137,7 @@ def _abbreviation_tables(lang:str)->tuple:
             } for rule in entry.get('rules', [])
         ]
         entry['one_letter'] = len(key.rstrip('.')) == 1
+        entry['lowercase_letters'] = key.islower() and re.fullmatch(r'(?:\p{L}\.\s?){2,}', key) is not None
         entries[_abbreviation_key(key)] = entry
     # longest first: т.д. before т.
     keys = sorted(abbreviations_mapping[lang], key=len, reverse=True)
@@ -3172,6 +3173,9 @@ def abbreviations2words(text:str, lang:str, block_text:str='')->str:
         before = m.string[max(0, m.start() - 80):m.start()]
         # J. M. Dupont: an initial, not Monsieur
         if entry['one_letter'] and abbr_initial_before_re.search(before):
+            return m.group()
+        # S.H.I.E.L.D., D. H. Lawrence: initials, not i.e. nor d. h.
+        if entry['lowercase_letters'] and m.group().isupper():
             return m.group()
         word = abbr_word_after_re.match(m.string, m.end())
         first, word = (word.group(1), word.group(1) + word.group(2)) if word else ('', '')
@@ -4243,7 +4247,7 @@ def _normalize_text_tables(lang:str)->tuple:
     specialchars = specialchars_mapping.get(lang, specialchars_mapping.get(default_language_code, specialchars_mapping['eng']))
     specialchars_table = {ord(char): f" {word} " for char, word in specialchars.items()}
     # a one letter dotted word: an initial right before it (J. K. Rowling), the word after it (Plan B. It, "Plan B." It)
-    initial_before_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])\p{L}\.[ \u00A0]+$')
+    initial_before_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}])(\p{L})\.[ \u00A0]+$')
     word_after_pattern = re.compile(r'["\'\p{Pi}\p{Pf}]*+\s*+[\p{Ps}\p{Pi}\p{Pf}"\']*+(\S)([\p{L}\p{M}]*)')
     # the one letter words a text writes in lowercase, alone (a man) or elided before a vowel (l'homme), and what follows one
     # starting a sentence: a word (A man), the rest of an elided one (L'homme, I'm) or a space (E' vero), never a dot
@@ -4251,10 +4255,18 @@ def _normalize_text_tables(lang:str)->tuple:
     vowel_class = r'[^\P{Ll}bcdfgjklmnpqrstvwxz]'
     one_letter_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}\'’.-])\p{Ll}(?=\s+\p{L})|(?<![\p{L}\p{M}\p{N}])[bcdjlmnst][\'’](?=' + vowel_class + ')')
     one_letter_after_pattern = re.compile(r'\s+(?=["\'\p{Pi}\p{Pf}\p{L}\p{N}])|([\'’])(?:(\s)|(' + vowel_class + r')|\p{Ll})')
+    # a capitalized word after a dotted capital letter (U.S. Army), starting a sentence or a paragraph, or inside a sentence
+    space_after = r'(?=["\'\p{Pi}\p{Pf}]*\s)'
+    capitalized_pattern = re.compile(
+        r'(?:(?P<letter>(?<![\p{L}\p{M}\p{N}])\p{Lu}\.)' + space_after +
+        r'|(?P<start>(?<=[\p{L}\p{M}]{3})[.!?…]' + space_after + r'|\p{Co})|(?<=[\p{L}\p{M}\p{N},;])' + space_after + ')'
+        r'[\s\p{Ps}\p{Pi}\p{Pf}"\']*(\p{Lu}[\p{L}\p{M}]*)'
+    )
     return (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
             newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
             spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
-            soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern, one_letter_after_pattern)
+            soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern, one_letter_after_pattern,
+            capitalized_pattern)
 
 def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None)->str:
 
@@ -4262,9 +4274,10 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
      newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
      specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern,
-     one_letter_after_pattern) = _normalize_text_tables(lang)
+     one_letter_after_pattern, capitalized_pattern) = _normalize_text_tables(lang)
     lowercase_words:set|None = None
     one_letter_words:set|None = None
+    sentence_words:set|None = None
 
     def _abbr(match:re.Match)->str:
         # an abbreviation of the book without a spoken word loses its period, or it is read as the end of a sentence
@@ -4276,12 +4289,17 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
         # a one letter word ending a sentence (Plan B. It worked, vitamin C. The, 12 degrés E. Il) keeps its period, an
         # initial (J. Smith, John F. Kennedy, J. K. Rowling) does not: after it the end of the text, an escaped SML tag
         # or a capitalized common word, one the text also writes all lowercase (it, the, il), never a name (Smith). A one
-        # letter word too (vitamin C. A man, plan B. I go), for a one letter one only: vol. I of
+        # letter word too (vitamin C. A man, plan B. I go), for dotted letters only: vol. I of. An acronym or initials in
+        # capitals (U.S. Army, E. B. White) ask for more, a word starting sentences: lives in the U.S. The war. A quote
+        # NonTextFilter leaves apart ends the sentence after one letter ("plan B. " Then), not after more ("P. T. " Barnum)
         nonlocal lowercase_words
         source = match.string
-        if initial_before_pattern.search(source[max(0, match.start() - 16):match.start()]):
-            return False
-        after = word_after_pattern.match(source, match.end())
+        is_dotted = match.re is acronym_pattern
+        before = initial_before_pattern.search(source[max(0, match.start() - 16):match.start()])
+        letters = (before.group(1) if before else '') + match.group().replace('.', '')
+        is_acronym = before is not None or is_dotted and len(letters) > 1
+        is_initials = is_acronym and not (is_dotted and letters.islower())
+        after = (abbr_word_after_re if is_acronym else word_after_pattern).match(source, match.end())
         if after is None:
             return True
         first, rest = after.group(1), after.group(2)
@@ -4290,12 +4308,26 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
         if not first.isupper():
             return False
         if not rest:
-            return len(match.group()) == 2 and _is_one_letter_word(first, source, after.end())
+            return is_dotted and _is_one_letter_word(first, source, after.end(), is_initials)
+        if is_initials:
+            return rest.islower() and (first + rest).lower() in _get_sentence_words(source)
         if lowercase_words is None:
             lowercase_words = {w for w in re.findall(r'[\p{L}\p{M}]+', source) if w.islower()}
         return (first + rest).lower() in lowercase_words
 
-    def _is_one_letter_word(letter:str, source:str, end:int)->bool:
+    def _get_sentence_words(source:str)->set:
+        # the words starting the sentences of a text (the, he, in): of the 100 it writes the most in lowercase, the ones starting
+        # more sentences than they follow a dotted capital (army) and hardly ever capitalized inside a sentence
+        nonlocal sentence_words
+        if sentence_words is None:
+            letter, start, inside = Counter(), Counter(), Counter()
+            for m in capitalized_pattern.finditer(source):
+                (letter if m.group('letter') else start if m.group('start') else inside)[m.group(3).lower()] += 1
+            lowercase = Counter(w for w in re.findall(r'[\p{L}\p{M}]+', source) if w.islower())
+            sentence_words = {w for w, count in lowercase.most_common(100) if start[w] > letter[w] and count >= inside[w] * 5}
+        return sentence_words
+
+    def _is_one_letter_word(letter:str, source:str, end:int, is_initials:bool)->bool:
         # a capital letter starting a sentence as a word, not an initial (A. Smith) nor the one of a surname (N'Dour, Ó Riain)
         nonlocal one_letter_words
         after = one_letter_after_pattern.match(source, end)
@@ -4307,7 +4339,7 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
             one_letter_words = {w.replace('’', "'") for w in one_letter_pattern.findall(source)}
         if after.group(1):
             return after.group(3) is not None and f"{letter.lower()}'" in one_letter_words
-        return letter.lower() in one_letter_words
+        return letter.lower() in (_get_sentence_words(source) if is_initials else one_letter_words)
 
     def _hard_run(match:re.Match)->str:
         # one hard punctuation for the run, ? ! … before the period: (wow!). -> wow! (the last one was kept: wow.)
@@ -4319,9 +4351,7 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
         # a single non latin initial (А. Пушкин) keeps its dot as before
         if len(letters) == 1 and not letters.isascii():
             return match.group()
-        if len(letters) == 1 and match.group().endswith('.') and _ends_sentence(match):
-            return f'{letters.upper()}.'
-        return ' '.join(letters.upper())
+        return ' '.join(letters.upper()) + ('.' if match.group().endswith('.') and _ends_sentence(match) else '')
 
     # Remove emojis
     text = emoji_pattern.sub('', text)
