@@ -745,7 +745,10 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
     def _read_image(models:list[str])->list[str]|None:
         # the paragraphs of the image, None when tesseract returns nothing. Its text has the real spaces, its word list has
         # not (새 들 이 노 래) but gives the position of the lines, more reliable than its own blocks and paragraphs
-        txt, tsv = pytesseract.run_and_get_multiple_output(img, extensions=['txt', 'tsv'], lang='+'.join(models))
+        # both from the same run, with options only: the models folder has not the config files of tesseract (txt)
+        with pytesseract.pytesseract.save(img) as (output_name, input_name):
+            pytesseract.pytesseract.run_tesseract(input_name, output_name, extension='tsv', lang='+'.join(models), config='-c tessedit_create_txt=1 -c tessedit_create_tsv=1')
+            txt, tsv = (Path(f'{output_name}.{extension}').read_text(encoding='utf-8') for extension in ('txt', 'tsv'))
         if not tsv.strip():
             return None
         texts = [line.strip() for line in txt.split('\n') if line.strip()]
