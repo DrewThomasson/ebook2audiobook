@@ -2972,12 +2972,19 @@ def num2words(number:Any, lang:str='en', **kwargs:Any)->str:
     rules = language_num2words.get(lang)
     if rules is None:
         return num2words2(number, lang=lang, **kwargs)
-    if 'numbers' not in rules or ('base' in rules and kwargs.get('to', 'cardinal') != 'cardinal'):
+    if 'numbers' not in rules:
         words, own_words = num2words2(number, lang=rules['base'], **kwargs), rules.get('words', {})
         words = re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words)
         return words.translate(str.maketrans(*rules['letters'])) if 'letters' in rules else words
     if kwargs.get('to', 'cardinal') != 'cardinal':
-        raise NotImplementedError(f"{lang}: {kwargs['to']}")
+        if 'base' not in rules:
+            raise NotImplementedError(f"{lang}: {kwargs['to']}")
+        # the base's ordinal or price, its numbers as the language reads them: sepuluh loro dolar seket sen -> rolas dolar sèket sen
+        words, (whole, cents) = num2words2(number, lang=rules['base'], **kwargs), divmod(round(number * 100), 100)
+        before, found, after = words.partition(num2words2(whole, lang=rules['base']))
+        if cents:
+            after = _joined(_own_words(cents)).join(after.rsplit(num2words2(cents, lang=rules['base']), 1))
+        return before + _joined(_own_words(whole)) + after if found else words
     if number < 0:
         raise OverflowError(number)
     whole, _, decimals = (f'{number:.12f}'.rstrip('0') if isinstance(number, float) else str(number)).partition('.')
@@ -3290,12 +3297,15 @@ def percent2words(text:str, lang:str)->str:
 
 def get_scale_words(lang_iso1:str)->dict:
     # scale words taken from num2words itself, i.e. {'million': 1000000, 'millions': 1000000, 'millionen': 1000000…}
+    # a language with its own numbers may say them otherwise before a scale (jav loro, rong yuta), its base does not
+    rules = language_num2words.get(lang_iso1, {})
+    read, lang_iso1 = (num2words2, rules['base']) if 'numbers' in rules and 'base' in rules else (num2words, lang_iso1)
     scale_words = {}
     for power in (3, 6, 9, 12):
         for n in (1, 2, 5):
             try:
-                words = num2words(n * 10 ** power, lang=lang_iso1).split()
-                if len(words) > 1 and ' '.join(words[:-1]) == num2words(n, lang=lang_iso1):
+                words = read(n * 10 ** power, lang=lang_iso1).split()
+                if len(words) > 1 and ' '.join(words[:-1]) == read(n, lang=lang_iso1):
                     scale_words[words[-1].lower()] = 10 ** power
             except Exception:
                 continue

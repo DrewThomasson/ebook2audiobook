@@ -985,10 +985,11 @@ chapter_name_mapping = {
 }
 
 # languages num2words does not know by their code, their numbers read otherwise in English, digit by digit, and their native
-# digits (१२, ۱۲) not at all. 'base': the num2words language reading them, the one they belong to (npi is ne, swh is sw) or,
-# for the languages counting nearly as in Hindi, hi, 'words' being the ones they say another way, 'letters' the ones of the
-# base and, in the same order, those of the script they are written in.
-# 'numbers' are the language's own words, before its base's (left with the ordinals and the currencies), a rule from each
+# digits (१२, ۱۲) not at all, or knows but reads wrong (jav: 12 is rolas, not sepuluh loro). 'base': the num2words language
+# reading them, the one they belong to (npi is ne, swh is sw) or, for the languages counting nearly as in Hindi, hi, 'words'
+# being the ones they say another way, 'letters' the ones of the base and, in the same order, those of the script they are
+# written in.
+# 'numbers' are the language's own words, before its base's (whose ordinals and prices take them too), a rule from each
 # number up to the next one, as the CLDR spells numbers: < is how many tens, hundreds, thousands, millions… there are, > what
 # is left over them (over the number itself without <), [ ] only read with something left, else what follows its |:
 # "<hûndert[>]" from 200 on reads 345 as three hundred and what 45 reads. # is < read by 'counts', & is > read by 'rests',
@@ -1188,7 +1189,7 @@ language_num2words = {
         },
         "point": "puncto"
     },
-    "jvn": {
+    "jav": {
         "base": "jv",
         "numbers": {
             0: "nol", 1: "siji", 2: "loro", 3: "telu", 4: "papat", 5: "lima", 6: "enem", 7: "pitu", 8: "wolu", 9: "sanga",
@@ -1196,7 +1197,7 @@ language_num2words = {
             17: "pitulas", 18: "wolulas", 19: "sangalas", 20: "rong puluh", 21: "selikur", 22: "rolikur", 23: "telulikur",
             24: "patlikur", 25: "selawé", 26: "nemlikur", 27: "pitulikur", 28: "wolulikur", 29: "sangalikur",
             30: "# puluh[ >]", 50: "sèket[ >]", 60: "sewidak[ >]", 70: "# puluh[ >]", 100: "satus[ >]", 200: "# atus[ >]",
-            1000: "sewu[ >]", 2000: "# ewu[ >]", 1000000: "sayuta[ >]", 2000000: "# yuta[ >]"
+            1000: "sèwu[ >]", 2000: "# èwu[ >]", 1000000: "sayuta[ >]", 2000000: "# yuta[ >]"
         },
         "counts": {
             2: "rong", 3: "telung", 4: "patang", 5: "limang", 6: "nem", 7: "pitung", 8: "wolung", 9: "sangang", 10: "="
@@ -1292,6 +1293,8 @@ language_num2words = {
         "max": 999999999999
     }
 }
+# the Javanese of Suriname counts as the one of Java
+language_num2words["jvn"] = language_num2words["jav"]
 
 # languages reading a number before a chapter word as an ordinal, roman (IV. Kapitel = viertes Kapitel,
 # IV. fejezet = negyedik fejezet, IV luku = neljäs luku) or in digits with a dot or a hyphen (4. Kapitel, 4-тарау). num2words gives the masculine ordinal, 'endings' turn it
