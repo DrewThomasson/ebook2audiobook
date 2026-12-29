@@ -403,6 +403,7 @@ legends = {
     'msg_write_vtt': 'VTT-blokkok írása a fájlba…',
     'msg_piper_directml_on': 'Piper: GPU-n fut DirectML-lel — {providers}',
     'msg_piper_directml_off': 'Piper: a DirectML nem aktív, providers={providers}',
+    'msg_piper_directml_failed': 'FIGYELMEZTETÉS: Piper: A DirectML nem működik ezen a GPU-n ({e}). A Piper folytatja a működést a CPU-n, amíg az ebook2audiobook újra nem indul.',
     'error_xtts_speakers_format': 'Érvénytelen XTTS-hangformátum: {type}',
     'msg_loading_model': 'A(z) {model} modell betöltése…',
     'msg_moving_model': 'A(z) {model} modell áthelyezése ide: {device}…',

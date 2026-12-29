@@ -403,6 +403,7 @@ legends = {
     'msg_write_vtt': 'در حال نوشتن بلوک‌های VTT در فایل…',
     'msg_piper_directml_on': 'Piper: روی GPU از طریق DirectML اجرا می‌شود — {providers}',
     'msg_piper_directml_off': 'Piper: DirectML فعال نیست، providers={providers}',
+    'msg_piper_directml_failed': 'هشدار: Piper: DirectML در این GPU ({e}) با خطا مواجه شد. Piper تا زمانی که ebook2audiobook مجدداً راه‌اندازی شود، روی CPU ادامه می‌دهد.',
     'error_xtts_speakers_format': 'قالب صداهای XTTS نامعتبر است: {type}',
     'msg_loading_model': 'در حال بارگیری مدل {model}…',
     'msg_moving_model': 'در حال انتقال مدل {model} به {device}…',

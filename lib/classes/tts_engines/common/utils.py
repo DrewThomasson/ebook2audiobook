@@ -87,6 +87,45 @@ def out_of_memory(error:Any)->bool:
     # error: an exception or its text (the workers return theirs as text)
     return out_of_memory_re.search(f'{type(error).__name__}: {error}') is not None
 
+def onnx_error_text(e:BaseException)->str:
+    # DirectML's errors end with Windows' own text, in the system language and its ANSI codepage. onnxruntime hands them to
+    # python as UTF-8: on a non-English Windows a UnicodeDecodeError takes the place of the error (crash report
+    # c9b6113ac30159d9: byte 0xf9, the "ù" of an Italian Windows). It still holds the whole text. Only for an error raised
+    # by onnxruntime: the bytes of any other UnicodeDecodeError can be the user's ebook
+    if isinstance(e, UnicodeDecodeError):
+        text = e.object.decode('mbcs' if sys.platform == systems['WINDOWS'] else 'cp1252', errors='replace')
+    else:
+        text = f'{type(e).__name__}: {e}'
+    return ' '.join(text.split())
+
+class DmlSession:
+    # the onnxruntime session of a Piper voice on DirectML (TTSUtils._try_dml()), with the CPU one PiperVoice.load() made: a
+    # DirectML session that loads can still fail at any sentence (GPU hung or removed, out of memory, an op the driver
+    # refuses). That run is done again on the CPU, and the voice stays there
+    # set at the first failure, for the life of the process: Piper is loaded again at each conversion, and a hung GPU
+    # would hang (and reset the display) once more each time
+    failed = False
+
+    def __init__(self, dml:Any, cpu:Any)->None:
+        self.dml = dml
+        self.cpu = cpu
+
+    def run(self, output_names:list|None, input_feed:dict, run_options:Any=None)->list:
+        if self.dml is None:
+            return self.cpu.run(output_names, input_feed, run_options)
+        try:
+            return self.dml.run(output_names, input_feed, run_options)
+        except Exception as e:
+            error = onnx_error_text(e)
+        bug_reporter.event(f'DirectML failed in Piper, retried on CPU: {error}')
+        # raises when the model or its input is at fault: DirectML is not
+        result = self.cpu.run(output_names, input_feed, run_options)
+        self.dml = None
+        DmlSession.failed = True
+        msg = legends['msg_piper_directml_failed'].format(e=error)
+        print(msg)
+        return result
+
 class NonFiniteLogits(RuntimeError):
     # raised by TTSUtils._finite_logits_guard() in place of torch.multinomial()'s own check: a plain error that leaves
     # the GPU context of the process usable
@@ -361,6 +400,8 @@ class TTSUtils:
                 pass
 
     def _try_dml(self, engine:Any, checkpoint_path:str)->None:
+        if DmlSession.failed:
+            return
         try:
             import onnxruntime as ort
             if 'DmlExecutionProvider' not in ort.get_available_providers():
@@ -370,16 +411,19 @@ class TTSUtils:
             sess_options.intra_op_num_threads = 1
             providers = [('DmlExecutionProvider', {"device_id": 0}), 'CPUExecutionProvider']
             sess = ort.InferenceSession(str(checkpoint_path), sess_options=sess_options, providers=providers)
-            engine.session = sess
             active = sess.get_providers()
             on_gpu = 'DmlExecutionProvider' in active
+            if on_gpu:
+                # DmlSession falls back instead of onnxruntime, which does it on some errors only
+                sess.disable_fallback()
+                engine.session = DmlSession(sess, engine.session)
             msg = legends['msg_piper_directml_on'].format(providers=active) if on_gpu else legends['msg_piper_directml_off'].format(providers=active)
             print(msg)
             progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
             if progress_bar is not None:
                 progress_bar((1, 2), desc=msg)
         except Exception as e:
-            error = f'_try_dml(): DirectML GPU path unavailable ({e!r}); ONNX will run on CPU.'
+            error = f'_try_dml(): DirectML GPU path unavailable ({onnx_error_text(e)}); ONNX will run on CPU.'
             print(error)
 
     def _check_onnx_cuda(self, engine:Any)->None:

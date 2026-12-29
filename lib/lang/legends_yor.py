@@ -403,6 +403,7 @@ legends = {
     'msg_write_vtt': 'À ń kọ àwọn àkójọ VTT sínú fáìlì…',
     'msg_piper_directml_on': 'Piper: ń ṣiṣẹ́ lórí GPU nípasẹ̀ DirectML — {providers}',
     'msg_piper_directml_off': 'Piper: DirectML kò ṣiṣẹ́, providers={providers}',
+    'msg_piper_directml_failed': 'ÌKÌLỌ̀: Piper: DirectML kùnà lórí GPU yìí ({e}). Piper ń bá a lọ lórí CPU títí ebook2audiobook yóò fi tún bẹ̀rẹ̀.',
     'error_xtts_speakers_format': 'Ọ̀nà àwọn ohùn XTTS kò wúlò: {type}',
     'msg_loading_model': 'À ń ṣí àwòṣe {model}…',
     'msg_moving_model': 'À ń gbé àwòṣe {model} lọ sí {device}…',
