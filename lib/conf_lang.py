@@ -27,11 +27,17 @@ acronym_as_word_languages = ['spa', 'ita', 'por', 'cat', 'glg']
 
 # languages writing decimals with a comma and grouping thousands with a dot or a space (i.e. 1.234,5 or 1 234,5)
 language_decimal_comma = [
-    'afr', 'arg', 'ast', 'aze', 'bak', 'bel', 'bos', 'bre', 'bul', 'cat', 'ces', 'chv', 'dan', 'deu', 'ell', 'epo',
-    'est', 'eus', 'fao', 'fin', 'fra', 'fry', 'glg', 'grc', 'hrv', 'hun', 'hye', 'ind', 'isl', 'ita', 'jav', 'jvn',
-    'kat', 'kaz', 'kir', 'lav', 'lit', 'ltz', 'mkd', 'nld', 'nno', 'nob', 'nor', 'oci', 'pol', 'por', 'ron', 'rus',
-    'slk', 'spa', 'sqi', 'srd', 'srp', 'swe', 'tat', 'tgk', 'tuk', 'tur', 'ukr', 'uzb', 'vie'
+    'afr', 'arg', 'ast', 'aze', 'azj-script_cyrillic', 'azj-script_latin', 'bak', 'bel', 'bos', 'bre', 'bul', 'cat',
+    'ces', 'chv', 'dan', 'deu', 'ell', 'epo', 'est', 'eus', 'fao', 'fin', 'fra', 'fry', 'glg', 'grc', 'hrv', 'hun',
+    'hye', 'ina', 'ind', 'isl', 'ita', 'jav', 'jvn', 'kat', 'kaz', 'kir', 'lat', 'lav', 'lin', 'lit', 'ltz', 'mkd',
+    'nld', 'nno', 'nob', 'nor', 'oci', 'pol', 'por', 'roh', 'ron', 'rus', 'slk', 'spa', 'sqi', 'srd', 'srp', 'sun',
+    'swe', 'tat', 'tgk', 'tuk', 'tuk-script_arabic', 'tuk-script_latin', 'tur', 'ukr', 'uzb', 'uzb-script_cyrillic',
+    'uzn', 'vie', 'wol'
 ]
+
+# languages whose texts write both 1.234,5 and 1,234.5: the 3 digits behind a separator are thousands (2.000 as 2,000), less or
+# more of them decimals (2,5 as 2.5). The CLDR has them with a comma, but 2,000 is their usual two thousand
+language_decimal_mixed = ['ful', 'hat', 'kin', 'lao', 'pus', 'tso']
 
 # legacy (pre-Unicode) code pages a .txt in the language was most likely saved in, most likely first. read_text_file()
 # lets charset_normalizer choose among them before it guesses among all, a tie goes to the first. By language_mapping
@@ -1010,6 +1016,7 @@ language_num2words = {
     "npi": {"base": "ne"},
     "ory": {"base": "or"},
     "swh": {"base": "sw"},
+    "tuk-script_latin": {"base": "tk"},
     "urd-script_arabic": {"base": "ur"},
     "uzb-script_cyrillic": {"base": "uz_Cyrl"},
     "uzn": {"base": "uz"},

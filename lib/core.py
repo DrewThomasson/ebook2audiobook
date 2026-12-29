@@ -3010,7 +3010,16 @@ def parse_number(num_str:str, lang:str)->str|None:
     # locale number to a bare number using "." as decimal point, i.e. 1.234,5 (deu) or 1,234.5 (eng) -> 1234.5
     # thousands groups are exactly 3 digits; returns None when it is not a single number (date, version, list…)
     tok = unicodedata.normalize('NFKC', num_str)
-    if lang in language_decimal_comma:
+    if lang in language_decimal_mixed:
+        # 1.234,5 or 1,234.5, never thousands of a 0 (0,125)
+        grouped = re.fullmatch(r'(\d{1,3}([., ])\d{3}(?:\2\d{3})*)(?:(?!\2)[.,](\d{1,12}))?', tok)
+        if grouped and int(tok[0]):
+            integer_part, decimal_part = grouped.group(1), grouped.group(3)
+        elif re.fullmatch(r'\d{1,18}(?:[.,]\d{1,12})?', tok):
+            integer_part, _, decimal_part = tok.replace(',', '.').partition('.')
+        else:
+            return None
+    elif lang in language_decimal_comma:
         if re.fullmatch(r'\d{1,3}(?:[. ]\d{3})+(?:,\d{1,12})?|\d{1,18}(?:,\d{1,12})?', tok):
             integer_part, _, decimal_part = tok.partition(',')
         elif re.fullmatch(r'\d{1,18}\.\d{1,12}', tok):
