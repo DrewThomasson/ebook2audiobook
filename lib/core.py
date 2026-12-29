@@ -143,6 +143,8 @@ no_space_script_re = re.compile(r'[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{T
 # a latin passage inside a text of these scripts: from its first letter or digit (and the quote or bracket opening it) to
 # the next char of another script, its own spaces and punctuation included
 latin_run_re = re.compile(r'([("\'\[“‘]*[\p{Latin}0-9][\p{Latin}\u0300-\u036F\x20-\x7E\u00A0\u2010-\u2027]*)')
+# a space between two chinese or japanese chars, their punctuation included: the OCR puts one between the words
+cjk_space_re = re.compile(r'(?<=[\p{Han}\p{Hiragana}\p{Katakana}\u3000-\u303F\uFF00-\uFFEF]) +(?=[\p{Han}\p{Hiragana}\p{Katakana}\u3000-\u303F\uFF00-\uFFEF])')
 # the unicode scripts of the language_mapping ones not named after a single one
 script_classes = {
     "chinese": r'\p{Han}',
@@ -711,58 +713,36 @@ def compare_checksums(session_id:str)->tuple[bool, str|None]:
 
 def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, str|None]:
 
-    def _download_traineddata(code:str)->str|None:
+    def _get_traineddata(model:str, force:bool=False)->str|None:
         # None once the model is installed, else the error
-        tessdata_dir = os.environ['TESSDATA_PREFIX']
-        os.makedirs(tessdata_dir, exist_ok=True)
-        url = f'https://github.com/tesseract-ocr/tessdata_best/raw/main/{code}.traineddata'
-        dest_path = os.path.join(tessdata_dir, f'{code}.traineddata')
-        msg = legends['msg_downloading_traineddata'].format(lang=code, dir=tessdata_dir)
-        print(msg)
-        response = requests.get(url, timeout=15)
-        if response.status_code != 200:
-            return legends['error_traineddata_download'].format(lang=code, code=response.status_code)
-        with open(dest_path, 'wb') as f:
-            f.write(response.content)
-        msg = legends['msg_traineddata_installed'].format(lang=code)
-        print(msg)
-        return None
-
-    try:
-        import pytesseract
-        from html import escape as html_escape
-        debug = True
         try:
-            data = pytesseract.image_to_data(img, lang=lang, output_type=pytesseract.Output.DATAFRAME)
-            # Handle silent OCR failures (empty or None result)
-            if data is None or data.empty:
-                error = legends['error_tesseract_empty'].format(lang=lang)
-                return False, error
-        except (pytesseract.TesseractError, Exception) as e:
-            print(f'The OCR {lang} trained model must be downloaded.')
-            try:
-                error = _download_traineddata(lang)
-                if error is not None:
-                    return False, error
-                data = pytesseract.image_to_data(img, lang=lang, output_type=pytesseract.Output.DATAFRAME)
-                if data is None or data.empty:
-                    error = legends['error_tesseract_empty_after'].format(lang=lang)
-                    return False, error
-            except Exception as e:
-                error = legends['error_auto_download_failed'].format(e=e)
-                return False, error
-        if is_cover and language_mapping.get(lang, {}).get('script') != 'latin':
-            # a model without latin letters (rus) gives a latin title in its own ones, "The Old Garden" -> "Тре О!4 Сбагаеп":
-            # read again with the english model, which tesseract ignores without an error when it is missing
-            try:
-                error = None if os.path.exists(os.path.join(os.environ['TESSDATA_PREFIX'], 'eng.traineddata')) else _download_traineddata('eng')
-                if error is None:
-                    data = pytesseract.image_to_data(img, lang=f'{lang}+eng', output_type=pytesseract.Output.DATAFRAME)
-                else:
-                    print(error)
-            except Exception as e:
-                error = legends['error_auto_download_failed'].format(e=e)
-                print(error)
+            tessdata_dir = os.environ['TESSDATA_PREFIX']
+            dest_path = os.path.join(tessdata_dir, f'{model}.traineddata')
+            if os.path.exists(dest_path) and not force:
+                return None
+            os.makedirs(tessdata_dir, exist_ok=True)
+            url = f'https://github.com/tesseract-ocr/tessdata_best/raw/main/{model}.traineddata'
+            msg = legends['msg_downloading_traineddata'].format(lang=model, dir=tessdata_dir)
+            print(msg)
+            response = requests.get(url, timeout=15)
+            if response.status_code != 200:
+                return legends['error_traineddata_download'].format(lang=model, code=response.status_code)
+            with open(dest_path, 'wb') as f:
+                f.write(response.content)
+            msg = legends['msg_traineddata_installed'].format(lang=model)
+            print(msg)
+            return None
+        except Exception as e:
+            return legends['error_auto_download_failed'].format(e=e)
+
+    def _read_image(models:list[str])->str|None:
+        # the text of the image, a blank line between its blocks. None when tesseract returns nothing
+        if script in ('chinese', 'japanese', 'hangul'):
+            # word by word these models give single characters, only their text has the real spaces: 새들이 노래하는, not 새 들 이 노 래
+            return pytesseract.image_to_string(img, lang='+'.join(models))
+        data = pytesseract.image_to_data(img, lang='+'.join(models), output_type=pytesseract.Output.DATAFRAME)
+        if data is None or data.empty:
+            return None
         data = data.dropna(subset=['text'])
         lines = []
         last_block = None
@@ -775,7 +755,51 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
                 lines.append('')  # blank line between blocks
             lines.append(text)
             last_block = block
-        joined = '\n'.join(lines)
+        return '\n'.join(lines)
+
+    try:
+        import pytesseract
+        from html import escape as html_escape
+        debug = True
+        script = language_mapping.get(lang, {}).get('script')
+        # tesseract has no model named zho or yue. Both of its chinese ones: the language does not tell if the book is in
+        # simplified or traditional characters, and each one misreads the other
+        models = ['chi_sim', 'chi_tra'] if script == 'chinese' else [lang]
+        if len(models) > 1:
+            # tesseract ignores a missing model without an error when another one loads
+            errors = [error for error in map(_get_traineddata, models) if error is not None]
+            for error in errors:
+                print(error)
+            if len(errors) == len(models):
+                return False, errors[0]
+        try:
+            joined = _read_image(models)
+            # Handle silent OCR failures (empty or None result)
+            if joined is None:
+                error = legends['error_tesseract_empty'].format(lang=lang)
+                return False, error
+        except (pytesseract.TesseractError, Exception) as e:
+            print(f'The OCR {lang} trained model must be downloaded.')
+            for model in models:
+                error = _get_traineddata(model, force=True)
+                if error is not None:
+                    return False, error
+            try:
+                joined = _read_image(models)
+                if joined is None:
+                    error = legends['error_tesseract_empty_after'].format(lang=lang)
+                    return False, error
+            except Exception as e:
+                error = legends['error_auto_download_failed'].format(e=e)
+                return False, error
+        if is_cover and script != 'latin':
+            # a model without latin letters (rus) gives a latin title in its own ones, "The Old Garden" -> "Тре О!4 Сбагаеп":
+            # read again with the english model
+            error = _get_traineddata('eng')
+            if error is None:
+                joined = _read_image([*models, 'eng']) or joined
+            else:
+                print(error)
         raw_lines = [l.strip() for l in joined.split('\n')]
         # Normalize line breaks
         merged_lines = []
@@ -799,11 +823,16 @@ def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, 
         debug_dump = []
         for i, p in enumerate(merged_lines):
             is_heading = False
-            if p.isupper() and len(p.split()) <= 8:
+            word_count = len(p.split())
+            if script in ('chinese', 'japanese'):
+                # no spaces to count the words with, about 2 characters each
+                p = cjk_space_re.sub('', p)
+                word_count = max(word_count, len(p) // 2)
+            if p.isupper() and word_count <= 8:
                 is_heading = True
-            elif len(p.split()) <= 5 and p.istitle():
+            elif word_count <= 5 and p.istitle():
                 is_heading = True
-            elif (i == 0 or (i > 0 and merged_lines[i-1] == '')) and len(p.split()) <= 10:
+            elif (i == 0 or (i > 0 and merged_lines[i-1] == '')) and word_count <= 10:
                 is_heading = True
             if is_heading:
                 xhtml_parts.append(f'<h2>{html_escape(p)}</h2>')
@@ -2660,10 +2689,6 @@ def get_sentences(session_id:str, text:str)->list|None:
             elif lang == 'jpn':
                 import nagisa
                 result.extend(nagisa.tagging(text).words)
-            elif lang == 'kor':
-                from soynlp.tokenizer import LTokenizer
-                ltokenizer = LTokenizer()
-                result.extend([t for t in ltokenizer.tokenize(text) if t.strip()])
             elif lang in ['tha','lao','mya','khm']:
                 from pythainlp.tokenize import word_tokenize
                 result.extend([t for t in word_tokenize(text, engine='newmm') if t.strip()])
@@ -2920,7 +2945,8 @@ def get_sentences(session_id:str, text:str)->list|None:
             merged_list.append(cur)
             i += 1
         final_list = merged_list
-        if lang in ['zho', 'jpn', 'kor', 'tha', 'lao', 'mya', 'khm']:
+        # the languages written without spaces between words. Not korean: its own spaces were lost, "오늘은 하늘이" -> "오늘은하늘이"
+        if lang in ['zho', 'jpn', 'tha', 'lao', 'mya', 'khm']:
             result = []
             for s in final_list:
                 # the space parts a latin sentence from the next one
