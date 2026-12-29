@@ -2980,7 +2980,7 @@ def num2words(number:Any, lang:str='en', **kwargs:Any)->str:
         if 'point' in rules and decimals.strip('0') and decimals.isdecimal() and not kwargs:
             return ' '.join([num2words2(int(whole), lang=rules['base']), rules['point'], *(num2words2(int(digit), lang=rules['base']) for digit in decimals)])
         words, own_words = num2words2(number, lang=rules['base'], **kwargs), rules.get('words', {})
-        words = re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words)
+        words = _joined(re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words))
         return words.translate(str.maketrans(*rules['letters'])) if 'letters' in rules else words
     if kwargs.get('to', 'cardinal') != 'cardinal':
         if kwargs['to'] == 'ordinal' and 'ordinals' in rules:
@@ -2991,8 +2991,8 @@ def num2words(number:Any, lang:str='en', **kwargs:Any)->str:
         words, (whole, cents) = num2words2(number, lang=rules['base'], **kwargs), divmod(round(number * 100), 100)
         before, found, after = words.partition(num2words2(whole, lang=rules['base']))
         if cents:
-            after = _joined(_own_words(cents)).join(after.rsplit(num2words2(cents, lang=rules['base']), 1))
-        return before + _joined(_own_words(whole)) + after if found else words
+            after = _own_words(cents).join(after.rsplit(num2words2(cents, lang=rules['base']), 1))
+        return _joined(before + _own_words(whole) + after) if found else words
     if number < 0:
         raise OverflowError(number)
     whole, _, decimals = (f'{number:.12f}'.rstrip('0') if isinstance(number, float) else str(number)).partition('.')

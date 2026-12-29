@@ -27,17 +27,17 @@ acronym_as_word_languages = ['spa', 'ita', 'por', 'cat', 'glg']
 
 # languages writing decimals with a comma and grouping thousands with a dot or a space (i.e. 1.234,5 or 1 234,5)
 language_decimal_comma = [
-    'afr', 'arg', 'ast', 'aze', 'azj-script_cyrillic', 'azj-script_latin', 'bak', 'bel', 'bos', 'bre', 'bul', 'cat',
+    'afr', 'arg', 'ast', 'aze', 'azj-script_cyrillic', 'azj-script_latin', 'bak', 'ban', 'bel', 'bos', 'bre', 'bul', 'cat',
     'ces', 'chv', 'dan', 'deu', 'ell', 'epo', 'est', 'eus', 'fao', 'fin', 'fra', 'fry', 'glg', 'grc', 'hrv', 'hun',
-    'hye', 'ina', 'ind', 'isl', 'ita', 'jav', 'jvn', 'kat', 'kaz', 'kir', 'lat', 'lav', 'lin', 'lit', 'ltz', 'mkd',
+    'hye', 'ina', 'ind', 'isl', 'ita', 'jav', 'jvn', 'kat', 'kaz', 'kir', 'lat', 'lav', 'lij', 'lin', 'lit', 'ltz', 'mkd',
     'nld', 'nno', 'nob', 'nor', 'oci', 'pol', 'por', 'roh', 'ron', 'rus', 'slk', 'spa', 'sqi', 'srd', 'srp', 'sun',
     'swe', 'tat', 'tgk', 'tuk', 'tuk-script_arabic', 'tuk-script_latin', 'tur', 'ukr', 'uzb', 'uzb-script_cyrillic',
     'uzn', 'vie', 'wol'
 ]
 
 # languages whose texts write both 1.234,5 and 1,234.5: the 3 digits behind a separator are thousands (2.000 as 2,000), less or
-# more of them decimals (2,5 as 2.5). The CLDR has them with a comma, but 2,000 is their usual two thousand
-language_decimal_mixed = ['ful', 'hat', 'kin', 'lao', 'pus', 'tso']
+# more of them decimals (2,5 as 2.5). The CLDR has them with a comma (pap: with none), but 2,000 is their usual two thousand
+language_decimal_mixed = ['ful', 'hat', 'kin', 'lao', 'pap', 'pus', 'tso']
 
 # legacy (pre-Unicode) code pages a .txt in the language was most likely saved in, most likely first. read_text_file()
 # lets charset_normalizer choose among them before it guesses among all, a tie goes to the first. By language_mapping
@@ -999,10 +999,10 @@ chapter_name_mapping = {
 }
 
 # languages num2words does not know by their code, their numbers read otherwise in English, digit by digit, and their native
-# digits (१२, ۱۲) not at all, or knows but reads wrong (jav: 12 is rolas, not sepuluh loro). 'base': the num2words language
-# reading them, the one they belong to (npi is ne, swh is sw) or, for the languages counting nearly as in Hindi, hi, 'words'
-# being the ones they say another way, 'letters' the ones of the base and, in the same order, those of the script they are
-# written in.
+# digits (१२, ۱۲) not at all, or knows but reads wrong (jav: 12 is rolas, not sepuluh loro) or only by a 3 letters code (fil).
+# 'base': the num2words language reading them, the one they belong to (npi is ne, swh is sw) or, for the languages counting
+# nearly as in Hindi, hi, 'words' being the ones they say another way, 'letters' the ones of the base and, in the same order,
+# those of the script they are written in.
 # 'numbers' are the language's own words, before its base's (whose ordinals and prices take them too), a rule from each
 # number up to the next one, as the CLDR spells numbers: < is how many tens, hundreds, thousands, millions… there are, > what
 # is left over them (over the number itself without <), [ ] only read with something left, else what follows its |:
@@ -1012,9 +1012,10 @@ chapter_name_mapping = {
 # 'point' is read before the decimals, spelled one by one (the English word where none was found, nothing at all in a script
 # without it), with a 'base' when it has them wrong (ar: two, fifty for 2.5), or 'decimals', the words before 1 or 2 of them
 # read as a number. Above 'max' a number is read digit by digit.
-# From the Numeral Systems of the World's Languages (lingweb.eva.mpg.de), Wiktionary, the CLDR (gle), languagesandnumbers.com
-# (cor, fry, glv, ina, srd, tpi, tso), samoan.ws, the Bislama guide of the New Zealand MPP, Wikipedia (haw), Gvozdanovic
-# 1992 and Tiwari 1960 (bho), spelled as the Wikipedia of the language, the OLDI seed and the SYSPIN (hne) texts do
+# From the Numeral Systems of the World's Languages (lingweb.eva.mpg.de), Wiktionary, the CLDR (fil, gle),
+# languagesandnumbers.com (cor, fry, glv, ina, srd, tpi, tso), samoan.ws, the Bislama guide of the New Zealand MPP, Wikipedia
+# (ban, haw, lus), Gvozdanovic 1992 and Tiwari 1960 (bho), spelled as the Wikipedia of the language, the OLDI seed, the
+# SYSPIN (hne) and the FineWeb2 (ban, cnh, fil, lus, pap) texts do
 language_num2words = {
     "ara": {"base": "ar", "point": "فاصلة"},
     "ary": {"base": "ar", "point": "فاصلة"},
@@ -1023,6 +1024,7 @@ language_num2words = {
         "base": "az", "letters": ("abcçdeəfgğhxıijkqlmnoöprsştuüvyz", "абҹчдеәфҝғһхыижкглмноөпрсштуүвјз")
     },
     "azj-script_latin": {"base": "az"},
+    "lij": {"base": "lij", "sandhi": [(r" e zero citti$", "")]},
     "npi": {"base": "ne"},
     "ory": {"base": "or"},
     "swh": {"base": "sw"},
@@ -1068,6 +1070,23 @@ language_num2words = {
             "साठ": "साठि", "सत्तर": "सत्तरि", "इकहत्तर": "एकहत्तर", "इक्यासी": "एकासी", "अट्ठासी": "अठासी", "सौ": "सय", "हज़ार": "हजार"
         }
     },
+    "ban": {
+        "base": "ban",
+        "numbers": {
+            0: "nol", 1: "besik", 2: "dua", 3: "telu", 4: "papat", 5: "lima", 6: "nem", 7: "pitu", 8: "kutus", 9: "sia",
+            10: "dasa", 11: "solas", 12: "roras", 13: "telulas", 14: "patbelas", 15: "limolas", 16: "nembelas", 17: "pitulas",
+            18: "plekutus", 19: "siangolas", 20: "duang dasa", 21: "selikur", 22: "dualikur", 23: "telulikur", 24: "patlikur",
+            25: "selae", 26: "nemlikur", 27: "pitulikur", 28: "ululikur", 29: "sangalikur", 30: "# dasa[ >]", 50: "seket[ >]",
+            60: "# dasa[ >]", 100: "satus[ >]", 200: "satak[ >]", 300: "# atus[ >]", 400: "samas[ >]", 500: "# atus[ >]",
+            600: "telung atak[ >]", 700: "# atus[ >]", 800: "domas[ >]", 900: "# atus[ >]", 1000: "siu[ >]", 2000: "# tali[ >]",
+            1000000: "ayuta[ >]", 2000000: "# yuta[ >]", 1000000000: "amiliar[ >]", 2000000000: "# miliar[ >]"
+        },
+        "counts": {
+            2: "duang", 3: "telung", 4: "petang", 5: "limang", 6: "nem", 7: "pitung", 8: "ulung", 9: "sangang", 10: "="
+        },
+        "ordinals": {0: "kaping =", 1: "kaping siki", 2: "kaping kalih", 3: "kaping tiga", 4: "kaping pat", 5: "kaping ="},
+        "point": "koma"
+    },
     "bis": {
         "numbers": {
             0: "siro", 1: "wan", 2: "tu", 3: "tri", 4: "fo", 5: "faef", 6: "sikis", 7: "seven", 8: "eit", 9: "naen", 10: "ten",
@@ -1102,6 +1121,40 @@ language_num2words = {
         },
         "rests": {1: "пӗр", 2: "="}
     },
+    "ckb": {
+        "base": "ckb",
+        "numbers": {
+            0: "سفر", 1: "یەک", 2: "دوو", 3: "سێ", 4: "چوار", 5: "پێنج", 6: "شەش", 7: "حەوت", 8: "هەشت", 9: "نۆ", 10: "دە",
+            11: "یانزە", 12: "دوانزە", 13: "سیانزە", 14: "چواردە", 15: "پانزە", 16: "شانزە", 17: "حەڤدە", 18: "هەژدە", 19: "نۆزدە",
+            20: "بیست[ و >]", 30: "سی[ و >]", 40: "چل[ و >]", 50: "پەنجا[ و >]", 60: "شەست[ و >]", 70: "حەفتا[ و >]",
+            80: "هەشتا[ و >]", 90: "نەوەد[ و >]", 100: "سەد[ و >]", 200: "< سەد[ و >]", 1000: "هەزار[ و >]", 2000: "< هەزار[ و >]",
+            1000000: "< ملیۆن[ و >]", 1000000000: "< ملیار[ و >]"
+        },
+        "ordinals": {0: "=ەم"},
+        "sandhi": [(r"(?<=[اەۆیێ])ەم\b", "یەم")],
+        "point": "خاڵ"
+    },
+    "cnh": {
+        "base": "cnh",
+        "numbers": {
+            0: "zero", 1: "pakhat", 2: "pahnih", 3: "pathum", 4: "pali", 5: "panga", 6: "paruk", 7: "pasarih", 8: "pariat",
+            9: "pakua", 10: "pahra", 11: "hleikhat", 12: "hleihnih", 13: "hleithum", 14: "hleili", 15: "hleinga", 16: "hleiruk",
+            17: "hleisarih", 18: "hleiriat", 19: "hleikua", 20: "[kul le &|pakul]", 30: "sawmthum[ le >]", 40: "sawmli[ le >]",
+            50: "sawmnga[ le >]", 60: "sawmruk[ le >]", 70: "sawmsarih[ le >]", 80: "sawmriat[ le >]", 90: "sawmkua[ le >]",
+            100: "za#[ le >]", 1000: "thong#[ le >]", 20000: "thong kul[ le >]", 30000: "thong sawmthum[ le >]",
+            40000: "thong sawmli[ le >]", 50000: "thong sawmnga[ le >]", 60000: "thong sawmruk[ le >]",
+            70000: "thong sawmsarih[ le >]", 80000: "thong sawmriat[ le >]", 90000: "thong sawmkua[ le >]",
+            100000: "tingkhat[ le >]", 200000: "tinghnih[ le >]", 300000: "tingthum[ le >]", 400000: "tingli[ le >]",
+            500000: "tingnga[ le >]", 600000: "tingruk[ le >]", 700000: "tingsarih[ le >]", 800000: "tingriat[ le >]",
+            900000: "tingkua[ le >]", 1000000: "million <[ le >]", 1000000000: "billion <[ le >]"
+        },
+        "counts": {
+            1: "khat", 2: "hnih", 3: "thum", 4: "li", 5: "nga", 6: "ruk", 7: "sarih", 8: "riat", 9: "kua", 10: "hra", 11: " ="
+        },
+        "rests": {1: "khat", 2: "hnih", 3: "thum", 4: "li", 5: "nga", 6: "ruk", 7: "sarih", 8: "riat", 9: "kua"},
+        "ordinals": {0: "=nak"},
+        "point": "point"
+    },
     "cor": {
         "numbers": {
             0: "mann", 1: "onan", 2: "dew", 3: "tri", 4: "peswar", 5: "pymp", 6: "hwegh", 7: "seyth", 8: "eth", 9: "naw",
@@ -1124,6 +1177,27 @@ language_num2words = {
         },
         "counts": {1: "ཆིག", 2: "ཉིས", 3: "སུམ", 4: "="},
         "max": 9999
+    },
+    "fil": {
+        "base": "fil",
+        "numbers": {
+            0: "sero", 1: "isa", 2: "dalawa", 3: "tatlo", 4: "apat", 5: "lima", 6: "anim", 7: "pito", 8: "walo", 9: "siyam",
+            10: "sampu", 11: "labing-isa", 12: "labindalawa", 13: "labintatlo", 14: "labing-apat", 15: "labinlima",
+            16: "labing-anim", 17: "labimpito", 18: "labingwalo", 19: "labinsiyam", 20: "dalawampu['t >]", 30: "tatlumpu['t >]",
+            40: "apatnapu['t >]", 50: "limampu['t >]", 60: "animnapu['t >]", 70: "pitumpu['t >]", 80: "walumpu['t >]",
+            90: "siyamnapu['t >]", 100: "< daan[ at >]", 1000: "< libo[ &]", 1000000: "< milyon[ &]", 1000000000: "< bilyon[ &]",
+            1000000000000: "< trilyon[ &]"
+        },
+        "rests": {1: "at =", 100: "="},
+        "ordinals": {0: "ika-=", 1: "ika-una", 2: "ikalawa", 3: "ikatlo", 4: "ika-="},
+        # the linker between a number and what it counts: isang libo, apat na libo, isang daang libo
+        "sandhi": [
+            (r"(?<=[aeiou])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)\b)", "ng"),
+            (r"(?<=n)(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)\b)", "g"),
+            (r"(?<=[mt])(?= (?:daan|libo|(?:[mb]|tr)ilyon|dolyar|euro|piso|sentimo)\b)", " na"),
+            (r"\bna daan\b", "na raan")
+        ],
+        "point": "punto"
     },
     "fry": {
         "numbers": {
@@ -1223,6 +1297,25 @@ language_num2words = {
         "ordinals": {0: "kaping =", 1: "kapisan", 2: "kapindho", 3: "ka=", 11: "kaping ="},
         "point": "koma"
     },
+    "lus": {
+        "base": "lus",
+        "numbers": {
+            0: "zero", 1: "pakhat", 2: "pahnih", 3: "pathum", 4: "pali", 5: "panga", 6: "paruk", 7: "pasarih", 8: "pariat",
+            9: "pakua", 10: "sawm[>]", 20: "sawmhnih[ >]", 30: "sawmthum[ >]", 40: "sawmli[ >]", 50: "sawmnga[ >]",
+            60: "sawmruk[ >]", 70: "sawmsarih[ >]", 80: "sawmriat[ >]", 90: "sawmkua[ >]", 100: "za[ &]", 200: "za#[ &]",
+            1000: "sang#[ &]", 10000: "singkhat[ &]", 20000: "singhnih[ &]", 30000: "singthum[ &]", 40000: "singli[ &]",
+            50000: "singnga[ &]", 60000: "singruk[ &]", 70000: "singsarih[ &]", 80000: "singriat[ &]", 90000: "singkua[ &]",
+            100000: "nuai khat[ &]", 200000: "nuai hnih[ &]", 300000: "nuai thum[ &]", 400000: "nuai li[ &]",
+            500000: "nuai nga[ &]", 600000: "nuai ruk[ &]", 700000: "nuai sarih[ &]", 800000: "nuai riat[ &]",
+            900000: "nuai kua[ &]", 1000000: "maktaduai #[ &]", 1000000000: "tluklehdingawn #[ &]"
+        },
+        "counts": {
+            1: "khat", 2: "hnih", 3: "thum", 4: "li", 5: "nga", 6: "ruk", 7: "sarih", 8: "riat", 9: "kua", 10: "="
+        },
+        "rests": {1: "leh =", 10: "="},
+        "ordinals": {0: "=na"},
+        "point": "point"
+    },
     "nya": {
         "numbers": {
             0: "ziro", 1: "chimodzi", 2: "ziwiri", 3: "zitatu", 4: "zinayi", 5: "zisanu[ ndi >]", 10: "khumi[ ndi >]",
@@ -1233,6 +1326,17 @@ language_num2words = {
         "counts": {1: "limodzi", 2: "awiri", 3: "atatu", 4: "anayi", 5: "asanu[ ndi >]"},
         "rests": {1: "ndi =", 20: "="},
         "point": "point"
+    },
+    "pap": {
+        "base": "pap",
+        "numbers": {
+            0: "sero", 1: "un", 2: "dos", 3: "tres", 4: "kuater", 5: "sinku", 6: "seis", 7: "shete", 8: "ocho", 9: "nuebe",
+            10: "dies[>]", 20: "binti[>]", 30: "trinta[ i >]", 40: "kuarenta[ i >]", 50: "sinkuenta[ i >]", 60: "sesenta[ i >]",
+            70: "setenta[ i >]", 80: "ochenta[ i >]", 90: "nobenta[ i >]", 100: "shen[ i >]", 200: "< shen[ i >]",
+            1000: "mil[ &]", 2000: "< mil[ &]", 1000000: "< miyon[ &]", 1000000000: "< biyon[ &]"
+        },
+        "rests": {1: "i =", 10: "="},
+        "point": "punto"
     },
     "smo": {
         "numbers": {
@@ -1319,6 +1423,11 @@ language_num2words["jvn"] = language_num2words["jav"]
 # read as num2words to='ordinal' (kapindho), or only the numbers of 'spoken' as it says, the others being right as cardinals
 # (kaping 3 -> kaping telu)
 language_ordinal_prefixes = {
+    "ban": [{"prefix": r"kaping[ -]"}],
+    "fil": [
+        {"prefix": r"ika ?-? ?"},
+        {"prefix": r"pang-", "spoken": {1: "pang-una", 2: "pangalawa", 3: "pangatlo"}}
+    ],
     "jav": [
         {"prefix": r"k[ae]-"},
         {"prefix": r"kaping[ -]", "spoken": {1: "kaping pisan", 2: "kaping pindho"}}
@@ -1389,6 +1498,12 @@ language_ordinal_before = {
 # "apocope": a masculine singular ordinal ("apocope" entries, masculine articles) followed by a word not in
 # "not_before" nor a month takes "endings": spa el 1.º piso -> el primer piso, el 1° de mayo -> el primero de mayo
 language_ordinal_suffixes = {
+    "ckb": {
+        "suffixes": [
+            {"suffix": r"(?:ی|[هھ])?ەم"},
+            {"suffix": r"(?:ی|[هھ])?ەمین", "spoken": "{ordinal}ین"}
+        ]
+    },
     "fra": {
         "roman": True,
         "ignore_case": True,
