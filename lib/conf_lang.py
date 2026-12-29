@@ -984,6 +984,81 @@ chapter_name_mapping = {
     "zho": ["章", "章节", "回"]
 }
 
+# languages num2words does not know by their code, their numbers read otherwise in English, digit by digit, and their native
+# digits (१२, ۱۲) not at all. 'base': the num2words language reading them, the one they belong to (npi is ne) or, for the
+# languages counting nearly as in Hindi, hi, 'words' being the ones they say another way. Without a base, a number is made of
+# 'ones' (0 to 9), 'tens' (10 to 90, 'tens_before' a one) and 'scales', their words held by 'joint': one hundred is the scale
+# alone below 'one_from', and then takes 'and', 'counts' are the ones written otherwise before a scale and 'spoken' the
+# irregular numbers. Above 'max' it is read digit by digit, as its decimals without 'decimals' (the words before 1, 2 of them).
+# From the Numeral Systems of the World's Languages (lingweb.eva.mpg.de), Gvozdanovic 1992 and Tiwari 1960 for bho,
+# Wiktionary for mai and uig, spelled as the Wikipedia of the language, the OLDI seed and the SYSPIN (hne) texts do
+language_num2words = {
+    "ary": {"base": "ar"},
+    "arz": {"base": "ar"},
+    "npi": {"base": "ne"},
+    "ory": {"base": "or"},
+    "urd-script_arabic": {"base": "ur"},
+    "awa": {
+        "base": "hi",
+        "words": {
+            "दो": "दुई", "सोलह": "सोरह", "अट्ठारह": "अठारह", "उन्नीस": "ओनइस", "इक्कीस": "एकइस", "बाईस": "बाइस", "तेईस": "तेइस",
+            "उनतीस": "ओनतीस", "हज़ार": "हजार"
+        }
+    },
+    "bho": {
+        "base": "hi",
+        "words": {
+            "दो": "दू", "छः": "छव", "ग्यारह": "एगारह", "पंद्रह": "पनरह", "सोलह": "सोरह", "सत्रह": "सतरह", "अट्ठारह": "अठारह",
+            "उन्नीस": "उनइस", "इक्कीस": "एकइस", "बाईस": "बाइस", "तेईस": "तेइस", "पच्चीस": "पचीस", "इकत्तीस": "एकतीस",
+            "उनतालीस": "उनचालीस", "इकतालीस": "एकतालीस", "बयालीस": "बेयालीस", "इक्यावन": "एकावन", "सत्तावन": "संतावन",
+            "अट्ठावन": "अंठावन", "इकसठ": "एकसठ", "तिरसठ": "तिरेसठ", "छियासठ": "छाछठ", "इकहत्तर": "एकहत्तर", "इक्यासी": "एकासी",
+            "बयासी": "बेरासी", "अट्ठासी": "अठासी", "इक्यानवे": "एकानबे", "बानवे": "बानबे", "तिरानवे": "तिरानबे",
+            "चौरानवे": "चौरानबे", "पचानवे": "पंचानबे", "छियानवे": "छियानबे", "सत्तानवे": "संतानबे", "अट्ठानवे": "अंठानबे",
+            "निन्यानवे": "निनानबे", "सौ": "सै", "हज़ार": "हजार"
+        }
+    },
+    "hne": {
+        "base": "hi",
+        "words": {
+            "दो": "दू", "छः": "छै", "सोलह": "सोला", "अट्ठारह": "अठारा", "बाईस": "बाइस", "तेईस": "तेइस", "तिरेपन": "तिरपन",
+            "सत्तावन": "संतावन", "अट्ठावन": "अंठावन", "इकसठ": "एकसठ", "इकहत्तर": "एकहत्तर", "इक्यानवे": "इक्यानबे", "बानवे": "बानबे",
+            "तिरानवे": "तिरानबे", "चौरानवे": "चौरानबे", "पचानवे": "पंचानबे", "छियानवे": "छियानबे", "सत्तानवे": "संतानबे",
+            "अट्ठानवे": "अंठानबे", "निन्यानवे": "निन्यानबे", "हज़ार": "हजार"
+        }
+    },
+    "mag": {"base": "hi", "words": {"दो": "दू", "छः": "छै", "ग्यारह": "एगारह", "अट्ठारह": "अठारह", "हज़ार": "हजार"}},
+    "mai": {
+        "base": "hi",
+        "words": {
+            "दो": "दू", "चार": "चारि", "छः": "छह", "ग्यारह": "एगारह", "पंद्रह": "पन्द्रह", "अट्ठारह": "अठारह", "उन्नीस": "उनैस",
+            "इक्कीस": "एकैस", "बाईस": "बाइस", "तेईस": "तेइस", "सत्ताईस": "सत्ताइस", "अट्ठाईस": "अट्ठाइस", "इकत्तीस": "एकतीस",
+            "साठ": "साठि", "सत्तर": "सत्तरि", "इकहत्तर": "एकहत्तर", "इक्यासी": "एकासी", "अट्ठासी": "अठासी", "सौ": "सय", "हज़ार": "हजार"
+        }
+    },
+    "dzo": {
+        "ones": ["ཀླད་ཀོར", "གཅིག", "གཉིས", "གསུམ", "བཞི", "ལྔ", "དྲུག", "བདུན", "བརྒྱད", "དགུ"],
+        "tens": ["བཅུ་ཐམ", "ཉི་ཤུ", "སུམ་ཅུ", "བཞི་བཅུ", "ལྔ་བཅུ", "དྲུག་ཅུ", "བདུན་ཅུ", "བརྒྱད་ཅུ", "དགུ་བཅུ"],
+        "tens_before": ["བཅུ་", "ཉེར་", "སོ་", "ཞེ་", "ང་", "རེ་", "དོན་", "གྱ་", "གོ་"],
+        "scales": {1000: "སྟོང", 100: "བརྒྱ"},
+        "spoken": {15: "བཅོ་ལྔ", 18: "བཅོ་བརྒྱད"},
+        "counts": {1: "ཆིག", 2: "ཉིས", 3: "སུམ"},
+        "and": "དང",
+        "joint": "་",
+        "one_from": 1000,
+        "max": 9999
+    },
+    "uig": {
+        "ones": ["نۆل", "بىر", "ئىككى", "ئۈچ", "تۆت", "بەش", "ئالتە", "يەتتە", "سەككىز", "توققۇز"],
+        "tens": ["ئون", "يىگىرمە", "ئوتتۇز", "قىرىق", "ئەللىك", "ئاتمىش", "يەتمىش", "سەكسەن", "توقسان"],
+        "tens_before": ["ئون ", "يىگىرمە ", "ئوتتۇز ", "قىرىق ", "ئەللىك ", "ئاتمىش ", "يەتمىش ", "سەكسەن ", "توقسان "],
+        "scales": {1000000000: "مىليارت", 1000000: "مىليون", 1000: "مىڭ", 100: "يۈز"},
+        "decimals": {1: "پۈتۈن ئوندىن", 2: "پۈتۈن يۈزدىن"},
+        "joint": " ",
+        "one_from": 1000000,
+        "max": 999999999999
+    }
+}
+
 # languages reading a number before a chapter word as an ordinal, roman (IV. Kapitel = viertes Kapitel,
 # IV. fejezet = negyedik fejezet, IV luku = neljäs luku) or in digits with a dot or a hyphen (4. Kapitel, 4-тарау). num2words gives the masculine ordinal, 'endings' turn it
 # into the gender of the chapter word listed in 'genders' (any other word keeps the masculine one).

@@ -28,7 +28,7 @@ from multiprocessing import Pool, cpu_count
 from multiprocessing import Manager, Event
 from multiprocessing.managers import DictProxy, ListProxy, SyncManager
 from stanza.pipeline.core import Pipeline, DownloadMethod
-from num2words2 import num2words
+from num2words2 import num2words as num2words2
 from pathlib import Path
 from PIL import Image
 from pydub import AudioSegment
@@ -2065,7 +2065,8 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                     error = legends['error_stanza_init'].format(e=e)
                     print(error)
                     return []
-            is_num2words_compat = get_num2words_compat(session['language_iso1'])
+            lang_iso1 = get_num2words_lang(session['language'], session['language_iso1'])
+            is_num2words_compat = get_num2words_compat(lang_iso1)
             non_text_filter = NonTextFilter(sml_pattern=SML_TAG_PATTERN, lang=session['language'])
             try:
                 with zipfile.ZipFile(session['epub_path'], 'r') as zf:
@@ -2081,7 +2082,7 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
                         if (text and not toc_title and blocks and blocks[-1][1]
                                 and spine_ids[doc.id] == spine_ids[all_docs[doc_idx - 1].id] + 1):
                             previous, previous_title = blocks[-1]
-                            joined = join_split_chapter(previous, previous_title, text, session['language'], session['language_iso1'], is_num2words_compat, tuple(toc_titles.values()))
+                            joined = join_split_chapter(previous, previous_title, text, session['language'], lang_iso1, is_num2words_compat, tuple(toc_titles.values()))
                             if joined:
                                 blocks[-1] = (joined, previous_title)
                                 continue
@@ -2213,6 +2214,7 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
             break_tags = ['br', 'p', 'span', 'li']
             pause_tags = ['div']
             proc_tags = heading_tags + break_tags + pause_tags
+            lang_iso1 = get_num2words_lang(lang, lang_iso1)
             doc_body = doc.get_body_content()
             raw_html = doc_body.decode('utf-8') if isinstance(doc_body, bytes) else doc_body
             soup = BeautifulSoup(raw_html, 'html.parser')
@@ -2527,6 +2529,7 @@ def sentence2words(sentence:str, lang:str, lang_iso1:str, tts_engine:str, block_
     try:
         text, sml_blocks = escape_sml(sentence)
         text = abbreviations2words(text, lang, block_text)
+        lang_iso1 = get_num2words_lang(lang, lang_iso1)
         stanza_loader = (lambda: load_stanza_nlp(lang_iso1, False)) if lang in year_to_decades_languages else None
         text = numbers2words(text, lang, lang_iso1, tts_engine, get_num2words_compat(lang_iso1), stanza_loader=stanza_loader)
         return ' '.join(restore_sml(text, sml_blocks).split())
@@ -2943,6 +2946,47 @@ def get_date_entities(text:str, stanza_nlp:Pipeline)->list[tuple[int,int,str]]|b
         error = f'get_date_entities() error: {e}'
         print(error)
         return False
+
+def get_num2words_lang(lang:str, lang_iso1:str|None)->str:
+    # the code num2words() reads the numbers of a language with
+    return lang if lang in language_num2words else lang_iso1 or ''
+
+def num2words(number:Any, lang:str='en', **kwargs:Any)->str:
+    # num2words2 for every language, the ones it does not know read as language_num2words tells
+
+    def _own_words(n:int)->str:
+        if n in rules.get('spoken', {}):
+            return rules['spoken'][n]
+        if n < 10:
+            return rules['ones'][n]
+        if n < 100:
+            tens, one = divmod(n, 10)
+            return rules['tens_before'][tens - 1] + rules['ones'][one] if one else rules['tens'][tens - 1]
+        scale = next(value for value in rules['scales'] if n >= value)
+        count, rest = divmod(n, scale)
+        before = '' if count == 1 and scale < rules['one_from'] else rules.get('counts', {}).get(count) or _own_words(count)
+        words = [before, rules['scales'][scale]]
+        if rest:
+            words += ['' if before else rules.get('and', ''), _own_words(rest)]
+        return rules['joint'].join(filter(None, words))
+
+    rules = language_num2words.get(lang)
+    if rules is None:
+        return num2words2(number, lang=lang, **kwargs)
+    if 'base' in rules:
+        words, own_words = num2words2(number, lang=rules['base'], **kwargs), rules.get('words', {})
+        return re.sub(r'[\p{L}\p{M}]+', lambda m: own_words.get(m.group(0), m.group(0)), words)
+    if kwargs.get('to', 'cardinal') != 'cardinal':
+        raise NotImplementedError(f"{lang}: {kwargs['to']}")
+    if number < 0:
+        raise OverflowError(number)
+    whole, _, decimals = (f'{number:.12f}'.rstrip('0') if isinstance(number, float) else str(number)).partition('.')
+    words = [_own_words(int(whole))] if int(whole) <= rules['max'] else [rules['ones'][int(digit)] for digit in whole]
+    if len(decimals) in rules.get('decimals', {}):
+        words += [rules['decimals'][len(decimals)], _own_words(int(decimals))]
+    else:
+        words += [rules['ones'][int(digit)] for digit in decimals]
+    return ' '.join(words)
 
 def get_num2words_compat(lang_iso1:str)->bool:
     try:
