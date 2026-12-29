@@ -3929,6 +3929,11 @@ capitalized_word_re = re.compile(
     r'[\s\p{Ps}\p{Pi}\p{Pf}"\']*(?!\p{Lu}\.)(?P<word>\p{Lu}[\p{Ll}\p{M}]*+)(?!\p{L})(?(DEFINE)(?P<space>(?=["\'\p{Pi}\p{Pf}]*\s)))'
 )
 
+# a letter the book writes as a word after another one, bare (Well A, antigen P), and a lowercase abbreviation before a
+# lowercase word or a digit (bezw. in), for get_sentence_words()
+bare_letter_re = re.compile(r'(?<![\p{L}\p{M}\p{N}])([\p{L}\p{M}]+[ \u00A0-]\p{Lu})(?![\p{L}\p{M}\p{N}.\'’*_—–-]|\s*[*—–…]|\s+\p{Lu})')
+lowercase_abbr_re = re.compile(r'(?<![\p{L}\p{M}\p{N}.])(\p{Ll}[\p{L}\p{M}]+\.)\s+[\p{Ll}\p{N}]')
+
 def get_sentence_words(text:str)->dict:
     # how sure a capitalized word is to start a sentence, for every word a book also writes in lowercase and whatever its
     # language, to tell "in the U.S. The war" from "the U.S. Army" or "Plan B. It" from "Ulysses S. Grant":
@@ -3938,7 +3943,8 @@ def get_sentence_words(text:str)->dict:
     # 1 nearly never capitalized inside one
     # 0 at least as often in lowercase, a name at times (club, food)
     # a word missing here is a name first (Grant, Hill). A capital letter the book writes as a title, dotted between a
-    # lowercase word and a name (de M. Guizot, y D. Alonso), is there with its dot
+    # lowercase word and a name (de M. Guizot, y D. Alonso), is there with its dot, as are the abbreviations seen before a
+    # lowercase word (bezw.), and a letter written as a word is there after the one before it (well a, antigen p)
     letter, start, inside, pairs, ends = Counter(), Counter(), Counter(), Counter(), Counter()
     for m in capitalized_word_re.finditer(text):
         word = m.group('word').lower()
@@ -3981,6 +3987,8 @@ def get_sentence_words(text:str)->dict:
     for (dotted, w, is_title), count in pairs.items():
         titles[dotted] += -count if words.get(w) == 3 else count if is_title and w not in words else 0
     words.update((dotted, 0) for dotted, count in titles.items() if count >= 3)
+    words.update((abbr, 0) for abbr in lowercase_abbr_re.findall(text))
+    words.update((re.sub(r'[\u00A0-]', ' ', bare).lower(), 0) for bare in bare_letter_re.findall(text))
     return words
 
 def acronym2letters(text:str, lang:str, known_words:set|None=None)->str:
@@ -4328,12 +4336,25 @@ def _normalize_text_tables(lang:str)->tuple:
     # a name going on (E. Main Street, not Antigen P) or an abbreviation (B. Ed. in)
     name_next_pattern = re.compile(r"(?:['’][\p{L}\p{M}]+)?\s+\p{Lu}[\p{L}\p{M}.]|\.\s*[\p{Ll},;–—-]")
     # the word or number before a dotted letter, or against it (Jell-O., AT&T.)
-    word_before_pattern = re.compile(r"([\p{L}\p{N}][\p{L}\p{M}]*)(?:([-‑&'’])|\s+[\p{Ps}\p{Pi}\"']*)$")
+    word_before_pattern = re.compile(r"([\p{L}\p{N}][\p{L}\p{M}]*)(?:([-‑&])|['’]|\s+[\p{Ps}\p{Pi}\"']*)$")
+    # a quote opening a sentence (Nicky K. "Thank you), not a nickname (William F. "Buffalo Bill" Cody)
+    quote_next_pattern = re.compile(r'\s+["„\p{Pi}]{1,2}[\'’]?(?=\p{Lu})(?![^"\p{Pi}\p{Pf}]{1,30}["\p{Pi}\p{Pf}]\s+\p{Lu})')
+    # an author given with the surname first, alone (. Provine, William B.) or in a list (Skegg K, Doll R.)
+    author_before_pattern = re.compile(
+        r"(?:(?:^|\p{Co}|(?:[;:&)\]•·*–—-]|(?<=[\p{L}\p{M}\p{N}]{2})\.)\s)\s*(\p{Lu}[\p{L}\p{M}'’-]+),\s+(\p{Lu}[\p{Ll}\p{M}]+\s+)?"
+        r"|\p{Lu}[\p{L}\p{M}'’-]+\s+(?![IVX]+\b)\p{Lu}{1,3}\.?\s*,\s+(\p{Lu}[\p{L}\p{M}'’-]+)\s+)$"
+    )
+    # one more name after the first one of a list (Smith, J. Hill and B. Stone)
+    name_list_pattern = re.compile(r',|\s+(?:&|\p{Ll}{1,3})\s+\p{Lu}\.')
+    # a letter of a list (A. Paris B. London), the ones after a stop alone: not heat sinks—I. Boiling
+    label_pattern = re.compile(r'(?<![\p{L}\p{M}\p{N}.])(\p{L})\.\s')
+    label_alone_pattern = re.compile(r'(?:^|\p{Co}|\n|[^\p{L}\p{M}\p{N},\s—–-]\s)\s*(\p{L})\.\s')
     return (emoji_pattern, abbr_pattern, unicode_roman_pattern, acronym_pattern, pause_pattern, pause_repl,
             newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
             spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern, specialchars_table,
             soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern, one_letter_after_pattern,
-            lowercase_next_pattern, name_next_pattern, word_before_pattern)
+            lowercase_next_pattern, name_next_pattern, word_before_pattern, quote_next_pattern, author_before_pattern,
+            name_list_pattern, label_pattern, label_alone_pattern)
 
 def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_words:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None)->str:
 
@@ -4341,7 +4362,8 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
      newline_pattern, switch_pattern, chars_remove_table, quote_norm_pattern, quote_comma_pattern,
      spaces_pattern, ok_pattern, hard_pattern, soft_pattern, letterdigit_pattern,
      specialchars_table, soft_hard_pattern, initial_before_pattern, word_after_pattern, one_letter_pattern,
-     one_letter_after_pattern, lowercase_next_pattern, name_next_pattern, word_before_pattern) = _normalize_text_tables(lang)
+     one_letter_after_pattern, lowercase_next_pattern, name_next_pattern, word_before_pattern, quote_next_pattern,
+     author_before_pattern, name_list_pattern, label_pattern, label_alone_pattern) = _normalize_text_tables(lang)
     lowercase_words:set|None = None
     one_letter_words:set|None = None
 
@@ -4381,30 +4403,60 @@ def normalize_text(text:str, lang:str, lang_iso1:str, tts_engine:str, known_word
             return not is_initials and word in _get_lowercase_words(source)
         words = _get_sentence_words(source)
         level = words.get(word, -1)
+        is_common = word in _get_lowercase_words(source)
         if not (is_dotted or is_initials):
-            # an abbreviation, not before a name (Sen. John, bezw. Fehlen)
-            return level > 0 and word in _get_lowercase_words(source)
+            # an abbreviation, not before a name (Sen. John, bezw. Fehlen), or a word only looking like one (leitet. Groß)
+            return is_common and (level > 0 or (match.group().islower() and match.group() not in words))
         if level == 3:
             return True
         if is_acronym and not is_initials:
             # 6 p.m. Tickets
-            return word in _get_lowercase_words(source)
+            return is_common
+        if is_common and quote_next_pattern.match(source, match.end()):
+            return True
+        if is_common and not is_initials:
+            # the name before is complete: Provine, William B. Genetics; Allison, G. Journal; Skegg K, Doll R. Minor
+            author = author_before_pattern.search(source, max(0, match.start() - 64), match.start())
+            if author is not None and (author.group(3) or author.group(1).lower() not in words) and (
+                level >= 0 or (author.group(1) and not author.group(2) and not name_list_pattern.match(source, after.end()))
+            ):
+                return True
         is_lowercase_next = lowercase_next_pattern.match(source, after.end()) is not None
-        before = word_before_pattern.search(source[max(0, match.start() - 32):match.start()])
-        is_word_end = before is not None and before.group(2) is not None
-        # 100 m. Maximum depth
-        is_unit = before is not None and before.group(1).isnumeric()
-        if is_initials or (match.group() in words and not (is_word_end or is_unit)):
-            return level == 2 and is_lowercase_next
-        if level < 0 or (word not in _get_lowercase_words(source) and not (level == 2 and is_lowercase_next)):
-            return False
-        is_name_before = before is not None and before.group(1)[0].isupper() and before.group(1).lower() not in words
-        if is_name_before and not is_word_end and match.group() != 'I.':
+        is_going_on = level == 2 and is_lowercase_next
+        if is_initials or not (is_common or is_going_on):
+            return is_going_on
+        letter = match.group()
+        before = word_before_pattern.search(source, max(0, match.start() - 32), match.start())
+        is_word = _is_label(letter[0], source, match.start(), match.end(), letter.islower() or (before is None and letter not in words))
+        if before is not None and before.group(1).isnumeric():
+            # w 1997 r. Ojciec, 5770 K. Quyosh, not 124 E. Second Street
+            is_word = is_word or letter.islower() or is_lowercase_next
+        elif (before is not None and before.group(2)) or source[max(0, match.start() - 1):match.start()] == '°':
+            # Jell-O. Stir, 180 °C. Line
+            is_word = True
+        elif before is not None and f'{before.group(1)} {letter[0]}'.lower() in words:
+            # Well A. Neither, types B and C. Type A, not Leopolda I. Belgického
+            is_word = is_word or level >= 0 or (letter not in words and before.group(1).islower())
+        if is_word:
+            return True
+        if letter in words or level < 0:
+            return is_going_on
+        if before is not None and before.group(1)[0].isupper() and before.group(1).lower() not in words and letter != 'I.':
             # Ulysses S. Grant, not World War I. The
             return level > 0 and is_lowercase_next
-        # a label (A. Yes) and the end of a longer word (Jell-O.) ask for less than a letter inside a sentence (on E. Main Street)
-        is_label = before is None or is_word_end
-        return level > (0 if is_label else 1) or name_next_pattern.match(source, after.end()) is None
+        # a label (A. Yes) asks for less than a letter inside a sentence (on E. Main Street)
+        return level > (0 if before is None else 1) or name_next_pattern.match(source, after.end()) is None
+
+    def _is_label(letter:str, source:str, start:int, end:int, is_alone:bool)->bool:
+        # next to the letter before it or after it in the alphabet, or to both when it follows a word or they are far
+        pattern = label_alone_pattern if is_alone else label_pattern
+        for reach, needed in ((300, 1), (3000, 2)) if is_alone else ((300, 2),):
+            previous = pattern.findall(source, max(0, start - reach), start)[-1:]
+            following = pattern.search(source, end, end + reach)
+            following = [following.group(1)] if following is not None else []
+            if (previous == [chr(ord(letter) - 1)]) + (following == [chr(ord(letter) + 1)]) >= needed:
+                return True
+        return False
 
     def _get_lowercase_words(source:str)->set:
         nonlocal lowercase_words
