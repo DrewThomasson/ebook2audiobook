@@ -3577,6 +3577,15 @@ def build_interface(args:dict)->gr.Blocks:
                     return gr.update(), event
                 return _check_override_ebook(session_id, ebook_mode, ebook_data, ebook_textarea, blocks_preview, event, translate_enabled, translate_target)
 
+            def _next_check_override_ebook(session_id:str, ebook_mode:str, ebook_data:any, ebook_textarea:str, blocks_preview:bool, event:int, translate_enabled:bool, translate_target:str|None)->tuple:
+                # the end of a conversion: only a directory batch, still CONVERTING, has a next ebook to check. A finished one empties
+                # gr_ebook_src, whose own event (_chain_enable()) puts the session from END back to READY before this one or after:
+                # taken for a click without an ebook, a conversion that went well ended with error_ebook_required
+                session = context.get_session(session_id)
+                if session and session.get('id', False) and session['status'] in [status_tags['READY'], status_tags['END']]:
+                    return gr.update(), event
+                return _check_override_ebook(session_id, ebook_mode, ebook_data, ebook_textarea, blocks_preview, event, translate_enabled, translate_target)
+
             def _check_override_ebook(session_id:str, ebook_mode:str, ebook_data:any, ebook_textarea:str, blocks_preview:bool, event:int, translate_enabled:bool, translate_target:str|None)->tuple:
                 try:
                     ebook_data = to_builtin(ebook_data)
@@ -4099,7 +4108,7 @@ def build_interface(args:dict)->gr.Blocks:
 
             def _chain_check_override(event):
                 return event.then(
-                    fn=_check_override_ebook,
+                    fn=_next_check_override_ebook,
                     inputs=[gr_session, gr_ebook_mode, gr_ebook_src, gr_ebook_textarea, gr_blocks_preview, gr_event, gr_translate_enabled, gr_translate],
                     outputs=[gr_modal, gr_event],
                     show_progress_on=[gr_progress]
