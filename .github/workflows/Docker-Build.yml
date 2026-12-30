@@ -127,12 +127,18 @@ jobs:
       - name: Get Git Commit Hash
         run: echo "GIT_HASH=$(git -C ~/E2ADockerBuild/ebook2audiobook rev-parse HEAD | cut -c1-9)" >> $GITHUB_ENV
 
+      - name: Get App Version
+        run: |
+          # the version label of the images: the one of the code built, the latest release can be another one
+          APP_VERSION="$(tr -d '[:space:]' < ~/E2ADockerBuild/ebook2audiobook/VERSION.txt)"
+          echo "APP_VERSION=$APP_VERSION" >> $GITHUB_ENV
+
       - name: Get Latest Release Tag
         run: |
           if [ -n "${{ inputs.sha }}" ]; then
             # chain of PR-Merged.yml: the release of a new version is published after it, the latest one is still the
             # previous version, whose images must not be overwritten
-            TAG="v$(tr -d '[:space:]' < ~/E2ADockerBuild/ebook2audiobook/VERSION.txt)"
+            TAG="v${APP_VERSION}"
           else
             TAG=$(curl -s https://api.github.com/repos/${{ github.repository }}/releases/latest | jq -r .tag_name)
           fi
@@ -143,6 +149,7 @@ jobs:
         run: |
           echo "DOCKER_USERNAME=${{ secrets.DOCKER_USERNAME }}"
           echo "GIT_HASH=${GIT_HASH}"
+          echo "APP_VERSION=${APP_VERSION}"
           echo "RELEASE_TAG=${RELEASE_TAG}"
 
       # ==================== CPU Build x86_64 (linux/amd64) ====================
@@ -151,6 +158,7 @@ jobs:
           cd ~/E2ADockerBuild/ebook2audiobook
           CPU_AMD64_TAG="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:${GIT_HASH}-cpu-amd64"
           docker buildx build --pull --platform linux/amd64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=cpu \
             --build-arg DOCKER_DEVICE_STR='{"name": "cpu", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "cpu", "note": "CPU only"}' \
             -t "$CPU_AMD64_TAG" \
@@ -162,6 +170,7 @@ jobs:
           cd ~/E2ADockerBuild/ebook2audiobook
           CPU_ARM64_TAG="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:${GIT_HASH}-cpu-arm64"
           docker buildx build --pull --platform linux/arm64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=cpu \
             --build-arg DOCKER_DEVICE_STR='{"name": "cpu", "os": "manylinux_2_28", "arch": "aarch64", "pyvenv": [3, 12], "tag": "cpu", "note": "CPU only"}' \
             -t "$CPU_ARM64_TAG" \
@@ -189,6 +198,7 @@ jobs:
           CUDA_TAG_3="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:cu132"
           CUDA_TAG_4="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:latest"
           docker buildx build --pull --platform linux/amd64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=cu132 \
             --build-arg DOCKER_DEVICE_STR='{"name": "cuda", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "cu132", "note": "CUDA 13.2"}' \
             -t "$CUDA_TAG_1" \
@@ -208,6 +218,7 @@ jobs:
           CUDA_TAG_2="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:${RELEASE_TAG}-cu134"
           CUDA_TAG_3="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:cu134"
           docker buildx build --pull --platform linux/amd64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=cu134 \
             --build-arg DOCKER_DEVICE_STR='{"name": "cuda", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "cu134", "note": "CUDA 13.4"}' \
             -t "$CUDA_TAG_1" \
@@ -227,6 +238,7 @@ jobs:
           CUDA_TAG_2="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:${RELEASE_TAG}-cu135"
           CUDA_TAG_3="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:cu135"
           docker buildx build --pull --platform linux/amd64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=cu135 \
             --build-arg DOCKER_DEVICE_STR='{"name": "cuda", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "cu135", "note": "CUDA 13.5"}' \
             -t "$CUDA_TAG_1" \
@@ -244,6 +256,7 @@ jobs:
           ROCM_TAG_2="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:${RELEASE_TAG}-rocm7.2"
           ROCM_TAG_3="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:rocm7.2"
           docker buildx build --pull --platform linux/amd64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=rocm7.2 \
             --build-arg DOCKER_DEVICE_STR='{"name": "rocm", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "rocm7.2", "note": "ROCm 7.2"}' \
             -t "$ROCM_TAG_1" \
@@ -263,6 +276,7 @@ jobs:
           ROCM_TAG_2="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:${RELEASE_TAG}-rocm7.14"
           ROCM_TAG_3="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:rocm7.14"
           docker buildx build --pull --platform linux/amd64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=rocm7.14 \
             --build-arg DOCKER_DEVICE_STR='{"name": "rocm", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "rocm7.14", "note": "ROCm 7.14"}' \
             -t "$ROCM_TAG_1" \
@@ -279,6 +293,7 @@ jobs:
           XPU_TAG_2="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:${RELEASE_TAG}-xpu"
           XPU_TAG_3="${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:xpu"
           docker buildx build --pull --platform linux/amd64 \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             --build-arg DEVICE_TAG=xpu \
             --build-arg DOCKER_DEVICE_STR='{"name": "xpu", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "xpu", "note": "Intel XPU"}' \
             -t "$XPU_TAG_1" \

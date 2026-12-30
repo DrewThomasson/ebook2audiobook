@@ -8,7 +8,8 @@ ARG PYTHON_VERSION=3.12
 # and its Level Zero loader (libze1 1.8.12) predates zesInit.
 FROM python:${PYTHON_VERSION}-slim-trixie
 
-# the label cannot read VERSION.txt: to change with it, for an image built without the launchers (they pass it)
+# a label cannot read VERSION.txt: to change with it, for an image built by hand. The launchers and Docker-Build.yml
+# pass the version themselves
 ARG APP_VERSION=26.12.30
 ARG DEVICE_TAG=cu130
 ARG DOCKER_DEVICE_STR='{"name": "cuda", "os": "manylinux_2_28", "arch": "x86_64", "pyvenv": [3, 12], "tag": "cu130", "note": "default device"}'
