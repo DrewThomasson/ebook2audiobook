@@ -10,6 +10,9 @@ ARG PYTHON_VERSION=3.12
 # predates zesInit.
 FROM python:${PYTHON_VERSION}-slim-trixie
 
+# a label cannot read VERSION.txt: to change with it, for an image
+# built by hand. Docker-Build.yml passes the version itself
+ARG APP_VERSION=26.12.30
 # Hugging Face builds the image on a machine without GPU, whatever
 # hardware the Space runs on: nothing can be detected here. The image
 # is CUDA, and the GPU is detected when the container starts: CUDA on
@@ -29,6 +32,13 @@ ARG DOCKER_PROGRAMS_STR="curl ffmpeg mediainfo nodejs npm espeak-ng sox tesserac
 ARG CALIBRE_INSTALLER_URL="https://download.calibre-ebook.com/linux-installer.sh"
 ARG ISO3_LANG=eng
 ARG INSTALL_RUST=1
+
+LABEL org.opencontainers.image.title="ebook2audiobook" \
+    org.opencontainers.image.description="Generate audiobooks from e-books, voice cloning & 1158 languages!" \
+    org.opencontainers.image.version="${APP_VERSION}" \
+    org.opencontainers.image.authors="Drew Thomasson / Rob McDowell" \
+    org.opencontainers.image.licenses="MIT" \
+    org.opencontainers.image.source="https://github.com/DrewThomasson/ebook2audiobook"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \

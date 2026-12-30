@@ -307,6 +307,7 @@ jobs:
           cd ~/E2ADockerBuild/ebook2audiobook
           docker buildx build --platform linux/amd64 \
             -f dockerfiles/HuggingfaceDockerfile \
+            --build-arg APP_VERSION="${APP_VERSION}" \
             -t ${{ secrets.DOCKER_USERNAME }}/ebook2audiobook:HuggingfaceSpace \
             --push .
             
