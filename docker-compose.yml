@@ -54,7 +54,6 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        APP_VERSION: ${APP_VERSION:-26.12.29}
         DEVICE_TAG: ${DEVICE_TAG:-cpu}
         # A null value means "resolve from the environment at build time, and
         # if unset leave the Dockerfile default alone". These are exactly the
@@ -62,6 +61,7 @@ services:
         # them the Dockerfile keeps its own defaults — DOCKER_DEVICE_STR is
         # cuda/cu130/x86_64 — so a --profile cpu build would still resolve the
         # cuda wheel set.
+        APP_VERSION:
         PYTHON_VERSION:
         DOCKER_DEVICE_STR:
         DOCKER_PROGRAMS_STR:

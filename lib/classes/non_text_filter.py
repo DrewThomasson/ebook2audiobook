@@ -17,7 +17,7 @@ class NonTextFilter:
     Stateless during filter(); safe to share across threads/processes.
     '''
 
-    _NO_SPACE_LANGS = frozenset({'zho', 'jpn', 'kor', 'tha', 'lao', 'mya', 'khm', 'bod'})
+    _NO_SPACE_LANGS = frozenset({'zho', 'yue', 'hak', 'nan', 'nxq', 'jpn', 'kor', 'tha', 'lao', 'mya', 'khm', 'bod'})
 
     _NO_SPACE_RANGES = [
         (0x0E00, 0x0E7F),    # Thai

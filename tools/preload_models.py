@@ -26,7 +26,7 @@ os.makedirs(tts_dir, exist_ok=True)
 # e2a's shared token for gated repos only (run_job()), the user's own HF_TOKEN kept as is
 conf.hf_token_setup()
 from lib.conf_models import TTS_ENGINES, TTS_VOICE_CONVERSION, default_vc_model_cpu, default_engine_settings, default_voice_detection_model, default_voice_isolator_model, audiocpp_engines, audiocpp_packages, audiocpp_soxr, audiocpp_repo, audiocpp_asr
-from lib.conf_lang import year_to_decades_languages
+from lib.conf_lang import language_mapping, year_to_decades_languages
 from lib.conf_interlude import interlude_classifier_repo, interlude_magenta_model
 languages = {lang.strip().lower() for lang in args.languages.split(',') if lang.strip()}
 skip = {c for c in args.skip.split(',') if c}
@@ -298,8 +298,12 @@ def tessdata()->None:
     tess_dir = os.environ['TESSDATA_PREFIX']
     with urllib.request.urlopen('https://api.github.com/repos/tesseract-ocr/tessdata_best/contents/', timeout=60) as r:
         names = [item['name'] for item in json.load(r) if item['name'].endswith('.traineddata')]
+    # as ocr2xhtml() reads them: the chinese models are chi_sim and chi_tra whatever the language, and the cover of a book
+    # in another script than latin is read with the english model too
+    scripts = {language_mapping.get(lang, {}).get('script') for lang in languages}
+    wanted = languages | {'osd'} | ({'chi'} if 'chinese' in scripts else set()) | ({'eng'} if scripts - {'latin'} else set())
     for name in names:
-        if languages and name.split('.')[0].split('_')[0] not in languages | {'osd'}:
+        if languages and name.split('.')[0].split('_')[0] not in wanted:
             continue
         url_file(f'https://github.com/tesseract-ocr/tessdata_best/raw/main/{name}', os.path.join(tess_dir, name))
 

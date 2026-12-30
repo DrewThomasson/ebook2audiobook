@@ -51,7 +51,7 @@ from lib.classes.argos_translator import ArgosTranslator
 from lib.classes.tts_manager import TTSManager
 from lib.classes.models_storage import disk_full, models_retry, models_used, stanza_dir
 from lib.classes.tts_engines.common.audio import get_audiolist_duration, get_audio_duration
-from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, out_of_memory, XttsVoiceConverter
+from lib.classes.tts_engines.common.utils import build_vtt_file, format_timestamp, gpu_fault, gpu_fault_alert, is_block_spoken, out_of_memory, XttsVoiceConverter
 from lib.classes.tts_engines.common.preset_loader import load_engine_presets
 
 from lib import *
@@ -140,6 +140,19 @@ number_glue_class = r'[^\W\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]'
 number_glued_start = r'(?<=[\p{L}\p{M}])(?=\d+[.,٫٬]\d)'
 # letters of the scripts written without spaces: glued to a number they stay glued (10个, 3つ)
 no_space_script_re = re.compile(r'[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Myanmar}\p{Khmer}\p{Tibetan}]')
+# a latin passage inside a text of these scripts: from its first letter or digit (and the quote or bracket opening it) to
+# the next char of another script, its own spaces and punctuation included
+latin_run_re = re.compile(r'([("\'\[“‘]*[\p{Latin}0-9][\p{Latin}\u0300-\u036F\x20-\x7E\u00A0\u2010-\u2027]*)')
+# a space between two chinese or japanese chars, their punctuation included: the OCR puts one between the words
+cjk_space_re = re.compile(r'(?<=[\p{Han}\p{Hiragana}\p{Katakana}\u3000-\u303F\uFF00-\uFFEF]) +(?=[\p{Han}\p{Hiragana}\p{Katakana}\u3000-\u303F\uFF00-\uFFEF])')
+# the unicode scripts of the language_mapping ones not named after a single one
+script_classes = {
+    "chinese": r'\p{Han}',
+    "japanese": r'\p{Han}\p{Hiragana}\p{Katakana}',
+    "hangul": r'\p{Hangul}\p{Han}',
+    "odia": r'\p{Oriya}',
+    "syllabics": r'\p{Canadian_Aboriginal}'
+}
 # a word counted by a title_key() of the TOC, before the number (canto 1) or behind it (1. canto), then its end or a punctuation
 chapter_count_re = re.compile(
     r"(?P<before>\p{L}[\p{L}\p{M}'\u0F0B ]*?)\s*(?P<num>\d{1,5})(?![\p{L}\p{N}])"
@@ -698,83 +711,235 @@ def compare_checksums(session_id:str)->tuple[bool, str|None]:
         error = f'compare_checksums() error: {e}'
         return False, error
 
-def ocr2xhtml(img: Image.Image, lang:str)->tuple[str|bool, str|None]:
+def ocr2xhtml(img: Image.Image, lang:str, is_cover:bool=False)->tuple[str|bool, str|None]:
+
+    def _get_traineddata(model:str, force:bool=False)->str|None:
+        # None once the model is installed, else the error
+        try:
+            tessdata_dir = os.environ['TESSDATA_PREFIX']
+            dest_path = os.path.join(tessdata_dir, f'{model}.traineddata')
+            if os.path.exists(dest_path) and not force:
+                return None
+            os.makedirs(tessdata_dir, exist_ok=True)
+            url = f'https://github.com/tesseract-ocr/tessdata_best/raw/main/{model}.traineddata'
+            msg = legends['msg_downloading_traineddata'].format(lang=model, dir=tessdata_dir)
+            print(msg)
+            response = requests.get(url, timeout=15)
+            if response.status_code != 200:
+                return legends['error_traineddata_download'].format(lang=model, code=response.status_code)
+            with open(dest_path, 'wb') as f:
+                f.write(response.content)
+            msg = legends['msg_traineddata_installed'].format(lang=model)
+            print(msg)
+            return None
+        except Exception as e:
+            return legends['error_auto_download_failed'].format(e=e)
+
+    def _join_lines(left:str, right:str)->str:
+        if len(left) > 1 and left[-1] in '-\u00AD\u2010' and left[-2].isalpha():
+            # a word cut at the end of the line: Ge-|schichten. The hyphen of a name stays: Baden-|Baden
+            return (left[:-1] if right[0].islower() else left) + right
+        glued = script != 'hangul' and no_space_script_re.match(left[-1]) and no_space_script_re.match(right[0])
+        return f"{left}{'' if glued else ' '}{right}"
+
+    def _get_char_size(line:dict)->float:
+        # the size of a chinese or japanese char of the line, a latin one is half as wide
+        count = sum(1 if unicodedata.east_asian_width(c) in 'WF' else 0.5 for c in line['text'] if not c.isspace())
+        return (line['right'] - line['left']) / max(count, 1)
+
+    def _merge_pieces(lines:list[dict])->list[dict]:
+        # the chinese and japanese models cut some lines in pieces, not always given in order, and read the furigana as a line
+        def _is_furigana(line:dict)->bool:
+            size = line['bottom'] - line['top']
+            return re.fullmatch(r'[\p{Hiragana}\p{Katakana}ー\s]+', line['text']) is not None and any(
+                other['bottom'] - other['top'] > size * 1.6 and other['left'] < line['right'] and line['left'] < other['right']
+                and max(other['top'] - line['bottom'], line['top'] - other['bottom']) < size for other in lines
+            )
+
+        lines = [line for line in lines if not _is_furigana(line)]
+        char_size = sorted(map(_get_char_size, lines))[len(lines) // 2] if lines else 0
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            for other in lines[i+1:]:
+                size = min(line['bottom'] - line['top'], other['bottom'] - other['top'])
+                gap = max(other['left'] - line['right'], line['left'] - other['right'])
+                # a gap of one char, it was not read. The one between two columns is larger
+                is_same_line = abs(line['top'] + line['bottom'] - other['top'] - other['bottom']) < size and not line['is_turned'] and not other['is_turned']
+                if is_same_line and -size < gap < char_size * 1.9:
+                    first, last = sorted((line, other), key=lambda piece: piece['left'])
+                    line.update(
+                        text=_join_lines(first['text'], last['text']), first=first['first'], left=first['left'], right=last['right'],
+                        top=min(line['top'], other['top']), bottom=max(line['bottom'], other['bottom'])
+                    )
+                    lines.remove(other)
+                    break
+            else:
+                i += 1
+        return lines
+
+    def _get_paragraphs(lines:list[dict])->list[str]:
+        def _is_ended(text:str)->bool:
+            return text[-1] in punctuation_split_hard_set or unicodedata.category(text[-1]) in ('Pe', 'Pf')
+
+        # the distance to the line above when it is in the same column, the usual one is smaller than before a title or a paragraph apart
+        pitches = [0]
+        for prev, cur in zip(lines, lines[1:]):
+            pitch = cur['top'] - prev['top']
+            is_below = pitch * 2 > prev['bottom'] - prev['top'] and prev['left'] < cur['right'] and cur['left'] < prev['right']
+            pitches.append(pitch if is_below and not prev['is_turned'] and not cur['is_turned'] else 0)
+        pitch = sorted(filter(None, pitches))[sum(map(bool, pitches)) // 2] if any(pitches) else 0
+        columns = []
+        for i, cur in enumerate(lines):
+            height = max(line['bottom'] - line['top'] for line in lines[max(i-1, 0):i+1])
+            if 0 < pitches[i] < min(pitch * 1.4, height * 3):
+                columns[-1].append(i)
+            else:
+                columns.append([i])
+        is_new = [True] * len(lines)
+        for n, column in enumerate(columns):
+            for i in column:
+                prev, cur = lines[i-1], lines[i]
+                is_first = i == column[0]
+                # the text can go on at the top of the next column, not after a line alone (header, title)
+                if i == 0 or (is_first and not (len(columns[n-1]) > 1 and cur['top'] < prev['top'] and cur['left'] > prev['right'])):
+                    continue
+                height = max(prev['bottom'] - prev['top'], cur['bottom'] - cur['top'])
+                margin_left = min(lines[k]['left'] for k in column)
+                margin_right = max(lines[k]['right'] for k in columns[n - is_first])
+                # a new title, verse or paragraph: its first word had room on the line before, or it is indented
+                has_room = margin_right - prev['right'] > cur['first'] + height
+                is_indented = (not is_first and cur['left'] - prev['left'] > height / 2) or (_is_ended(prev['text']) and cur['left'] - margin_left > height / 2)
+                is_ended = prev['par'] != cur['par'] and _is_ended(prev['text'])
+                is_resized = False
+                if script in ('chinese', 'japanese'):
+                    # not for the other scripts, the height of a line depends on its letters there
+                    small, large = sorted((_get_char_size(prev), _get_char_size(cur)))
+                    is_resized = large > small * 1.6 and not _is_ended(cur['text'])
+                is_new[i] = not cur['text'][0].islower() and (has_room or is_indented or is_ended or is_resized)
+            # the longest verses reach the margin like prose, but they all start with a capital letter
+            breaks = sum(is_new[i] for i in column[1:])
+            if all(lines[i]['text'][0].isupper() for i in column) and breaks * (2 if len(column) < 4 else len(column)) > len(column) - 1:
+                for i in column:
+                    is_new[i] = True
+        paragraphs = []
+        for line, new in zip(lines, is_new):
+            if new:
+                paragraphs.append(line['text'])
+            else:
+                paragraphs[-1] = _join_lines(paragraphs[-1], line['text'])
+        return paragraphs
+
+    def _read_image(models:list[str])->tuple[list[str]|None, bool]:
+        # the paragraphs of the image, None when tesseract returns nothing, and if its lines are vertical. Its text has the real
+        # spaces, its word list has not (새 들 이 노 래) but gives the position of the lines, more reliable than its own paragraphs
+        # both from the same run, with options only: the models folder has not the config files of tesseract (txt)
+        with pytesseract.pytesseract.save(img) as (output_name, input_name):
+            pytesseract.pytesseract.run_tesseract(input_name, output_name, extension='tsv', lang='+'.join(models), config='-c tessedit_create_txt=1 -c tessedit_create_tsv=1')
+            txt, tsv = (Path(f'{output_name}.{extension}').read_text(encoding='utf-8') for extension in ('txt', 'tsv'))
+        if not tsv.strip():
+            return None, False
+        boxes = {}
+        for row in tsv.split('\n')[1:]:
+            cols = row.split('\t')
+            if len(cols) == 12 and cols[11].strip():
+                left, top, width, height = map(int, cols[6:10])
+                box = boxes.setdefault(tuple(cols[2:5]), dict(par=cols[2:4], left=left, top=top, right=left, bottom=top, first=width, first_height=height))
+                box['left'] = min(box['left'], left)
+                box['top'] = min(box['top'], top)
+                box['right'] = max(box['right'], left + width)
+                box['bottom'] = max(box['bottom'], top + height)
+        lines = list(boxes.values())
+        texts = [line.strip() for line in txt.split('\n') if line.strip()]
+        sizes = [(line['right'] - line['left'], line['bottom'] - line['top']) for line in lines]
+        is_vertical = script in ('chinese', 'japanese') and sum(h for w, h in sizes if h > w) > sum(w for w, h in sizes if h <= w)
+        if len(lines) != len(texts):
+            # no position to rely on: the paragraphs as tesseract gives them
+            return [functools.reduce(_join_lines, [line.strip() for line in p.split('\n') if line.strip()]) for p in re.split(r'\n\s*\n', txt) if p.strip()], is_vertical
+        is_rtl = sum(unicodedata.bidirectional(c) in ('R', 'AL') for c in txt) > sum(unicodedata.bidirectional(c) == 'L' for c in txt)
+        for line, text, (width, height) in zip(lines, texts, sizes):
+            line['text'] = text
+            # a horizontal line on a vertical page: a header, a page number
+            line['is_turned'] = is_vertical and width > height * 1.5
+            # every line as if it was read from left to right and the next one was below
+            if is_vertical:
+                line['left'], line['top'], line['right'], line['bottom'] = line['top'], -line['right'], line['bottom'], -line['left']
+                line['first'] = line['first_height']
+            elif is_rtl:
+                line['left'], line['right'] = -line['right'], -line['left']
+        if script in ('chinese', 'japanese'):
+            lines = _merge_pieces(lines)
+        return _get_paragraphs(lines), is_vertical
+
     try:
         import pytesseract
         from html import escape as html_escape
         debug = True
+        script = language_mapping.get(lang, {}).get('script')
+        # tesseract has no model named zho or yue. Both of its chinese ones: the language does not tell if the book is in
+        # simplified or traditional characters, and each one misreads the other
+        models = ['chi_sim', 'chi_tra'] if script == 'chinese' else [lang]
+        if len(models) > 1:
+            # tesseract ignores a missing model without an error when another one loads
+            errors = [error for error in map(_get_traineddata, models) if error is not None]
+            for error in errors:
+                print(error)
+            if len(errors) == len(models):
+                return False, errors[0]
         try:
-            data = pytesseract.image_to_data(img, lang=lang, output_type=pytesseract.Output.DATAFRAME)
+            merged_lines, is_vertical = _read_image(models)
             # Handle silent OCR failures (empty or None result)
-            if data is None or data.empty:
+            if merged_lines is None:
                 error = legends['error_tesseract_empty'].format(lang=lang)
                 return False, error
         except (pytesseract.TesseractError, Exception) as e:
             print(f'The OCR {lang} trained model must be downloaded.')
+            for model in models:
+                error = _get_traineddata(model, force=True)
+                if error is not None:
+                    return False, error
             try:
-                tessdata_dir = os.environ['TESSDATA_PREFIX']
-                os.makedirs(tessdata_dir, exist_ok=True)
-                url = f'https://github.com/tesseract-ocr/tessdata_best/raw/main/{lang}.traineddata'
-                dest_path = os.path.join(tessdata_dir, f'{lang}.traineddata')
-                msg = legends['msg_downloading_traineddata'].format(lang=lang, dir=tessdata_dir)
-                print(msg)
-                response = requests.get(url, timeout=15)
-                if response.status_code == 200:
-                    with open(dest_path, 'wb') as f:
-                        f.write(response.content)
-                    msg = legends['msg_traineddata_installed'].format(lang=lang)
-                    print(msg)
-                    data = pytesseract.image_to_data(img, lang=lang, output_type=pytesseract.Output.DATAFRAME)
-                    if data is None or data.empty:
-                        error = legends['error_tesseract_empty_after'].format(lang=lang)
-                        return False, error
-                else:
-                    error = legends['error_traineddata_download'].format(lang=lang, code=response.status_code)
+                merged_lines, is_vertical = _read_image(models)
+                if merged_lines is None:
+                    error = legends['error_tesseract_empty_after'].format(lang=lang)
                     return False, error
             except Exception as e:
                 error = legends['error_auto_download_failed'].format(e=e)
                 return False, error
-        data = data.dropna(subset=['text'])
-        lines = []
-        last_block = None
-        for _, row in data.iterrows():
-            text = row['text'].strip()
-            if not text:
-                continue
-            block = row['block_num']
-            if last_block is not None and block != last_block:
-                lines.append('')  # blank line between blocks
-            lines.append(text)
-            last_block = block
-        joined = '\n'.join(lines)
-        raw_lines = [l.strip() for l in joined.split('\n')]
-        # Normalize line breaks
-        merged_lines = []
-        buffer = ''
-        for i, line in enumerate(raw_lines):
-            if not line:
-                if buffer:
-                    merged_lines.append(buffer.strip())
-                    buffer = ''
-                continue
-            if buffer and not buffer.endswith(('.', '?', '!', ':')) and not line[0].isupper():
-                buffer += ' ' + line
+        if is_vertical:
+            # the models use their vertical one by themselves once it is installed, only gibberish is read without it
+            vertical_models = [f'{model}_vert' for model in models]
+            missing = [model for model in vertical_models if not os.path.exists(os.path.join(os.environ['TESSDATA_PREFIX'], f'{model}.traineddata'))]
+            errors = [error for error in map(_get_traineddata, missing) if error is not None]
+            if len(errors) == len(vertical_models):
+                return False, errors[0]
+            for error in errors:
+                print(error)
+            if len(errors) < len(missing):
+                merged_lines = _read_image(models)[0] or merged_lines
+        elif is_cover and script not in ('latin', 'chinese', 'japanese'):
+            # a model without latin letters (rus) gives a latin title in its own ones, "The Old Garden" -> "Тре О!4 Сбагаеп":
+            # read again with the english model. The chinese and japanese ones have them, it only garbles their titles
+            error = _get_traineddata('eng')
+            if error is None:
+                merged_lines = _read_image([*models, 'eng'])[0] or merged_lines
             else:
-                if buffer:
-                    merged_lines.append(buffer.strip())
-                buffer = line
-        if buffer:
-            merged_lines.append(buffer.strip())
+                print(error)
         # Detect heading-like lines
         xhtml_parts = []
         debug_dump = []
         for i, p in enumerate(merged_lines):
             is_heading = False
-            if p.isupper() and len(p.split()) <= 8:
+            word_count = len(p.split())
+            if script in ('chinese', 'japanese'):
+                # no spaces to count the words with, about 2 characters each
+                p = cjk_space_re.sub('', p)
+                word_count = max(word_count, len(p) // 2)
+            if p.isupper() and word_count <= 8:
                 is_heading = True
-            elif len(p.split()) <= 5 and p.istitle():
+            elif word_count <= 5 and p.istitle():
                 is_heading = True
-            elif (i == 0 or (i > 0 and merged_lines[i-1] == '')) and len(p.split()) <= 10:
+            elif (i == 0 or (i > 0 and merged_lines[i-1] == '')) and word_count <= 10:
                 is_heading = True
             if is_heading:
                 xhtml_parts.append(f'<h2>{html_escape(p)}</h2>')
@@ -1725,6 +1890,33 @@ def get_epub_series(epubBook:EpubBook)->tuple[str|None, str|None]:
         print(error)
     return None, None
 
+def get_cover_items(epubBook:EpubBook)->list:
+    # the images that can be the cover, the most likely first.
+    # EPUB3 marks its cover with the cover-image property, the only one ebooklib reads (ITEM_COVER). EPUB2 names it
+    # in <meta name="cover" content="<id>"/> (an href in some books), which ebooklib leaves in the metadata, under
+    # "cover" or "meta" depending on its version: convert2epub() always gives calibre's EPUB2 output, so ITEM_COVER
+    # was empty for every book and only the images named cover were found (no cover for images/00001.jpeg, a
+    # backcover.jpeg listed first taken for the front one). The images named cover come last
+    candidates = list(epubBook.get_items_of_type(ebooklib.ITEM_COVER))
+    for tags in epubBook.metadata.values():
+        for entries in tags.values():
+            for _, attrs in entries:
+                if isinstance(attrs, dict) and str(attrs.get('name', '')).lower() == 'cover' and attrs.get('content'):
+                    item = epubBook.get_item_with_id(attrs['content']) or epubBook.get_item_with_href(attrs['content'])
+                    if item is not None and (item.media_type or '').startswith('image/'):
+                        candidates.append(item)
+    candidates += [item for item in epubBook.get_items_of_type(ebooklib.ITEM_IMAGE) if 'cover' in item.file_name.lower() or 'cover' in item.get_id().lower()]
+    # one try per item, in the order above: the meta cover is often the cover-image or named cover too
+    return list({id(item): item for item in candidates}.values())
+
+def has_script_text(text:str, lang:str)->bool:
+    # at least two letters of the language's own script: a decoration of the cover is read as one (二)
+    script = language_mapping.get(lang, {}).get('script')
+    if not script:
+        return True
+    letters = script_classes.get(script, rf'\p{{{script}}}')
+    return len(re.findall(rf'[{letters}]', text)) > 1
+
 def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
     # the cover saved as jpg, None when the epub has no cover PIL can read, False when cancelled or failed. A cover
     # that does not decode is skipped for the next one and none is no reason to stop: an svg cover-image (ebooklib
@@ -1740,23 +1932,7 @@ def get_cover(epubBook:EpubBook, session_id:str)->str|None|bool:
             if not session['process_dir'] or not session['filename_noext']:
                 return False
             cover_path = os.path.join(session['process_dir'], session['filename_noext'] + '.jpg')
-            # EPUB3 marks its cover with the cover-image property, the only one ebooklib reads (ITEM_COVER). EPUB2 names it
-            # in <meta name="cover" content="<id>"/> (an href in some books), which ebooklib leaves in the metadata, under
-            # "cover" or "meta" depending on its version: convert2epub() always gives calibre's EPUB2 output, so ITEM_COVER
-            # was empty for every book and only the images named cover were found (no cover for images/00001.jpeg, a
-            # backcover.jpeg listed first taken for the front one). The images named cover come last
-            candidates = list(epubBook.get_items_of_type(ebooklib.ITEM_COVER))
-            for tags in epubBook.metadata.values():
-                for entries in tags.values():
-                    for _, attrs in entries:
-                        if isinstance(attrs, dict) and str(attrs.get('name', '')).lower() == 'cover' and attrs.get('content'):
-                            item = epubBook.get_item_with_id(attrs['content']) or epubBook.get_item_with_href(attrs['content'])
-                            if item is not None and (item.media_type or '').startswith('image/'):
-                                candidates.append(item)
-            candidates += [item for item in epubBook.get_items_of_type(ebooklib.ITEM_IMAGE) if 'cover' in item.file_name.lower() or 'cover' in item.get_id().lower()]
-            # one try per item, in the order above: the meta cover is often the cover-image or named cover too
-            candidates = list({id(item): item for item in candidates}.values())
-            for item in candidates:
+            for item in get_cover_items(epubBook):
                 cover_image = item.get_content()
                 if not cover_image:
                     continue
@@ -2075,12 +2251,13 @@ def get_blocks(session_id:str, epubBook:EpubBook)->list:
             lang_iso1 = get_num2words_lang(session['language'], session['language_iso1'])
             is_num2words_compat = get_num2words_compat(lang_iso1)
             non_text_filter = NonTextFilter(sml_pattern=SML_TAG_PATTERN, lang=session['language'])
+            cover_name = next((item.file_name for item in get_cover_items(epubBook)), None)
             try:
                 with zipfile.ZipFile(session['epub_path'], 'r') as zf:
                     zip_names = set(zf.namelist())
                     zip_basenames = {os.path.basename(n): n for n in zip_names}
                     for doc_idx, doc in enumerate(all_docs):
-                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, known_abbrs, sentence_words)
+                        text = filter_blocks(session_id, doc_idx, doc, stanza_nlp, is_num2words_compat, non_text_filter, zf, zip_names, zip_basenames, note_targets.get(posixpath.normpath(doc.get_name())), known_words, title_romans, known_abbrs, sentence_words, cover_name)
                         if text is None:
                             error = legends['error_doc_extract'].format(doc=doc_idx + 1)
                             show_alert(session_id, {"type": "warning", "msg": error})
@@ -2141,7 +2318,7 @@ def load_stanza_nlp(lang_iso1:str, use_gpu:bool)->Pipeline:
     models_used(lang_dir)
     return nlp
 
-def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None)->str|None:
+def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is_num2words_compat:bool, non_text_filter:NonTextFilter, zf:zipfile.ZipFile=None, zip_names:set=None, zip_basenames:dict=None, note_targets:dict|None=None, known_words:set|None=None, title_romans:set|None=None, known_abbrs:set|None=None, sentence_words:dict|None=None, cover_name:str|None=None)->str|None:
 
     def _tuple_row(node:Any, last_text_char:str|None=None, in_heading:bool=False)->Generator[tuple[str, Any], None, None]|None:
         try:
@@ -2307,8 +2484,13 @@ def filter_blocks(session_id:str, idx:int, doc:EpubHtml, stanza_nlp:Pipeline, is
                             img_data = zf.read(img_zip_path)
                             img = Image.open(io.BytesIO(img_data))
                             img = img.convert('RGB')
-                            xhtml_content, error = ocr2xhtml(img, lang)
-                            if xhtml_content:
+                            # the cover is read only when it has text in the book's language: calibre makes one for a book
+                            # without, its latin title misread (]Dn-test) from one run to the next
+                            is_cover = bool(cover_name) and f'/{img_zip_path}'.endswith(f'/{cover_name}')
+                            xhtml_content, error = ocr2xhtml(img, lang, is_cover)
+                            if xhtml_content and is_cover and not has_script_text(BeautifulSoup(xhtml_content, 'html.parser').get_text(), lang):
+                                print(f'{img_zip_path}: no {language_mapping[lang]["name"]} text on the cover, skipping')
+                            elif xhtml_content:
                                 # OCR text takes the image's place so _tuple_row() reads it in page order
                                 img_tag.replace_with(BeautifulSoup(f'<div>{xhtml_content}</div>', 'html.parser').div)
                             else:
@@ -2566,60 +2748,11 @@ def get_sentences(session_id:str, text:str)->list|None:
                 result.append(tail)
         return result
 
-    def _split_sentence_on_sml(sentence:str)->list[str]:
-        parts:list[str] = []
-        last = 0
-        i = 0
-        n = len(sentence)
-        while i < n:
-            m = SML_TAG_PATTERN.match(sentence, i)
-            if m:
-                if m.start() > last:
-                    parts.append(sentence[last:m.start()])
-                parts.append(m.group(0))
-                i = m.end()
-                last = i
-                continue
-            if ord(sentence[i]) >= _sml_escape_tag:
-                if i > last:
-                    parts.append(sentence[last:i])
-                j = i
-                while j < n and ord(sentence[j]) >= _sml_escape_tag:
-                    j += 1
-                parts.append(sentence[i:j])
-                i = j
-                last = i
-                continue
-            i += 1
-        if last < n:
-            parts.append(sentence[last:])
-        return parts
-
     def _strip_escaped_sml(s:str)->str:
         return ''.join(c for c in s if ord(c) < _sml_escape_tag)
 
     def _clean_len(s:str)->int:
         return len(_strip_escaped_sml(s))
-
-    # precompiled once at import: these ran re.match/re.search with a string pattern (implicit cache
-    # lookup on every call) for every ideogram token of CJK/Thai texts
-    if not hasattr(get_sentences, '_latin_only_cache'):
-        get_sentences._nonword_re = re.compile(r'[^\w\s]', flags=re.UNICODE)
-        get_sentences._latin_re = re.compile(r'[A-Za-z]')
-        get_sentences._nonlatin_re = re.compile(r'[^\x00-\x7F]')
-        get_sentences._latin_only_cache = {}
-    _latin_only_cache = get_sentences._latin_only_cache
-
-    def _is_latin_only(s:str)->bool:
-        cached = _latin_only_cache.get(s)
-        if cached is None:
-            stripped = _strip_escaped_sml(s)
-            cleaned = get_sentences._nonword_re.sub('', stripped)
-            cached = bool(get_sentences._latin_re.search(cleaned)) and not get_sentences._nonlatin_re.search(cleaned)
-            if len(_latin_only_cache) > 65536:
-                _latin_only_cache.clear()
-            _latin_only_cache[s] = cached
-        return cached
 
     def _segment_ideogramms(text:str)->list[str]:
         result = []
@@ -2634,10 +2767,6 @@ def get_sentences(session_id:str, text:str)->list|None:
             elif lang == 'jpn':
                 import nagisa
                 result.extend(nagisa.tagging(text).words)
-            elif lang == 'kor':
-                from soynlp.tokenizer import LTokenizer
-                ltokenizer = LTokenizer()
-                result.extend([t for t in ltokenizer.tokenize(text) if t.strip()])
             elif lang in ['tha','lao','mya','khm']:
                 from pythainlp.tokenize import word_tokenize
                 result.extend([t for t in word_tokenize(text, engine='newmm') if t.strip()])
@@ -2648,38 +2777,75 @@ def get_sentences(session_id:str, text:str)->list|None:
             DependencyError(e)
             return [text]
 
-    def _join_ideogramms(idg_list:list[str])->str:
-        # precompiled once at import (string patterns were re-looked-up on the regex cache per token)
-        if not hasattr(get_sentences, '_idg_start_latin'):
-            get_sentences._idg_start_latin = re.compile(r'[A-Za-z0-9]')
-            get_sentences._idg_start_nonlatin = re.compile(r'[^\x00-\x7F]')
-            get_sentences._idg_end_latin = re.compile(r'[A-Za-z0-9]$')
-            get_sentences._idg_end_nonlatin = re.compile(r'[^\x00-\x7F]$')
-        try:
-            buffer = ''
-            prev_latin = False
-            prev_nonlatin = False
-            for token in idg_list:
-                cur_starts_latin = bool(get_sentences._idg_start_latin.match(token))
-                cur_starts_nonlatin = bool(get_sentences._idg_start_nonlatin.match(token))
-                if buffer:
-                    if (prev_latin and (cur_starts_latin or cur_starts_nonlatin)) or (prev_nonlatin and cur_starts_latin):
-                        buffer += ' '
-                    elif len(buffer) + len(token) > max_chars:
-                        yield buffer
-                        buffer = ''
-                buffer += token
-                prev_latin = bool(get_sentences._idg_end_latin.search(token))
-                prev_nonlatin = bool(get_sentences._idg_end_nonlatin.search(token))
-            if buffer:
-                yield buffer
-        except Exception as e:
-            DependencyError(e)
-            if buffer:
-                yield buffer
+    def _get_ideogramms_sep(left:str, right:str)->str:
+        # a space only between a latin word and its neighbour
+        is_latin = [c.isascii() and c.isalnum() for c in (left[-1:], right[:1])]
+        return ' ' if all(is_latin) or (any(is_latin) and not (left[-1:] + right[:1]).isascii()) else ''
 
-    def _is_pure_escaped_sml(s:str)->bool:
-        return bool(s) and all(ord(c) >= _sml_escape_tag for c in s)
+    def _merge_sentences(left:str, right:str)->str:
+        sep = ' '
+        if lang in no_space_langs and lang not in phrase_space_langs:
+            sep = _get_ideogramms_sep(next((c for c in reversed(left) if c.isalnum()), ''), next((c for c in right if c.isalnum()), ''))
+        return f'{left.rstrip()}{sep}{right.lstrip()}'
+
+    def _split_ideogramms(segments:list[tuple[str, str]])->list[str]:
+        # (token, separator, None when it depends on its neighbours, behind a space of the text)
+        tokens = []
+        for seg_type, seg_content in segments:
+            if seg_type == 'sml':
+                tokens.append((seg_content, None, False))
+                continue
+            runs = latin_run_re.split(seg_content)
+            for i, run in enumerate(runs):
+                is_latin = i % 2 == 1
+                # a latin run ends with the space before the next one
+                is_run_spaced = lang in phrase_space_langs and i > 0 and (run[:1].isspace() or runs[i-1][-1:].isspace())
+                for j, chunk in enumerate(run.split()):
+                    # the segmenters lose the spaces of a latin passage, its words are already known
+                    words = [chunk] if is_latin else [t.strip() for t in _segment_ideogramms(chunk) if t.strip()]
+                    for k, word in enumerate(words):
+                        for n, piece in enumerate(_force_split_segment(word)):
+                            is_spaced = (j > 0 or is_run_spaced) and k == 0 and n == 0
+                            sep = '' if n else ' ' if is_spaced and (is_latin or lang in phrase_space_langs) else None
+                            tokens.append((piece, sep, is_spaced and not is_latin))
+        result = []
+        buffer = ''
+        # the places where the buffer can be cut: (rank, position), 3 = end of a sentence or SML tag, 2 = end of a quote,
+        # 1 = comma or space, 0 = word
+        cuts = []
+        for token, sep, is_spaced in tokens:
+            if not buffer:
+                sep = ''
+            elif sep is None:
+                sep = _get_ideogramms_sep(buffer, token)
+            # a closing punctuation or an SML tag stays with its sentence, it was one of its own otherwise: ".[break]"
+            is_start = any(c.isalnum() for c in token) or unicodedata.category(token[0]) in ('Ps', 'Pi')
+            if is_start and any(c.isalnum() for c in buffer) and unicodedata.category(buffer[-1]) not in ('Ps', 'Pi'):
+                end = buffer[-1]
+                if ord(end) >= _sml_escape_tag or end in _hard_punct_set:
+                    rank = 3
+                elif unicodedata.category(end) in ('Pe', 'Pf') and buffer[-2:-1] in _hard_punct_set:
+                    # the sentence can go on: 「はい。」と彼は答えた
+                    rank = 2
+                else:
+                    rank = 1 if is_spaced or end in _soft_punct_set else 0
+                cuts.append((rank, len(buffer)))
+            # a sentence is cut only when it is longer than merge_ceiling, max_chars is for adding the next one to it
+            while cuts and len(buffer) + len(sep) + len(token) > (max_chars if is_start and max(cuts)[0] == 3 else merge_ceiling):
+                _, pos = max(cuts, key=lambda cut: (cut[0], cut[1] <= max_chars, cut[1]))
+                result.append(buffer[:pos].rstrip())
+                rest = buffer[pos:].lstrip()
+                shift = len(buffer) - len(rest)
+                cuts = [(rank, cut - shift) for rank, cut in cuts if cut > pos]
+                buffer = rest
+                if not buffer:
+                    sep = ''
+            buffer += sep + token
+        if any(c.isalnum() for c in buffer):
+            result.append(buffer.rstrip())
+        elif result:
+            result[-1] += buffer.rstrip()
+        return result
 
     def _strip_leading_noise(s:str)->str:
         i = 0
@@ -2747,6 +2913,13 @@ def get_sentences(session_id:str, text:str)->list|None:
             lang = session['translate']
         tts_engine = session['tts_engine']
         max_chars = int(language_mapping[lang]['max_chars'] / 2)
+        # max_chars + overhead of max_chars/2, capped by the sentence edit limit: a merge up to max_chars * 1.5
+        # (lang max_chars / 1.33) went past it, and that sentence could not be saved back even unchanged
+        merge_ceiling = min(max_chars + max_chars // 2, get_sentence_max_chars(lang))
+        # the languages written without spaces between words. Not korean: its own spaces were lost, "오늘은 하늘이" -> "오늘은하늘이"
+        no_space_langs = ['zho', 'jpn', 'tha', 'lao', 'mya', 'khm']
+        # these have one between their phrases, the pause other languages have a comma or a full stop for
+        phrase_space_langs = ['tha', 'lao', 'mya', 'khm']
         text, sml_blocks = escape_sml(text)
         assert not SML_TAG_PATTERN.search(text)
         if session['is_gui_process']:
@@ -2777,6 +2950,10 @@ def get_sentences(session_id:str, text:str)->list|None:
         final_list = []
         buffer = []
         current_len = 0
+        if lang in no_space_langs:
+            # only their segmenters know where a word ends
+            final_list = _split_ideogramms(segments)
+            segments = []
         for seg_type, seg_content in segments:
             if seg_type == 'sml':
                 buffer.append(seg_content)
@@ -2858,9 +3035,6 @@ def get_sentences(session_id:str, text:str)->list|None:
         # Merge orphan-short sentences. A sentence below max_chars/2 is "too short";
         # absorb it into the previous (preferred) or next sentence when that fits.
         merge_threshold = max_chars // 2
-        # max_chars + overhead of max_chars/2, capped by the sentence edit limit: a merge up to max_chars * 1.5
-        # (lang max_chars / 1.33) went past it, and that sentence could not be saved back even unchanged
-        merge_ceiling   = min(max_chars + max_chars // 2, get_sentence_max_chars(lang))
         merged_list = []
         i = 0
         n = len(final_list)
@@ -2878,44 +3052,19 @@ def get_sentences(session_id:str, text:str)->list|None:
                 if merged_list:
                     prev = merged_list[-1]
                     if _clean_len(prev) + 1 + cur_len <= merge_ceiling:
-                        merged_list[-1] = prev.rstrip() + ' ' + cur.lstrip()
+                        merged_list[-1] = _merge_sentences(prev, cur)
                         i += 1
                         continue
                 # 2) otherwise try to glue it onto the next sentence
                 if i + 1 < n:
                     nxt = final_list[i + 1].strip()
                     if cur_len + 1 + _clean_len(nxt) <= merge_ceiling:
-                        merged_list.append(cur.rstrip() + ' ' + nxt.lstrip())
+                        merged_list.append(_merge_sentences(cur, nxt))
                         i += 2
                         continue
             merged_list.append(cur)
             i += 1
         final_list = merged_list
-        if lang in ['zho', 'jpn', 'kor', 'tha', 'lao', 'mya', 'khm']:
-            result = []
-            for s in final_list:
-                parts = _split_sentence_on_sml(s)
-                for part in parts:
-                    part = part.strip()
-                    if not part:
-                        continue
-                    if _is_pure_escaped_sml(part) or SML_TAG_PATTERN.fullmatch(part):
-                        result.append(part)
-                        continue
-                    tokens = _segment_ideogramms(part)
-                    if isinstance(tokens, list):
-                        result.extend([t for t in tokens if t.strip()])
-                    else:
-                        tokens = tokens.strip()
-                        if tokens:
-                            result.append(tokens)
-            ideogram_list = []
-            for s in _join_ideogramms(result):
-                if not _is_latin_only(s):
-                    ideogram_list.append(s)
-            if ideogram_list:
-                ideogram_list = [restore_sml(s, sml_blocks) for s in ideogram_list]
-            return ideogram_list
         if final_list:
             final_list = [restore_sml(s, sml_blocks) for s in final_list]
         return final_list
@@ -4788,7 +4937,7 @@ def generate_interludes(session_id:str)->None:
         os.makedirs(interludes_dir, exist_ok=True)
         blocks = session['blocks_current']['blocks']
         # same chapter selection and global positions as combine_audio_chapters(), so the interlude file names always match
-        positions = [x for x, b in enumerate(blocks) if b['keep'] and b['text'].strip()]
+        positions = [x for x, b in enumerate(blocks) if is_block_spoken(b)]
         if not positions:
             return
         progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
@@ -5012,14 +5161,14 @@ def convert_chapters2audio(session_id:str)->bool:
         blocks_saved = session['blocks_saved']
         prev_blocks_list = blocks_saved.get('blocks', [])
         prev_blocks = {b['id']: b for b in prev_blocks_list} if isinstance(prev_blocks_list, list) else prev_blocks_list
-        total_chapters = sum(1 for b in blocks if b['keep'] and b['text'].strip())
-        if total_chapters == 0:
+        if not any(b['keep'] and b['text'].strip() for b in blocks):
             show_alert(session_id, {'type': 'warning', 'msg': legends['msg_no_chapters_found']})
             return False
         total_sentences = sum(_count_sentences(b['sentences']) for b in blocks if b['keep'] and b['text'].strip())
         if total_sentences == 0:
             show_alert(session_id, {'type': 'warning', 'msg': legends['msg_no_sentences_found']})
             return False
+        total_chapters = sum(1 for b in blocks if is_block_spoken(b))
         if not session['ebook']:
             return False
         ebook_name = Path(session['ebook']).name
@@ -5033,7 +5182,7 @@ def convert_chapters2audio(session_id:str)->bool:
         show_alert(session_id, {'type': 'info', 'msg': msg})
         with tqdm(total=total_sentences, desc='0.00%', bar_format='{desc}: {n_fmt}/{total_fmt} ', unit='step', initial=0) as t:
             for x, block in enumerate(blocks):
-                if not (block['keep'] and block['text'].strip()):
+                if not is_block_spoken(block):
                     continue
                 if session['cancellation_requested']:
                     return False
@@ -5500,6 +5649,8 @@ def combine_audio_chapters(session_id:str, preserve_parts:bool=False)->list[str]
                 error = legends['error_block_no_sentences'].format(block=x, id=block['id'])
                 print(error)
                 return None
+            if not is_block_spoken(block):
+                continue
             block_id = get_sanitized(str(block['id']))
             fname = f'{block_id}.{default_audio_proc_format}'
             fpath = os.path.join(session['chapters_dir'], fname)
@@ -6771,14 +6922,17 @@ def finalize_audiobook(session_id:str)->tuple:
             if not block['keep'] or not block['text'].strip():
                 block['sentences'] = []
                 continue
-            if block.get('sentences', []):
+            if is_block_spoken(block):
                 print(f'Block {idx} — sentences already split, skipping')
                 continue
             sentences_list = get_sentences(session_id, block['text'])
             if sentences_list is None:
                 error = legends['msg_no_sentences_found']
                 return _fail(error)
-            block['sentences'] = sentences_list
+            # [''] = split with nothing to speak, [] = not split yet: combine_audio_chapters() and the audiobook editor refuse the latter
+            block['sentences'] = sentences_list or ['']
+            if not is_block_spoken(block):
+                print(f'Block {idx} — nothing to speak, skipping')
         blocks_current['blocks'] = blocks
         session['blocks_current'] = blocks_current
         conversion = convert_chapters2audio(session_id)

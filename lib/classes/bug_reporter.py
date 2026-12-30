@@ -481,9 +481,9 @@ print(json.dumps(out))
         # the commit, not the code that ran. Crash report c6ec3a36ed76b215: SyntaxError at utils.py line 961 on
         # main@5130b9c5e, whose utils.py compiles, the line edited in by hand. Read from .git/index without the git
         # binary (see build_id()): a file whose size and mtime match its entry is unchanged (git's own shortcut), any
-        # other is hashed as a blob, its CRLF checkout (core.autocrlf on Windows) too. Only *.py: pip rewrites the
-        # tracked egg-info. A file skip-worktree (sparse checkout) or assume-unchanged is not looked at. Out of a clone:
-        # the official docker image's manifest (manifest_modified()), None without one
+        # other is hashed as a blob, its CRLF checkout (core.autocrlf on Windows) too. Only *.py: pip rewrote the
+        # egg-info, tracked until 26.12.30. A file skip-worktree (sparse checkout) or assume-unchanged is not looked at.
+        # Out of a clone: the official docker image's manifest (manifest_modified()), None without one
         try:
             git_dir, common_dir = self.git_dirs()
             if not git_dir:

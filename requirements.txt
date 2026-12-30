@@ -28,7 +28,6 @@ pymupdf-layout
 pymupdf
 hangul-romanize
 iso639-lang
-soynlp
 jieba
 uroman
 fugashi
