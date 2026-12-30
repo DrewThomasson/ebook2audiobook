@@ -60,7 +60,6 @@ x-common: &common
     context: .
     dockerfile: Dockerfile
     args:
-      APP_VERSION: ${APP_VERSION:-26.12.30}
       DEVICE_TAG: ${DEVICE_TAG:-cpu}
       # A null value means "resolve from the environment at build time, and if
       # unset leave the Dockerfile default alone". These are exactly the vars
@@ -69,6 +68,7 @@ x-common: &common
       # cuda/cu130/x86_64 — so a --profile cpu build would still resolve the
       # cuda wheel set. If your podman-compose renders these as NAME=None
       # instead of a bare --build-arg NAME, give them explicit values here.
+      APP_VERSION:
       PYTHON_VERSION:
       DOCKER_DEVICE_STR:
       DOCKER_PROGRAMS_STR:
