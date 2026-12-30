@@ -8,7 +8,7 @@
 }:
 
 let
-  version = "26.12.30";
+  version = "26.12.16";
 
   src = fetchFromGitHub {
     owner = "DrewThomasson";
