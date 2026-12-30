@@ -317,6 +317,26 @@ def hip_runtime(candidates:list[str])->dict:
             continue
     return {}
 
+def cuda_runtime(candidates:list[str])->dict:
+    """The system CUDA runtime's device count and version ('--cuda-runtime', from DeviceInstaller.check_hardware). Asked
+    here, in a child, for the same reason as hip_runtime(): torch binds to a libcudart already loaded in its process"""
+    import ctypes
+    for lib_name in candidates:
+        try:
+            libcudart = ctypes.CDLL(lib_name)
+        except OSError:
+            continue
+        try:
+            count = ctypes.c_int()
+            version = ctypes.c_int()
+            return {
+                'count': count.value if libcudart.cudaGetDeviceCount(ctypes.byref(count)) == 0 else None,
+                'version': version.value if libcudart.cudaRuntimeGetVersion(ctypes.byref(version)) == 0 else None,
+            }
+        except AttributeError:
+            continue
+    return {}
+
 def main()->None:
     result = {'count': 0, 'backend': None, 'hsa_override': None, 'error': None}
     try:
@@ -366,5 +386,7 @@ def main()->None:
 if __name__ == '__main__':
     if len(sys.argv) > 2 and sys.argv[1] == '--hip-runtime':
         print(json.dumps(hip_runtime(json.loads(sys.argv[2]))))
+    elif len(sys.argv) > 2 and sys.argv[1] == '--cuda-runtime':
+        print(json.dumps(cuda_runtime(json.loads(sys.argv[2]))))
     else:
         main()
