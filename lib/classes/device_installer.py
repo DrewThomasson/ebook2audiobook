@@ -1512,8 +1512,6 @@ class DeviceInstaller():
                 msg = ''
                 # 1) CUDA runtime detection via ctypes (primary)
                 try:
-                    import ctypes
-                    libcudart = None
                     if os.name == 'nt':
                         # CUDA 12+ filename dropped the minor: 'cudart64_12.dll'
                         # CUDA 11.x still has minor suffix:   'cudart64_11{minor}.dll'
@@ -1524,12 +1522,6 @@ class DeviceInstaller():
                         # CUDA 11.x minors (newest first)
                         for minor in range(9, -1, -1):
                             candidates.append(f'cudart64_11{minor}.dll')
-                        for dll in candidates:
-                            try:
-                                libcudart = ctypes.CDLL(dll)
-                                break
-                            except OSError:
-                                continue
                     else:
                         # Linux / WSL2 — SONAME is major-only for CUDA 11+
                         candidates = ['libcudart.so']
@@ -1551,29 +1543,22 @@ class DeviceInstaller():
                                             candidates.append(os.path.join(d, f))
                                 except OSError:
                                     pass
-                        for lib_name in candidates:
-                            try:
-                                libcudart = ctypes.CDLL(lib_name)
-                                break
-                            except OSError:
-                                continue
-                    if libcudart:
-                        v_int = ctypes.c_int()
-                        if libcudart.cudaRuntimeGetVersion(ctypes.byref(v_int)) == 0:
-                            device_count = ctypes.c_int()
-                            if libcudart.cudaGetDeviceCount(ctypes.byref(device_count)) == 0:
-                                v = v_int.value
-                                major = v // 1000
-                                minor = (v % 1000) // 10
-                                if device_count.value > 0:
-                                    version = f'{major}.{minor}'
-                                else:
-                                    msg = legends['msg_cuda_no_devices'].format(version=f'{major}.{minor}')
-                            else:
-                                v = v_int.value
-                                major = v // 1000
-                                minor = (v % 1000) // 10
-                                msg = legends['msg_cuda_count_failed'].format(version=f'{major}.{minor}')
+                    # asked in a child (detect_gpu.py --cuda-runtime), not loaded here: a libcudart loaded in this process
+                    # stays, and torch imported later binds to it by soname (libcudart.so.12) instead of its own. A system
+                    # CUDA 12.4 or older under torch cu126 then failed 'import torch' (crash report a8fcd636203bc85b:
+                    # undefined symbol cudaGetDriverEntryPointByVersion, new in CUDA 12.5)
+                    answer = self.cuda_runtime_child(candidates)
+                    device_count = answer.get('count')
+                    if answer.get('version') is not None:
+                        v = answer['version']
+                        major = v // 1000
+                        minor = (v % 1000) // 10
+                        if device_count is None:
+                            msg = legends['msg_cuda_count_failed'].format(version=f'{major}.{minor}')
+                        elif device_count > 0:
+                            version = f'{major}.{minor}'
+                        else:
+                            msg = legends['msg_cuda_no_devices'].format(version=f'{major}.{minor}')
                 except (OSError, AttributeError):
                     pass
                 # 2) CUDA toolkit version file (fallback)
@@ -2956,8 +2941,15 @@ class DeviceInstaller():
         # {'count', 'version'} of the system HIP runtime, read by components/detect_gpu.py --hip-runtime in a child so
         # the system libamdhip64 never loads in e2a's own process (check_hardware). {} when no candidate loads or the
         # child does not answer
+        return self.gpu_runtime_child('--hip-runtime', candidates)
+
+    def cuda_runtime_child(self, candidates:list)->dict:
+        # same for the system CUDA runtime (--cuda-runtime): {'count', 'version'}, count None when it cannot count the GPUs
+        return self.gpu_runtime_child('--cuda-runtime', candidates)
+
+    def gpu_runtime_child(self, option:str, candidates:list)->dict:
         try:
-            proc = subprocess.run([python_exec, detect_gpu_script, '--hip-runtime', json.dumps(candidates)], capture_output=True, text=True, errors='replace', timeout=60)
+            proc = subprocess.run([python_exec, detect_gpu_script, option, json.dumps(candidates)], capture_output=True, text=True, errors='replace', timeout=60)
         except (subprocess.TimeoutExpired, OSError):
             return {}
         answer = next((line.strip() for line in reversed(proc.stdout.splitlines()) if line.strip().startswith('{')), None)
