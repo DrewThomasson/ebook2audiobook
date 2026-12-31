@@ -1,4 +1,4 @@
-import os, sys, json, shutil, zipfile, argparse, importlib.util, urllib.request, urllib.parse
+import os, sys, json, shutil, tarfile, zipfile, argparse, importlib.util, urllib.request, urllib.parse
 from pathlib import Path
 from typing import Callable
 root_dir = str(Path(__file__).resolve().parents[1])
@@ -212,6 +212,19 @@ def piper_voice(name:str)->None:
     voice_dir.mkdir(parents=True, exist_ok=True)
     download_voice(name, voice_dir)
 
+def piper_g2pw(dest:str)->None:
+    # what piper's chinese voice reads the characters with, where TTSUtils._load_piper_g2pw() looks for it: the g2pW model
+    # ('version' is the last file of its archive) and the tokenizer its config names
+    from transformers import BertTokenizer
+    BertTokenizer.from_pretrained('bert-base-chinese', cache_dir=tts_dir)
+    if os.path.exists(os.path.join(dest, 'version')):
+        return
+    archive = f'{dest}.tar.gz'
+    url_file('https://huggingface.co/datasets/rhasspy/piper-checkpoints/resolve/main/zh/zh_CN/_resources/g2pw.tar.gz', archive)
+    with tarfile.open(archive) as tar_ref:
+        tar_ref.extractall(dest, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
+    os.remove(archive)
+
 def tashkeel(url:str, dest:str)->None:
     if all(os.path.exists(os.path.join(dest, item)) for item in ('encoder.onnx', 'decoder.onnx')):
         return
@@ -383,6 +396,9 @@ piper_names = [n for locale, names in load_presets('piper')['internal']['sub'].i
 for n in dict.fromkeys(piper_names):
     if not any(o != n and urllib.parse.unquote(o) == n for o in piper_names):
         add('piper', f'piper {n}', lambda n=n: piper_voice(n), (os.path.join(tts_dir, 'piper', n),))
+if any(n.startswith('zh_') for n in piper_names):
+    piper_g2pw_dir = os.path.join(tts_dir, 'piper', 'g2pW')
+    add('piper', 'piper g2pW', lambda: piper_g2pw(piper_g2pw_dir), (piper_g2pw_dir,))
 if engine_wanted(TTS_ENGINES['ZONOS2']):
     zonos2_repo = default_engine_settings[TTS_ENGINES['ZONOS2']]['repo']
     for file in dict.fromkeys(f for cfg in load_presets('zonos2').values() for f in cfg['files']):

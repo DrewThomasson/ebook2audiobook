@@ -1,10 +1,11 @@
-import os, sys, time, errno, shutil, threading, gc, ctypes, tempfile, trainer.io, regex as re
+import os, sys, time, errno, shutil, tarfile, threading, gc, ctypes, tempfile, trainer.io, regex as re
 
 from typing import Any, Iterator, TYPE_CHECKING
 from contextlib import contextmanager
 from pathlib import Path
 from lib.classes.vram_detector import VRAMDetector
 from lib.classes.bug_reporter import bug_reporter
+from lib.classes.models_storage import models_used
 from lib.classes.tts_engines.common.audio import normalize_audio, get_audiolist_duration, is_audio_data_valid
 from lib.classes.subprocess_pipe import SubprocessPipe
 from lib.classes.tts_engines.common.voice_conversion import VoiceConversion
@@ -430,6 +431,38 @@ class TTSUtils:
             error = f'_try_dml(): DirectML GPU path unavailable ({onnx_error_text(e)}); ONNX will run on CPU.'
             print(error)
 
+    def _load_piper_g2pw(self, engine:Any)->None:
+        # piper's pinyin voices (zho) read the characters with g2pW, which piper sets up by itself at the first sentence, its
+        # model in the current folder unless PiperVoice.load() gets a download_dir. Set up here with the voice instead:
+        # - piper extracts the archive while it downloads: a connection cut halfway leaves a truncated g2pw.onnx it takes for
+        #   complete, and every later start fails on it (INVALID_PROTOBUF). Here it is downloaded and extracted aside, then
+        #   moved in place whole ('version' is the last file of the archive)
+        # - g2pW's own config starts 2 DataLoader processes at every sentence, each one importing torch again where they are
+        #   spawned (Windows, macOS): 5 s per sentence. Without them the phonemes are the same, in less than 0.1 s
+        from piper.config import PhonemeType
+        if engine.config.phoneme_type != PhonemeType.PINYIN:
+            return
+        from piper.phonemize_chinese import ChinesePhonemizer
+        g2pw_dir = os.path.join(engine.download_dir, 'g2pW')
+        if not os.path.isfile(os.path.join(g2pw_dir, 'version')):
+            msg = legends['msg_loading_model'].format(model='g2pW')
+            print(msg)
+            progress_bar = getattr(sys.modules.get('lib.gradio'), 'progress_bar', None)
+            # a hidden folder: models_storage never takes it for a model. Kept when the download fails, which resumes there
+            part_dir = os.path.join(engine.download_dir, '.g2pW.part')
+            archive = hf_download(progress_bar, msg, repo_id='rhasspy/piper-checkpoints', repo_type='dataset', filename='zh/zh_CN/_resources/g2pw.tar.gz', local_dir=part_dir)
+            extract_dir = os.path.join(part_dir, 'g2pW')
+            shutil.rmtree(extract_dir, ignore_errors=True)
+            with tarfile.open(archive) as t:
+                t.extractall(extract_dir, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
+            shutil.rmtree(g2pw_dir, ignore_errors=True)
+            os.replace(extract_dir, g2pw_dir)
+            shutil.rmtree(part_dir, ignore_errors=True)
+        models_used(g2pw_dir)
+        phonemizer = ChinesePhonemizer(g2pw_dir)
+        phonemizer.g2p.num_workers = 0
+        engine._chinese_phonemizer = phonemizer
+
     def _check_onnx_cuda(self, engine:Any)->None:
         # onnxruntime-gpu loads a CUDA session on any GPU and fails at the first node it runs when its build has no kernel
         # for it (crash report 2507e1f4700cebf8: a Quadro M4000, sm_52, with onnxruntime-gpu 1.26.0, whose Linux build
@@ -807,7 +840,8 @@ class TTSUtils:
                         msg = legends['msg_loading_voice'].format(model=key)
                         progress_bar((1, 2), desc=msg)
                     use_cuda = device == devices['CUDA']['proc']
-                    engine = PiperVoice.load(checkpoint_path, config_path=config_path, use_cuda=use_cuda)
+                    engine = PiperVoice.load(checkpoint_path, config_path=config_path, use_cuda=use_cuda, download_dir=os.path.join(tts_dir, engine_name))
+                    self._load_piper_g2pw(engine)
                     if use_cuda:
                         self._check_onnx_cuda(engine)
                     if device == devices['CPU']['proc']:
